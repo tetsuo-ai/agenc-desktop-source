@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "repository": "ggml-org/whisper.cpp",
+  "version": "1.9.2",
+  "tag": "v1.9.2",
+  "commit": "306c88f4d1286aec1bf96e544632897886af5501",
+  "archiveUrl": "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/306c88f4d1286aec1bf96e544632897886af5501",
+  "archiveSha256": "f3585ebf64df3e41b26c45d93bdb38b423ca1de0bf40cc4b6d320254867a75df",
+  "license": "MIT",
+  "macosMinimumVersion": "13.5",
+  "targets": [
+    "darwin-arm64",
+    "darwin-x64",
+    "linux-x64",
+    "win32-x64"
+  ]
+}

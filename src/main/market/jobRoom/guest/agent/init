@@ -1,0 +1,11 @@
+#!/bin/sh
+# The relay owns the model disk. Job commands run under a different UID.
+mount -t sysfs -o ro,nosuid,nodev,noexec sysfs /sys || exit 1
+for disk in /sys/block/vd*; do
+  if [ "$(cat "$disk/serial" 2>/dev/null)" = jobmodel ]; then
+    chown 1001:1001 "/dev/${disk##*/}" || exit 1
+    chmod 0600 "/dev/${disk##*/}" || exit 1
+  fi
+done
+umount /sys || exit 1
+exec /agent/job-init

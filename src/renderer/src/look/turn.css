@@ -1,0 +1,523 @@
+/* Look: turn. Owned by the turn agent. Every rule under :root.tl-look; values from tokens.css. */
+
+/* token proposal */
+:root.tl-look {
+  --look-control-gap: 4px;   /* between icon buttons in a row, and from the last one to the row's words */
+  --look-attach-gap: 8px;    /* between what the person attached and their bubble */
+  --look-send-top: 24px;     /* a message just sent sits this far under the top of the transcript (sendAnchor.ts reads it) */
+  --look-time-gap: 16px;     /* the time line to the message under it */
+}
+
+/* Not new values: what the tokens give. A 28 px control centres its 16 px
+   glyph, so the glyph sits this far inside the control's edge, and a row
+   whose glyph is --look-actions-gap under the text starts this far under it. */
+:root.tl-look {
+  --turn-glyph-inset: calc((var(--look-control) - var(--look-icon)) / 2);
+  --turn-row-lead: calc(var(--look-actions-gap) - var(--turn-glyph-inset));
+}
+
+/* ── The reading column ─────────────────────────────────────────────
+   The transcript's content is one centred column, --look-read wide, with at
+   least --look-gutter beside it. The scroller's content box is the panel's
+   (styles.css .transcript), so the composer lines up by taking the same
+   width. The running line that floats over the bottom keeps the column. */
+:root.tl-look .timeline-chat .transcript-inner,
+:root.tl-look .timeline-chat .ticker-overlay :is(.turn-ticker, .goal-thought) {
+  width: calc(100% - 2 * var(--look-gutter));
+  max-width: var(--look-read);
+}
+/* An earlier chat's segment already sits inside the column. */
+:root.tl-look .timeline-chat .previous-chat-segment .transcript-inner {
+  width: 100%;
+  max-width: none;
+}
+
+/* ── The person's message ───────────────────────────────────────────
+   On the right: what they attached, their words in a raised bubble, then the
+   message's own tools on hover or keyboard focus. The tools sit inside the
+   --look-turn-gap under the bubble, so showing them moves nothing. */
+:root.tl-look .timeline-chat .msg-user-wrap {
+  gap: var(--look-attach-gap);
+  margin: var(--look-turn-gap) 0 calc(var(--look-turn-gap) - var(--turn-row-lead) - var(--look-control));
+}
+:root.tl-look .timeline-chat .msg-user-wrap:not(:has(> .tl-person-actions)) {
+  margin-bottom: var(--look-turn-gap);
+}
+:root.tl-look .timeline-chat .transcript-inner > .msg-user-wrap:first-child {
+  margin-top: 0;
+}
+:root.tl-look .timeline-chat .msg-user {
+  width: fit-content;
+  max-width: var(--look-bubble-max);
+  margin: 0;
+  padding: var(--look-bubble-pad-y) var(--look-bubble-pad-x);
+  color: var(--look-ink);
+  background: var(--look-raised);
+  border: 0;
+  border-radius: var(--look-bubble-radius);
+  box-shadow: none;
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+}
+:root.tl-look .timeline-chat .msg-user.failed {
+  box-shadow: inset 0 0 0 1px var(--err);
+}
+:root.tl-look .timeline-chat .msg-user-wrap > :is(.file-cards, .msg-media, .tl-sent-pictures, .msg-send-failed) {
+  margin: 0;
+}
+
+/* What the person attached: right-aligned, just above their words. */
+:root.tl-look .timeline-chat .msg-user-wrap > .tl-sent-pictures .tl-picture-strip {
+  gap: var(--look-control-gap);
+  padding: 0;
+}
+:root.tl-look .timeline-chat .msg-user-wrap > .tl-sent-pictures .tl-picture {
+  padding: 0;
+  overflow: hidden;
+  background: var(--look-raised);
+  border: 1px solid var(--look-line);
+  border-radius: var(--look-radius-md);
+}
+:root.tl-look .timeline-chat .msg-user-wrap > .tl-sent-pictures .tl-picture img {
+  border-radius: 0;
+}
+:root.tl-look .timeline-chat .msg-user-wrap > .tl-sent-pictures .tl-picture:hover {
+  border-color: var(--look-line-strong);
+}
+:root.tl-look .timeline-chat .msg-user-wrap > .tl-sent-pictures .tl-picture:active {
+  border-color: var(--look-ink-3);
+}
+:root.tl-look .timeline-chat .msg-user-wrap .file-card {
+  color: var(--look-ink);
+  background: transparent;
+  border: 1px solid var(--look-line);
+  border-radius: var(--look-radius-md);
+}
+:root.tl-look .timeline-chat .msg-user-wrap .file-card:hover {
+  background: var(--look-raised);
+  border-color: var(--look-line-strong);
+}
+:root.tl-look .timeline-chat .msg-user-wrap .file-card:active {
+  background: var(--look-line);
+}
+
+/* Copy and restore under the bubble, the last glyph on the bubble's right edge. */
+:root.tl-look .timeline-chat .tl-person-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--look-control-gap);
+  height: var(--look-control);
+  margin: calc(var(--turn-row-lead) - var(--look-attach-gap)) calc(-1 * var(--turn-glyph-inset)) 0 0;
+  opacity: 0;
+  transition: opacity var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .timeline-chat .msg-user-wrap:is(:hover, :focus-within) > .tl-person-actions,
+:root.tl-look .timeline-chat .tl-person-actions:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+/* The restore control is one icon here; its confirm opens under it, on the bubble's right edge. */
+:root.tl-look .timeline-chat .tl-person-actions .tl-restore {
+  position: relative;
+}
+:root.tl-look .timeline-chat .tl-person-actions .tl-restore-pop {
+  right: var(--turn-glyph-inset);
+}
+
+/* ── The answer ─────────────────────────────────────────────────────
+   Full width, no bubble. The parts of one answer keep the paragraph rhythm;
+   the row sits close under whatever ends the answer. */
+:root.tl-look .timeline-chat .transcript-inner > .msg-assistant {
+  margin: 0 0 var(--look-para);
+}
+/* The answer's own first and last blocks keep their margins inside it, so the
+   work line above and the row below sit where the turn puts them. */
+:root.tl-look .timeline-chat .transcript-inner > .msg-assistant > .md > :first-child {
+  margin-top: 0;
+}
+:root.tl-look .timeline-chat .transcript-inner > .msg-assistant > .md > :last-child {
+  margin-bottom: 0;
+}
+:root.tl-look .timeline-chat .transcript-inner > .tl-turn-cards:empty {
+  display: none;
+}
+:root.tl-look .timeline-chat .transcript-inner > :has(+ .tl-answer-actions),
+:root.tl-look .timeline-chat .transcript-inner > :has(+ .tl-turn-cards:empty + .tl-answer-actions) {
+  margin-bottom: 0;
+}
+
+/* ── Under the answer ───────────────────────────────────────────────
+   Copy, the first glyph on the prose's left edge and --look-actions-gap under
+   the text, then the time the turn ended and its usage in grey. The newest
+   answer keeps the row in view; an older one shows it while any part of that
+   answer is hovered or holds keyboard focus (data-hover and data-focus, set by
+   useAnswerRowPeek in TurnActions.tsx). */
+:root.tl-look .timeline-chat .tl-answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--look-control-gap);
+  min-height: var(--look-control);
+  margin: var(--turn-row-lead) 0 0;
+  color: var(--look-ink-3);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .timeline-chat .tl-answer-actions:empty {
+  display: none;
+}
+:root.tl-look .timeline-chat .tl-answer-actions > .tl-action:first-child {
+  margin-left: calc(-1 * var(--turn-glyph-inset));
+}
+:root.tl-look .timeline-chat .tl-answer-actions.latest:not(.previous-chat-segment .tl-answer-actions),
+:root.tl-look .timeline-chat .tl-answer-actions:is([data-hover], [data-focus], :hover, :focus-within),
+:root.tl-look .timeline-chat .tl-answer-actions:has(details[open]) {
+  opacity: 1;
+}
+:root.tl-look .timeline-chat .tl-answer-clock:not(:last-child)::after {
+  content: "\00B7";
+  margin-left: var(--look-control-gap);
+}
+:root.tl-look .timeline-chat .tl-answer-actions .tl-usage {
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+:root.tl-look .timeline-chat .tl-answer-actions .tl-usage summary {
+  border-radius: var(--look-radius-sm);
+}
+:root.tl-look .timeline-chat .tl-answer-actions .tl-usage summary:hover {
+  color: var(--look-ink-2);
+}
+:root.tl-look .timeline-chat .tl-answer-actions .tl-usage summary:active {
+  color: var(--look-ink);
+}
+
+/* ── The rows' icon buttons ─────────────────────────────────────────
+   16 px glyphs in 28 px controls, quiet until hovered. */
+:root.tl-look .timeline-chat :is(.tl-action, .tl-person-actions .tl-restore-button) {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--look-control);
+  height: var(--look-control);
+  min-height: 0;
+  padding: 0;
+  color: var(--look-ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--look-radius-sm);
+  box-shadow: none;
+  opacity: 1;
+  cursor: pointer;
+  transition: background-color var(--m-quick) var(--m-ease-out), color var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .timeline-chat :is(.tl-action, .tl-person-actions .tl-restore-button) svg {
+  width: var(--look-icon);
+  height: var(--look-icon);
+}
+:root.tl-look .timeline-chat :is(.tl-action, .tl-person-actions .tl-restore-button):hover,
+:root.tl-look .timeline-chat .tl-person-actions .tl-restore-button[aria-expanded="true"] {
+  color: var(--look-ink);
+  background: var(--look-raised);
+  border-color: transparent;
+}
+:root.tl-look .timeline-chat :is(.tl-action, .tl-person-actions .tl-restore-button):active {
+  background: var(--look-line-strong);
+}
+:root.tl-look .timeline-chat :is(.tl-action, .tl-person-actions .tl-restore-button):focus-visible {
+  outline: 2px solid var(--look-ink-3);
+  outline-offset: -2px;
+}
+:root.tl-look .timeline-chat .tl-action.copied {
+  color: var(--look-ink);
+}
+
+/* ── The work line above the answer ─────────────────────────────────
+   "Worked for 38s · Ran 1 command", quiet: meta size in the faintest ink,
+   just above the answer. A running turn's group line matches it. */
+:root.tl-look .timeline-chat .transcript-inner > :is(.tl-fold, .tl-group) {
+  margin: 0 0 var(--look-actions-gap);
+}
+:root.tl-look .timeline-chat .tl-work-head {
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+  color: var(--look-ink-3);
+}
+:root.tl-look .timeline-chat .tl-work-head-summary {
+  opacity: 1;
+}
+:root.tl-look .timeline-chat .tl-work-head:hover,
+:root.tl-look .timeline-chat :is(.tl-fold, .tl-group).open > .tl-work-head {
+  color: var(--look-ink-2);
+}
+:root.tl-look .timeline-chat .tl-work-head:hover {
+  background: var(--look-raised);
+}
+:root.tl-look .timeline-chat .tl-work-head:active {
+  background: var(--look-line-strong);
+}
+:root.tl-look .timeline-chat .tl-live {
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+  color: var(--look-ink-2);
+}
+
+/* No pointer to hover with: the rows stay in view. */
+@media (hover: none) {
+  :root.tl-look .timeline-chat :is(.tl-answer-actions, .tl-person-actions) {
+    opacity: 1;
+  }
+}
+
+/* ── Sending a message ──────────────────────────────────────────────
+   The message just sent moves near the top of the transcript and the answer
+   fills the space under it (sendAnchor.ts holds the content's min-height).
+   The live line sits in the turn: where the answer starts, then at its end,
+   never floating over the bottom, so the bottom of the chat needs no fade. */
+:root.tl-look .timeline-chat .ticker-flow .turn-ticker {
+  padding: 0;
+  min-height: var(--look-prose-line);
+}
+/* The held height lands at once: the reduced-motion rule (styles.css) gives every element a 0.01 ms
+   transition, and a min-height still on its way clamped the page turn short of the message. */
+:root.tl-look .timeline-chat .transcript-inner {
+  transition: none;
+}
+:root.tl-look .timeline-chat.streaming .transcript.overflowing {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+:root.tl-look .timeline-chat.streaming .transcript.overflowing .transcript-inner {
+  padding-bottom: 0;
+}
+
+/* The time over the chat's first message and after a long pause: centred, quiet,
+   the turn gap above it (in place of the message's) and --look-time-gap under it. */
+:root.tl-look .timeline-chat .tl-turn-time {
+  display: block;
+  margin: var(--look-turn-gap) 0 0;
+  color: var(--look-ink-3);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+:root.tl-look .timeline-chat .transcript-inner > .tl-turn-time:first-child {
+  margin-top: 0;
+}
+:root.tl-look .timeline-chat .tl-turn-time + .msg-user-wrap {
+  margin-top: var(--look-time-gap);
+  /* Going to the message from the prompt rail shows its time too. */
+  scroll-margin-top: calc(var(--look-meta-line) + var(--look-time-gap));
+}
+
+/* ── The running turn's latest work on the ticker's row (product decision, 2026-11-18, "one row") ──
+   "✦ thinking · Searched 1 time › · 21s": the summary is a quiet button in the row's own type;
+   its steps open under the row. */
+:root.tl-look .timeline-chat .turn-ticker .tl-live-work {
+  margin: 0 -6px;
+  padding: 1px 6px;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--look-ink-3);
+}
+:root.tl-look .timeline-chat .turn-ticker .tl-live-work:hover,
+:root.tl-look .timeline-chat .turn-ticker .tl-live-work[aria-expanded="true"] {
+  color: var(--look-ink-2);
+}
+:root.tl-look .timeline-chat .tl-live-work-steps {
+  margin: 4px 0 0;
+}
+
+/* ── A turn that failed or was interrupted (product decision, 2026-11-18: "never this generic design") ──
+   One quiet line on the prose edge: a status dot, the word, the message. No box, no bar, and
+   no helper sentence under it. */
+/* One paragraph, not a wrapping row: a long message wraps like prose under its own first word, never
+   under the dot, and the actions follow the last word instead of falling to a row of their own. */
+:root.tl-look .timeline-chat .tl-end {
+  display: block;
+  position: relative;
+  padding: 0 0 0 14px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+  color: var(--look-ink-2);
+  overflow-wrap: anywhere;
+}
+/* The dot sits on the first line, whatever the message's length. */
+:root.tl-look .timeline-chat .tl-end::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc((var(--look-meta-line) - 6px) / 2);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--err);
+}
+:root.tl-look .timeline-chat .tl-end > :is(strong, .tl-end-message) {
+  display: inline;
+}
+:root.tl-look .timeline-chat .tl-end-interrupted::before {
+  background: var(--warn);
+}
+:root.tl-look .timeline-chat .tl-end > strong {
+  font-weight: 500;
+  color: var(--look-ink);
+}
+/* The separator only before something the line goes on to say: an interrupted turn that left an answer
+   offers no Retry, and its line is the word alone. */
+:root.tl-look .timeline-chat .tl-end > strong:has(~ :is(.tl-end-message:not(:empty), button))::after {
+  content: "·";
+  margin: 0 6px;
+  font-weight: 400;
+  color: var(--look-ink-3);
+}
+/* A CLI's message can carry its own line breaks; on this line they read as one sentence after another. */
+:root.tl-look .timeline-chat .tl-end .tl-end-message {
+  margin: 0;
+  white-space: normal;
+}
+:root.tl-look .timeline-chat .tl-end > .tl-muted {
+  display: none;
+}
+/* Its actions (Retry, Change model) are quiet words on the same line, as on a stopped turn's. */
+:root.tl-look .timeline-chat .tl-end > button {
+  min-height: 0;
+  margin-left: 2px;
+  vertical-align: baseline;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--look-ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--look-radius-sm);
+}
+:root.tl-look .timeline-chat .tl-end > button:hover {
+  color: var(--look-ink);
+  background: var(--look-raised);
+}
+:root.tl-look .timeline-chat .tl-end > button:active {
+  background: var(--look-line-strong);
+}
+:root.tl-look .timeline-chat .tl-end > button:focus-visible {
+  outline: 2px solid var(--look-ink-3);
+  outline-offset: -2px;
+}
+/* While Compact runs ("Compacting") the line's actions wait. */
+:root.tl-look .timeline-chat .tl-end > button:disabled {
+  color: var(--look-ink-3);
+  background: transparent;
+  cursor: default;
+}
+/* What Compact could not do, after the actions in the error's own ink. */
+:root.tl-look .timeline-chat .tl-end > .tl-end-error {
+  margin-left: 6px;
+  color: var(--err);
+}
+
+/* A turn the person stopped, or whose model was refused: the same quiet line, its dot in the faint
+   ink (red for a refused model), its actions quiet words. */
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open {
+  align-items: baseline;
+  column-gap: 6px;
+  margin: 0;
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+  color: var(--look-ink-2);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--look-ink-3);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open[aria-label="Turn failed"]::before {
+  background: var(--err);
+}
+/* A turn that ended with no answer: the interrupted line's dot. */
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open.tl-no-answer::before {
+  background: var(--warn);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open > strong {
+  font-weight: 500;
+  color: var(--look-ink);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open > strong:not(:last-child)::after {
+  content: "\00B7";
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--look-ink-3);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open > button {
+  padding: 0 6px;
+  font: inherit;
+  color: var(--look-ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--look-radius-sm);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open > button:hover {
+  color: var(--look-ink);
+  background: var(--look-raised);
+}
+:root.tl-look .timeline-chat .tl-turn-cards > .notice-line.chat-open > button:active {
+  transform: none;
+  background: var(--look-line-strong);
+}
+
+/* A worktree's setup run, over the chat: in the reading column, in the work line's quiet type, the
+   native marker replaced by the rows' chevron (drawn here). */
+:root.tl-look .worktree-setup-step {
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--look-gutter));
+  max-width: var(--look-read);
+  margin: 8px auto 0;
+  color: var(--look-ink-3);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+}
+:root.tl-look .worktree-setup-step > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 2px 6px;
+  list-style: none;
+  border-radius: var(--look-radius-sm);
+}
+:root.tl-look .worktree-setup-step > summary::-webkit-details-marker { display: none; }
+:root.tl-look .worktree-setup-step > summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin: 0 2px 0 1px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .worktree-setup-step[open] > summary::after { transform: rotate(45deg); }
+:root.tl-look .worktree-setup-step > summary:hover { color: var(--look-ink-2); background: var(--look-raised); }
+:root.tl-look .worktree-setup-step > summary:active { background: var(--look-line-strong); }
+:root.tl-look .worktree-setup-step > summary:focus-visible { outline: 2px solid var(--look-ink-3); outline-offset: -2px; }
+:root.tl-look .worktree-setup-step span { margin-left: 0; color: inherit; }
+:root.tl-look .worktree-setup-step pre {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  color: var(--look-ink-2);
+  background: var(--look-raised);
+  border-radius: var(--look-radius-md);
+  font: var(--look-meta)/var(--look-meta-line) var(--mono);
+}
+

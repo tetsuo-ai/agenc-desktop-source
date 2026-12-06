@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "kind": "release",
+  "signingPublicKey": "iz6rRr0+XTwJoj7fWkrYhuU1+lsueMK71nDzmBttloM=",
+  "feeds": {
+    "darwin-arm64": {
+      "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/latest/download/",
+      "channel": "latest-arm64",
+      "downloadPage": "https://agenc.ag/core?platform=mac"
+    },
+    "darwin-x64": {
+      "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/latest/download/",
+      "channel": "latest-x64",
+      "downloadPage": "https://agenc.ag/core?platform=mac"
+    },
+    "linux-x64": {
+      "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/latest/download/",
+      "channel": "latest"
+    },
+    "linux-x64-deb": {
+      "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/latest/download/",
+      "channel": "latest-deb",
+      "fallbackPage": "https://agenc.ag/core?platform=linux"
+    },
+    "win32-x64": {
+      "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/latest/download/",
+      "channel": "latest"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+/* Chart standard: measure CSS pixels with a frame-throttled ResizeObserver; never scale text or strokes.
+   Use 3–7 nice ticks, locale-aware compact axes and precise data, collision-free labels and quiet chrome.
+   Marks, legends, keyboard inspection, bounded tooltips and accessible tables share live theme tokens.
+   Keep source validation strict, geometry bounded, motion subtle and long transcripts responsive. */
+:root {
+  --chart-accent: #6750bc;
+  --chart-1: #6750bc; --chart-2: #137b83; --chart-3: #a15b18; --chart-4: #bc4772;
+  --chart-5: #4f7d32; --chart-6: #376dae; --chart-7: #8a599b; --chart-8: #7b6651;
+  --chart-up: #217a50; --chart-down: #b84352;
+  --chart-ink: #25252b; --chart-muted: #62626c; --chart-grid: #e3e3e8;
+  --chart-surface: #fafafd; --chart-tooltip: #fff; --chart-on-color: #fff;
+  --chart-background: var(--chart-surface); --chart-foreground: var(--chart-ink);
+  --chart-outline: var(--chart-grid); --chart-hover: var(--hover); --chart-active: var(--section);
+  --chart-focus: var(--chart-accent); --chart-error: var(--err);
+  --chart-axis-text: var(--chart-muted); --chart-crosshair: var(--chart-muted);
+  --chart-volume-up: rgba(33, 122, 80, .4); --chart-volume-down: rgba(184, 67, 82, .4);
+  --chart-marker: #788397; --chart-label-text: #fff;
+}
+:root.theme-dark, :root.theme-dark.theme-glass {
+  --chart-accent: #b8a4ff;
+  --chart-1: #b8a4ff; --chart-2: #73d5d5; --chart-3: #edb16f; --chart-4: #f18cad;
+  --chart-5: #a3d879; --chart-6: #8fb8f3; --chart-7: #d3a0da; --chart-8: #cab49b;
+  --chart-up: #78d1a2; --chart-down: #f18b98;
+  --chart-ink: #f0eff5; --chart-muted: #aaaab8; --chart-grid: #45434d;
+  --chart-surface: #242329; --chart-tooltip: #302e37; --chart-on-color: #17151e;
+  --chart-volume-up: rgba(120, 209, 162, .4); --chart-volume-down: rgba(241, 139, 152, .4);
+  --chart-marker: #a6afc0; --chart-label-text: #17151e;
+}

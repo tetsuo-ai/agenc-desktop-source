@@ -1,0 +1,39 @@
+: A ChatGPT plan Responses Lite answer, as the public Codex 0.173.0 reads one (codex-rs at rust-v0.173.0, fcff6f63):
+: codex-api/src/endpoint/responses.rs:187 asks for text/event-stream; codex-api/src/sse/responses.rs:614 reads any body
+: as an event stream whatever its content type, takes each data object by its own type field (:655, :400), each whole
+: item from response.output_item.done (:409), and ends at response.completed (:474, :695), with usage and end_turn.
+: Built from that source for AgenC's tests, not captured from ChatGPT: ids, encrypted content and figures are stand-ins.
+: This one: a commentary note, then a call of the room's one tool (room_shell, default namespace).
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_fixture_lite","object":"response","created_at":1764800000,"status":"in_progress","model":"gpt-6-luna","output":[]},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_fixture_lite","object":"response","created_at":1764800000,"status":"in_progress","model":"gpt-6-luna","output":[]},"sequence_number":1}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_fixture_2","type":"reasoning","summary":[],"encrypted_content":"gAAAAA-fixture-reasoning-2"},"sequence_number":2}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_fixture_2","type":"message","status":"in_progress","role":"assistant","phase":"commentary","content":[]},"sequence_number":3}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_2","output_index":1,"content_index":0,"delta":"I will write the file.","logprobs":[],"sequence_number":4}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_fixture_2","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"I will write the file."}]},"sequence_number":5}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"fc_fixture_1","type":"function_call","status":"in_progress","namespace":"functions","name":"room_shell","arguments":"","call_id":"call_fixture_1"},"sequence_number":6}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_fixture_1","output_index":2,"delta":"{\"command\":\"mkdir -p /work/outbox && echo welcome > /work/outbox/answer.txt\"}","sequence_number":7}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","item_id":"fc_fixture_1","output_index":2,"name":"room_shell","arguments":"{\"command\":\"mkdir -p /work/outbox && echo welcome > /work/outbox/answer.txt\"}","sequence_number":8}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"id":"fc_fixture_1","type":"function_call","status":"completed","namespace":"functions","name":"room_shell","arguments":"{\"command\":\"mkdir -p /work/outbox && echo welcome > /work/outbox/answer.txt\"}","call_id":"call_fixture_1"},"sequence_number":9}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_fixture_lite","object":"response","created_at":1764800000,"status":"completed","model":"gpt-6-luna","output":[{"id":"rs_fixture_2","type":"reasoning","summary":[],"encrypted_content":"gAAAAA-fixture-reasoning-2"},{"id":"msg_fixture_2","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"I will write the file."}]},{"id":"fc_fixture_1","type":"function_call","status":"completed","namespace":"functions","name":"room_shell","arguments":"{\"command\":\"mkdir -p /work/outbox && echo welcome > /work/outbox/answer.txt\"}","call_id":"call_fixture_1"}],"usage":{"input_tokens":1690,"input_tokens_details":{"cached_tokens":0},"output_tokens":64,"output_tokens_details":{"reasoning_tokens":30},"total_tokens":1754}},"sequence_number":10}
+

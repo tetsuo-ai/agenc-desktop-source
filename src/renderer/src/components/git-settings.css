@@ -1,0 +1,29 @@
+.git-settings .git-account-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.git-settings .git-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+.git-settings .git-card-footer > .setting-desc { flex: 1; min-width: 0; margin: 0; }
+.git-settings .git-card-footer > button, .git-settings .git-settings-link { flex: none; }
+.git-settings .git-settings-link { color: var(--text-secondary); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.git-settings .git-settings-link:hover { color: var(--text); }
+.git-settings .git-settings-link:focus-visible { outline: 1px solid var(--text-secondary); outline-offset: 4px; }
+.git-settings .git-identity-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 16px; padding: 14px 0 16px; }
+.git-settings .git-identity-fields label { display: grid; min-width: 0; gap: 8px; }
+.git-settings .git-identity-fields .setting-control input { width: 100%; min-width: 0; max-width: none; }
+.git-settings .git-identity-fields .setting-control { display: block; width: 100%; max-width: none; }
+.git-settings .git-card-feedback { padding: 0 0 12px; overflow-wrap: anywhere; }
+.git-settings :is(.git-project-location, .git-project-remotes, .git-project-error) { padding-inline: 0; }
+.git-project-error { margin: 0; padding: 12px 14px; border-top: 1px solid var(--border); color: var(--text-secondary); }
+.git-project-error p { margin: 0; }
+.git-project-error details { margin-top: 8px; }
+.git-project-error summary { width: fit-content; cursor: pointer; font-size: 12px; }
+.git-project-error summary:hover { color: var(--text); }
+.git-project-error details p { margin-top: 8px; }
+.git-project-empty { padding-block: 16px; }
+.git-project-empty p { margin: 0; }
+.git-project-empty p + p { margin-top: 6px; }
+@media (max-width: 700px) {
+  .git-settings .git-identity-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .git-settings .git-card-footer { flex-wrap: wrap; gap: 10px; }
+  .git-settings .git-account-card > .setting-row { flex-direction: column; align-items: stretch; gap: 12px; }
+  .git-settings .git-account-card .setting-control { align-self: flex-start; margin-top: 0; }
+  .git-settings .git-account-actions { justify-content: flex-start; }
+}

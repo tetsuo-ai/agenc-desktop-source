@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "vfkit",
+  "version": "0.6.4",
+  "license": "Apache-2.0",
+  "source": {
+    "repository": "https://github.com/crc-org/vfkit",
+    "tag": "v0.6.4",
+    "commit": "f02465693e0cec8bb3b92a9d8324644c63a2e7f2"
+  },
+  "binary": {
+    "url": "https://github.com/crc-org/vfkit/releases/download/v0.6.4/vfkit",
+    "bytes": 66431936,
+    "sha256": "0ed83fc8ca7aa708598835480dba1362406aa7cd1dab3b27464eb76327d9652d",
+    "teamId": "HYSCB8KRL2",
+    "signer": "Developer ID Application: Red Hat, Inc. (HYSCB8KRL2)",
+    "entitlement": "com.apple.security.virtualization"
+  },
+  "licenseFile": {
+    "url": "https://raw.githubusercontent.com/crc-org/vfkit/v0.6.4/LICENSE",
+    "bytes": 10765,
+    "sha256": "5f5e4630cc08816eca34d970ec6d3420f752f399bbcc4badab5b3435c1807e6b"
+  }
+}

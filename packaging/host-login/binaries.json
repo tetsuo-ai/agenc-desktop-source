@@ -1,0 +1,48 @@
+{
+  "codex": {
+    "version": "0.172.0",
+    "targets": {
+      "linux-x64": {
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-x86_64-unknown-linux-musl.tar.gz",
+        "archiveSha256": "a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392",
+        "member": "codex-x86_64-unknown-linux-musl",
+        "sha256": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-aarch64-unknown-linux-musl.tar.gz",
+        "archiveSha256": "0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e",
+        "member": "codex-aarch64-unknown-linux-musl",
+        "sha256": "28c24ad7fb3bf29c95cd66a12e72d2219f06170efefae8b02002ceb50e2866b9"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-aarch64-apple-darwin.tar.gz",
+        "archiveSha256": "bd121f8abd6b28b3fc476da04a348e25a83e89eda19d39107f68f8e966053092",
+        "member": "codex-aarch64-apple-darwin",
+        "sha256": "f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-x86_64-apple-darwin.tar.gz",
+        "archiveSha256": "10a0972a1535206305e7b0ce2b096ddb4253542b4ac1599265b2d0c0898d278a",
+        "member": "codex-x86_64-apple-darwin",
+        "sha256": "1464635556e3092fc8a4a341013106491a6d38c024443a8c407129544f45686d"
+      }
+    }
+  },
+  "agy": {
+    "version": "1.5.18",
+    "targets": {
+      "linux-x64": {
+        "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888/linux-x64/cli_linux_x64.tar.gz",
+        "archiveSha256": "a4960723ed9cf5b5ac72ed541db8df4d62741795261eb93a4681006ccb23d5ad",
+        "member": "antigravity",
+        "sha256": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f"
+      },
+      "linux-arm64": {
+        "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888/linux-arm/cli_linux_arm64.tar.gz",
+        "archiveSha256": null,
+        "member": "antigravity",
+        "sha256": "a0d0c7e6ee545e0d8ef0e3490de4626e2e86e169de1a5a5133b232b771345a67"
+      }
+    }
+  }
+}

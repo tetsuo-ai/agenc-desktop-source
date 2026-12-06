@@ -1,0 +1,178 @@
+#!/usr/bin/python3 -I
+"""pkexec helper shipped by the deb. Verify the signed channel before inspecting any package."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+import yaml
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+PACKAGE = "agenc-desktop"
+# dpkg installs the same update source that Desktop uses. Never take a key or channel from the caller.
+UPDATE_SOURCE = Path("/opt/AgenC/resources/desktop-update-source.json")
+MAX_MANIFEST = 64 * 1024
+SYSTEM_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive",
+              "NEEDRESTART_SUSPEND": "1", "APT_LISTCHANGES_FRONTEND": "none"}
+
+
+class Refusal(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def say(message):
+    print(f"agenc-update: {message}", flush=True)
+
+
+def release_source():
+    # A writable parent could replace even a root-owned key. Walk from / so that
+    # every directory already checked is trusted when the next one is opened.
+    for directory in reversed(UPDATE_SOURCE.parents):
+        info = directory.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022 or not stat.S_ISDIR(info.st_mode):
+            raise ValueError("unsafe update source directory")
+    fd = os.open(UPDATE_SOURCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if info.st_uid != 0 or info.st_mode & 0o022 or not stat.S_ISREG(info.st_mode):
+            raise ValueError("unsafe update source")
+        return json.load(source)
+
+
+def verified_release(encoded_manifest, encoded_signature):
+    try:
+        source = release_source()
+        channel = source["feeds"]["linux-x64-deb"]["channel"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", channel):
+            raise ValueError("invalid channel")
+        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(source["signingPublicKey"], validate=True))
+        if len(encoded_manifest) > 4 * ((MAX_MANIFEST + 2) // 3) or len(encoded_signature) != 88:
+            raise ValueError("invalid proof length")
+        raw = base64.b64decode(encoded_manifest, validate=True)
+        if not 0 < len(raw) <= MAX_MANIFEST:
+            raise ValueError("invalid manifest length")
+        signature = base64.b64decode(encoded_signature, validate=True)
+        key.verify(signature, f"agenc-desktop-update-v1\n{channel}-linux.yml\n".encode() + raw)
+        manifest = yaml.load(raw.decode("utf-8"), Loader=yaml.BaseLoader)
+        version = manifest["version"]
+        if not re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z][0-9A-Za-z.-]{0,63})?", version):
+            raise ValueError("invalid version")
+        # The release builder emits exactly one deb and encodes its architecture in its name.
+        entry, = manifest["files"]
+        name = re.fullmatch(rf"AgenC-{re.escape(version)}-linux-(amd64)\.deb", entry["url"])
+        if not name or not re.fullmatch(r"[1-9][0-9]{0,11}", entry["size"]):
+            raise ValueError("invalid deb entry")
+        if manifest.get("path", entry["url"]) != entry["url"] or manifest.get("sha512", entry["sha512"]) != entry["sha512"]:
+            raise ValueError("inconsistent deb entry")
+        digest = base64.b64decode(entry["sha512"], validate=True)
+        if len(digest) != 64:
+            raise ValueError("invalid SHA-512")
+        return version.replace("-", "~"), name.group(1), int(entry["size"]), digest
+    except (OSError, InvalidSignature, KeyError, TypeError, ValueError, yaml.YAMLError) as error:
+        raise Refusal(11, "cannot verify the signed Debian update manifest") from error
+
+
+def copy_verified_package(source, deb, size, digest):
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as package:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+                raise Refusal(11, "the package does not have the signed size")
+            actual = hashlib.sha512()
+            remaining = size
+            with deb.open("xb") as out:
+                while remaining:
+                    chunk = package.read(min(remaining, 1024 * 1024))
+                    if not chunk:
+                        raise Refusal(11, "the package was cut short")
+                    out.write(chunk)
+                    actual.update(chunk)
+                    remaining -= len(chunk)
+            if package.read(1) or actual.digest() != digest:
+                raise Refusal(11, "the package does not match the signed update")
+    except OSError as error:
+        raise Refusal(11, "cannot copy the package") from error
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True, env=SYSTEM_ENV, cwd="/").strip()
+
+
+def installed_version():
+    try:
+        status = output("dpkg-query", "-W", "-f=${Status} ${Version}", PACKAGE)
+    except subprocess.CalledProcessError as error:
+        raise Refusal(15, "cannot read the installed AgenC version") from error
+    prefix = "install ok installed "
+    if not status.startswith(prefix):
+        raise Refusal(15, "the package manager does not report AgenC as installed")
+    return status[len(prefix):]
+
+
+def install(source, encoded_manifest, signature):
+    version, arch, size, digest = verified_release(encoded_manifest, signature)
+    say(f"checking {PACKAGE} {version}")
+    if arch != output("dpkg", "--print-architecture"):
+        raise Refusal(12, "the signed package is for another architecture")
+    current = installed_version()
+    comparison = subprocess.run(["dpkg", "--compare-versions", current, "ge", version], env=SYSTEM_ENV, cwd="/")
+    if comparison.returncode == 0:
+        say(f"{PACKAGE} {current} is already installed")
+        return
+    if comparison.returncode != 1:
+        comparison.check_returncode()
+
+    with tempfile.TemporaryDirectory(prefix="agenc-update-", dir="/var/tmp") as work:
+        deb = Path(work) / f"{PACKAGE}.deb"
+        copy_verified_package(source, deb, size, digest)
+        for field, expected in (("Package", PACKAGE), ("Architecture", arch), ("Version", version)):
+            try:
+                value = output("dpkg-deb", "-f", deb, field)
+            except subprocess.CalledProcessError as error:
+                raise Refusal(12, "cannot read the Debian package metadata") from error
+            if value != expected:
+                raise Refusal(12, f"the Debian package has an unexpected {field}")
+        # apt's unprivileged download sandbox needs read access to the verified copy.
+        deb.chmod(0o644)
+        os.chmod(work, 0o755)
+        say(f"installing {PACKAGE} {version}")
+        result = subprocess.run(["apt-get", "-o", "DPkg::Lock::Timeout=120", "-o", "Dpkg::Options::=--force-confdef",
+                                 "-o", "Dpkg::Options::=--force-confold", "install", "-y", "-q", "--no-remove", deb],
+                                env=SYSTEM_ENV, cwd="/")
+        if result.returncode:
+            raise Refusal(14, "apt-get could not install the package")
+        if installed_version() != version:
+            raise Refusal(15, "the package manager does not report the update as installed")
+        say(f"installed {PACKAGE} {version}")
+
+
+def main(args):
+    if len(args) != 3:
+        raise Refusal(10, "usage: install-update <package file> <base64 manifest> <base64 signature>")
+    if not os.path.isabs(args[0]) or "\n" in args[0] or "\r" in args[0]:
+        raise Refusal(10, "the package path must be absolute and on one line")
+    if os.geteuid() != 0:
+        raise Refusal(10, "must run as root, through pkexec")
+    os.umask(0o022)
+    install(*args)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refusal as error:
+        print(f"agenc-update: {error}", file=sys.stderr)
+        sys.exit(error.code)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"agenc-update: {error}", file=sys.stderr)
+        sys.exit(1)

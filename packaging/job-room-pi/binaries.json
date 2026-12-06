@@ -1,0 +1,11 @@
+{
+  "version": "1.6.1",
+  "x86_64": {
+    "archive": "3c7f00715eb512e165c0da8cad314d73c83b54d5bf7748be4adc618fc8357b68",
+    "binary": "32c081b75979e077f2c98f56fef245ac35d6286730a9946b871700ef2820a74b"
+  },
+  "aarch64": {
+    "archive": "afde641d6c5904d26960ddb4223bf563b0860cf1a0ebc443b85deff67d048753",
+    "binary": "bb72aa0ee172e5a81413cb67f949a1acfc9d9e24f892fce957c28b9580023c69"
+  }
+}

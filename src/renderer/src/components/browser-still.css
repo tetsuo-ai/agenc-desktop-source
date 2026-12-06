@@ -1,0 +1,11 @@
+/* A still of the page while an app card covers the panel. The native view
+   is at zero size meanwhile, so this is what the person sees there. */
+.browser-frame > .browser-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+}

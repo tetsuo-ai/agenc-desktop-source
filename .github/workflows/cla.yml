@@ -1,0 +1,43 @@
+name: CLA
+
+# Checks that each pull request author has signed the CLA in CLA.md.
+# It needs no secret beyond the GITHUB_TOKEN that GitHub gives every run.
+# The tag cla-v1.0 is created when the repository is published, and names the exact text people sign.
+# Before the first run, create the branch named in `branch` below, for example:
+#   git switch --orphan cla-signatures && git commit --allow-empty -m "Signatures" && git push origin cla-signatures
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, closed, synchronize]
+
+permissions: {}
+
+jobs:
+  cla:
+    name: CLA check
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
+    if: >
+      github.event_name == 'pull_request_target' ||
+      github.event.comment.body == 'recheck' ||
+      github.event.comment.body == 'I have read the AgenC Desktop CLA and I hereby sign it.'
+    steps:
+      # contributor-assistant/github-action v2.6.1, pinned to its commit.
+      - name: Check the CLA
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path-to-document: https://github.com/tetsuo-ai/agenc-desktop-source/blob/cla-v1.0/CLA.md
+          path-to-signatures: signatures/cla.json
+          branch: cla-signatures
+          allowlist: dependabot[bot],github-actions[bot]
+          custom-notsigned-prcomment: "Thank you for the pull request. Before we can merge it, please read the AgenC Desktop CLA (CLA.md) and sign it once."
+          custom-pr-sign-comment: "I have read the AgenC Desktop CLA and I hereby sign it."
+          custom-allsigned-prcomment: "All contributors have signed the CLA."

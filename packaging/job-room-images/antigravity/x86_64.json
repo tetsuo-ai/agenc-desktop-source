@@ -1,0 +1,16 @@
+{
+  "agent": "antigravity",
+  "name": "Antigravity CLI",
+  "image": "acp",
+  "arch": "x86_64",
+  "tag": "agent-rooms-v1",
+  "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/download/agent-rooms-v1/job-room-acp-x86_64.delta",
+  "bytes": 336236544,
+  "sha256": "5da1e7bc86fc106c8f2906855e57c69b4ef04917bed22844c6f02a89b06892c8",
+  "baseSha256": "a17712fe738eb6c486ff52030d0d231ca4540744b948df83ccd7a21d93d858df",
+  "rootSha256": "70fd43ce8feceee1a3cbacae03df8d4ec56dbfba14104e334cbdd2d7d15ba9d4",
+  "shared": {
+    "offset": 4096,
+    "bytes": 327155712
+  }
+}

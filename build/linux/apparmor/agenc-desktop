@@ -1,0 +1,6 @@
+abi <abi/4.0>,
+include <tunables/global>
+profile agenc-desktop /opt/AgenC/agenc-desktop flags=(unconfined) {
+  userns,
+  include if exists <local/agenc-desktop>
+}

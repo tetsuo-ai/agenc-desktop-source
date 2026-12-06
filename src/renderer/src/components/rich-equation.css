@@ -1,0 +1,17 @@
+.rich-math-inline { display: inline; font-size: 1.06em; color: inherit; }
+.rich-math-inline math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math; }
+.rich-equation { margin: 18px 0; min-width: 0; max-width: 100%; color: inherit; }
+.rich-equation-scroll { overflow-x: auto; overflow-y: hidden; padding: 16px 12px; font-size: 1.15em; scrollbar-width: thin; }
+.rich-equation math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math; color: inherit; }
+.rich-equation-scroll:focus-visible { outline: 1px solid var(--accent, #c39b38); outline-offset: -1px; border-radius: 4px; }
+.rich-equation-controls { display: flex; align-items: start; gap: 12px; padding: 5px 0; border-top: 1px solid var(--border, #8883); font-size: 11px; color: var(--muted, #85858c); }
+.rich-equation-controls details { min-width: 0; flex: 1; }
+.rich-equation-controls summary { cursor: pointer; width: fit-content; }
+.rich-equation-controls button { border: 0; background: transparent; color: inherit; padding: 0 4px; font: inherit; white-space: nowrap; cursor: pointer; }
+.rich-equation-controls button:hover, .rich-equation-controls summary:hover { color: var(--text, currentColor); }
+.rich-equation-controls button:focus-visible, .rich-equation-controls summary:focus-visible { outline: 1px solid var(--accent, #c39b38); outline-offset: 3px; }
+.rich-equation-controls pre { font: 11px/1.6 var(--font-mono, monospace); max-height: 220px; overflow: auto; padding: 10px 0; white-space: pre; }
+.rich-equation-notice { color: var(--muted, #85858c); font-size: 12px; }
+.rich-content-pending { margin: 16px 0; padding: 12px 14px; border-left: 2px solid var(--border, #8883); color: var(--muted, #85858c); font-size: 12px; }
+.rich-content-pending pre { font: 11px/1.6 var(--font-mono, monospace); max-height: 180px; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .rich-equation, .rich-content-pending { animation: none !important; } }

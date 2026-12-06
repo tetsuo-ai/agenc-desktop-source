@@ -1,0 +1,234 @@
+/* Scoped overrides intentionally outrank the legacy global inspector rules,
+   even when this component stylesheet is loaded before styles.css. */
+html :is(.context-polished, .context-polished-menu, .context-gauge-polished) {
+  --context-surface: var(--ui-surface-1, #f7f7f8);
+  --context-raised: var(--ui-surface-2, #eeeef0);
+  --context-text: #242427;
+  --context-muted: var(--ui-text-muted, #62626c);
+  --context-border: var(--ui-border, #dedee2);
+  --context-accent: var(--ui-accent, #806200);
+  --context-warning: #93630c;
+  --context-critical: #b63844;
+  --text: var(--context-text);
+  --text-secondary: var(--context-muted);
+  --text-tertiary: var(--context-muted);
+  --border: var(--context-border);
+  --hover: var(--context-raised);
+}
+html.theme-dark :is(.context-polished, .context-polished-menu, .context-gauge-polished) {
+  --context-surface: var(--ui-surface-1, #1c1c1f);
+  --context-raised: var(--ui-surface-2, #242427);
+  --context-text: #ececf0;
+  --context-muted: var(--ui-text-muted, #a1a1aa);
+  --context-border: var(--ui-border, #343438);
+  --context-accent: var(--ui-accent, #e2c55b);
+  --context-warning: #e3b355;
+  --context-critical: #ef7a84;
+}
+
+html svg.context-gauge.context-gauge-polished {
+  color: var(--context-accent);
+  filter: none;
+  animation: none;
+}
+html .context-gauge.context-gauge-polished.warning { color: var(--context-warning); }
+html .context-gauge.context-gauge-polished.critical { color: var(--context-critical); }
+.context-gauge-polished .ctx-meter-track,
+.context-gauge-polished .ctx-meter-value { fill: none; stroke-width: 4; }
+.context-gauge-polished .ctx-meter-track { stroke: var(--context-border); }
+.context-gauge-polished .ctx-meter-value {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 32px 32px;
+  transition: stroke-dashoffset var(--motion-slow, 360ms) var(--ease, ease), opacity var(--motion-normal, 220ms) var(--ease, ease);
+}
+.context-gauge-polished .ctx-meter-symbol { fill: none; stroke: var(--context-muted); stroke-width: 2.5; stroke-linecap: round; }
+.context-orb-btn.context-meter-button { border-radius: 6px; box-shadow: none; transition: transform var(--motion-fast, 140ms) var(--ease, ease), opacity var(--motion-fast, 140ms) var(--ease, ease); }
+.context-orb-btn.context-meter-button:hover { background: transparent; opacity: .8; }
+.context-orb-btn.context-meter-button:active { transform: scale(.94); }
+.context-orb-btn.context-meter-button:focus-visible { outline: 2px solid var(--ui-accent, var(--brand)); outline-offset: 3px; }
+
+html .dialog.tcore.context-polished {
+  --text: var(--context-text);
+  --text-secondary: var(--context-muted);
+  --text-tertiary: var(--context-muted);
+  --border: var(--context-border);
+  --hover: var(--context-raised);
+  width: min(560px, 100%);
+  padding: 16px;
+  border: 1px solid var(--context-border);
+  border-radius: 10px;
+  background: var(--context-surface);
+  color: var(--context-text);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-size: 12px;
+  line-height: 1.5;
+  animation: context-panel-in var(--motion-normal, 220ms) var(--ease, ease) both;
+}
+html .dialog.tcore.context-polished.docked { width: 100%; height: 100%; padding: 14px; animation: none; }
+.tcore.context-polished .tcore-head { align-items: flex-start; gap: 10px; }
+.tcore.context-polished .tcore-head h2 { font-size: 14px; font-weight: 600; letter-spacing: -.015em; }
+.tcore.context-polished .tcore-head p { font-size: 12px; margin-top: 4px; }
+.tcore.context-polished .tcore-head-actions { gap: 2px; }
+.tcore.context-polished .tcore-icon { width: 28px; height: 28px; border: 0; border-radius: 5px; box-shadow: none; transition: opacity var(--motion-fast, 140ms) var(--ease, ease), transform var(--motion-fast, 140ms) var(--ease, ease); }
+.tcore.context-polished .tcore-icon:hover:not(:disabled) { background: var(--context-raised); }
+.tcore.context-polished .tcore-icon:active:not(:disabled) { transform: scale(.94); }
+.tcore.context-polished .tcore-pin.on { color: var(--context-accent); background: transparent; }
+.tcore.context-polished button:focus-visible,
+.tcore.context-polished summary:focus-visible { outline: 2px solid var(--context-accent); outline-offset: 2px; }
+.tcore.context-polished .tcore-model { padding: 10px 0; margin-top: 10px; border-top: 1px solid var(--context-border); border-bottom: 1px solid var(--context-border); font-size: 12px; }
+.tcore.context-polished .tcore-context { padding: 0; margin-top: 14px; border: 0; border-radius: 0; background: transparent; }
+.tcore.context-polished .tcore-context-sub { font-size: 12px; }
+.tcore.context-polished .tcore-context-value { font: 600 13px var(--sans, system-ui); font-variant-numeric: tabular-nums; }
+.tcore.context-polished .tcore-capacity { font-size: 12px; margin: 10px 0; }
+.tcore.context-polished .tcore-capacity > strong { font-size: 16px; font-weight: 550; }
+.tcore.context-polished .tcore-track { height: 5px; border-radius: 2px; background: var(--context-raised); }
+.tcore.context-polished .tcore-used { width: 100%; background: var(--context-accent); transform-origin: left center; border-radius: inherit; transition: transform var(--motion-slow, 360ms) var(--ease, ease); }
+.tcore.context-polished [data-level="warning"] .tcore-used { background: var(--context-warning); }
+.tcore.context-polished [data-level="critical"] .tcore-used { background: var(--context-critical); }
+.tcore.context-polished [data-level="warning"] .tcore-context-value strong { color: var(--context-warning); }
+.tcore.context-polished [data-level="critical"] .tcore-context-value strong { color: var(--context-critical); }
+.tcore.context-polished .tcore-available,
+.tcore.context-polished .tcore-sources-toggle,
+.tcore.context-polished .tcore-status,
+.tcore.context-polished .tcore-live,
+.tcore.context-polished .tcore-note { font-size: 12px; }
+.tcore.context-polished .tcore-status { min-height: 18px; margin-top: 10px; }
+.tcore.context-polished .tcore-status[data-status="error"] { color: var(--context-critical); }
+.tcore.context-polished .tcore-sources-toggle { min-height: 34px; margin-top: 12px; padding: 8px 0; background: transparent; }
+.tcore.context-polished .tcore-sources-toggle:hover { color: var(--context-text); }
+.tcore.context-polished .tcore-sources { animation: context-content-in var(--motion-fast, 140ms) var(--ease, ease) both; }
+.tcore.context-polished .tcore-row { min-height: 30px; font-size: 12px; }
+.tcore.context-polished .tcore-thead { font-size: 11px; text-transform: none; letter-spacing: 0; }
+.tcore.context-polished .tcore-metrics { gap: 18px; margin-top: 14px; padding-top: 14px; }
+.tcore.context-polished .tcore-metrics h3 { font-size: 12px; font-weight: 600; }
+.tcore.context-polished .tcore-metrics dt,
+.tcore.context-polished .tcore-metrics dd { font-size: 12px; }
+.tcore.context-polished .tcore-metrics dd { font-family: var(--sans, system-ui); }
+.tcore.context-polished .tcore-metric-caption { font-size: 11px; margin-bottom: 8px; }
+.tcore.context-polished .tcore-metrics dl > div { min-height: 29px; gap: 8px; }
+.tcore.context-polished .tcore-model-usage { font-size: 12px; }
+.tcore.context-polished .tcore-model-usage summary { padding: 6px 0; }
+.tcore.context-polished .tcore-model-usage-row { gap: 8px; }
+.tcore.context-polished .tcore-model-usage-row small { font-size: 11px; }
+.tcore.context-polished .tcore-cache { padding-top: 10px; min-height: 36px; font-size: 12px; }
+.tcore.context-polished .tcore-cache strong { font: 500 12px var(--sans, system-ui); font-variant-numeric: tabular-nums; }
+.tcore.context-polished .tcore-foot { margin-top: 12px; padding-top: 12px; }
+.tcore.context-polished .tcore-actions > button { min-height: 30px; border-radius: 5px; font-size: 12px; box-shadow: none; }
+.tcore.context-polished .tcore-actions > .btn-primary { color: var(--context-text); background: var(--context-raised); border: 1px solid var(--context-border); }
+.tcore.context-polished .tcore-actions > .btn-secondary { color: var(--context-muted); background: transparent; border-color: var(--context-border); }
+.tcore.context-polished .tcore-actions > button:hover { color: var(--context-text); background: var(--context-raised); }
+.tcore.context-polished .tcore-actions > button:active { transform: scale(.97); }
+.tcore.context-polished.docked .tcore-metrics { grid-template-columns: 1fr; }
+
+.tka-card.context-polished { padding: 16px; border: 1px solid var(--context-border); border-radius: 10px; background: var(--context-surface); box-shadow: none; font-size: 12px; min-width: 0; }
+.tka-card.context-polished .tka-header { gap: 12px; }
+.tka-card.context-polished .tka-period { font-size: 13px; }
+.tka-card.context-polished .tka-total { font-size: 16px; font-weight: 550; }
+.tka-card.context-polished .tka-subline { flex-wrap: wrap; font-size: 12px; line-height: 1.5; }
+.tka-card.context-polished .tka-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 16px; padding: 14px 0; border-top: 1px solid var(--context-border); border-bottom: 1px solid var(--context-border); }
+.tka-card.context-polished .tka-metric { flex-direction: column; align-items: flex-start; gap: 3px; white-space: normal; min-width: 0; }
+.tka-card.context-polished .tka-metric strong { font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tka-card.context-polished .tka-metric span { font-size: 11px; }
+.tka-card.context-polished .tka-controls { flex-wrap: wrap; margin-top: 14px; gap: 10px; }
+.tka-card.context-polished .tka-filters { gap: 8px; }
+.tka-card.context-polished .tka-select-shell { width: min(180px, 50%); min-width: 0; flex: 1 1 110px; }
+.tka-card.context-polished .tka-select { min-height: 38px; border-radius: 5px; background: transparent; border-color: var(--context-border); }
+.tka-card.context-polished .tka-select:hover,
+.tka-card.context-polished .tka-select.open { background: var(--context-raised); }
+.tka-card.context-polished .tka-select-label { font-size: 10px; text-transform: none; letter-spacing: 0; line-height: 1.25; }
+.tka-card.context-polished .tka-select-value { font-size: 12px; }
+.tka-card.context-polished .tka-toggle { background: transparent; border: 0; padding: 0; gap: 2px; }
+.tka-card.context-polished .tka-toggle-btn { min-height: 30px; font-size: 12px; border-radius: 5px; }
+.tka-card.context-polished .tka-toggle-btn.active { background: var(--context-raised); color: var(--context-text); }
+.tka-card.context-polished .tka-toggle-btn:active { transform: scale(.97); }
+.tka-card.context-polished button:focus-visible,
+.tka-menu.context-polished-menu button:focus-visible { outline: 2px solid var(--context-accent); outline-offset: 2px; }
+.tka-menu.context-polished-menu input:focus-visible { outline: 2px solid var(--ui-input-focus, var(--context-muted)); outline-offset: 2px; }
+.tka-card.context-polished .tka-chart-panel { margin-top: 16px; padding: 14px 0 0; border: 0; border-top: 1px solid var(--context-border); border-radius: 0; background: transparent; }
+.tka-card.context-polished .tka-chart-topline { flex-wrap: wrap; gap: 6px; }
+.tka-card.context-polished .tka-chart-title,
+.tka-card.context-polished .tka-chart-value { font-size: 11px; }
+.tka-card.context-polished .tka-dot { background: var(--context-accent); }
+.tka-card.context-polished .tka-chart-wrap { height: 144px; }
+.tka-card.context-polished .tka-month-axis { margin-inline: 10px; height: 24px; font-size: 10px; }
+.tka-card.context-polished .tka-today { background: var(--context-border); }
+.tka-card.context-polished .tka-today::before { background: var(--context-accent); }
+.tka-card.context-polished .tka-tooltip { padding: 10px; background: var(--context-surface); border: 1px solid var(--context-border); border-radius: 5px; box-shadow: none; font-size: 11px; animation: context-content-in var(--motion-fast, 140ms) var(--ease, ease) both; }
+.tka-card.context-polished .tka-tooltip b { font-size: 12px; }
+.tka-card.context-polished .tka-breakdown { padding: 0; margin-top: 12px; }
+.tka-card.context-polished .tka-breakdown-labels { font-size: 11px; letter-spacing: 0; text-transform: lowercase; }
+.tka-card.context-polished .tka-breakdown-labels b { font-size: 12px; font-weight: 500; }
+.tka-card.context-polished .tka-ratio { position: relative; height: 4px; border-radius: 2px; background: var(--context-raised); }
+.tka-card.context-polished .tka-ratio-input,
+.tka-card.context-polished .tka-ratio-output { position: absolute; inset: 0; width: 100%; min-width: 0; transition: transform var(--motion-slow, 360ms) var(--ease, ease); }
+.tka-card.context-polished .tka-ratio-input { background: var(--context-muted); transform-origin: left center; }
+.tka-card.context-polished .tka-ratio-output { background: var(--context-accent); transform-origin: right center; }
+.tka-card.context-polished .tka-legend { font-size: 11px; }
+.tka-card.context-polished .tka-legend i.input { background: var(--context-muted); }
+.tka-card.context-polished .tka-legend i.output { background: var(--context-accent); }
+.tka-menu.context-polished-menu { display: flex; flex-direction: column; width: min(292px, calc(100vw - 16px)); padding: 7px; background: var(--context-surface); border: 1px solid var(--context-border); border-radius: 7px; box-shadow: none; animation: context-panel-in var(--motion-fast, 140ms) var(--ease, ease) both; }
+.tka-menu.context-polished-menu .tka-search { flex: none; min-height: 32px; margin-bottom: 4px; border: 0; background: var(--context-raised); border-radius: 5px; }
+.tka-menu.context-polished-menu .tka-search input { font-size: 12px; }
+.tka-menu.context-polished-menu .tka-options { min-height: 0; margin-top: 4px; }
+.tka-menu.context-polished-menu .tka-option { min-height: 38px; padding: 6px 8px; border-radius: 5px; }
+.tka-menu.context-polished-menu .tka-option:active { transform: scale(.98); }
+.tka-menu.context-polished-menu .tka-option-meta { font-size: 11px; }
+.tka-menu.context-polished-menu .tka-check { stroke: var(--context-accent); }
+
+@keyframes context-panel-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes context-content-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 620px) {
+  html .dialog.tcore.context-polished { padding: 14px; }
+  .tcore.context-polished .tcore-head { flex-wrap: wrap; }
+  .tcore.context-polished .tcore-metrics { grid-template-columns: 1fr; gap: 14px; }
+  .tka-card.context-polished .tka-header { flex-wrap: wrap; }
+  .tka-card.context-polished .tka-total-block { text-align: left; }
+  .tka-card.context-polished .tka-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tka-card.context-polished .tka-filters { flex-basis: 100%; }
+  .tka-card.context-polished .tka-select-shell { width: 50%; max-width: none; }
+  .tka-card.context-polished .tka-month-axis span:nth-child(even) { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html .context-gauge.context-gauge-polished,
+  html .dialog.tcore.context-polished,
+  .tcore.context-polished *,
+  .tka-card.context-polished *,
+  .tka-menu.context-polished-menu,
+  .tka-menu.context-polished-menu *,
+  .context-gauge.context-gauge-polished *,
+  .context-orb-btn.context-meter-button { animation: none; transition: none; }
+}
+/* Token Activity shares the chart system's live palette and restrained chrome. */
+.tka-card.context-polished .tka-chart-wrap { height: 160px; }
+.tka-card.context-polished .tka-chart-title, .tka-card.context-polished .tka-chart-value { color: var(--chart-muted); }
+.tka-card.context-polished .tka-dot, .tka-card.context-polished .tka-today::before { background: var(--chart-accent); }
+.tka-card.context-polished .tka-today { background: var(--chart-grid); }
+.tka-card.context-polished .tka-month-axis { margin-inline: 0; color: var(--chart-muted); font-size: 10px; }
+.tka-card.context-polished .tka-month-axis span { white-space: nowrap; }
+.tka-card.context-polished .tka-tooltip { width: 174px; padding: 8px; border: 1px solid var(--chart-grid); border-radius: var(--radius-compact); background: var(--chart-tooltip); color: var(--chart-ink); box-shadow: none; animation: none; font-variant-numeric: tabular-nums; }
+.tka-card.context-polished .tka-tooltip-grid { color: var(--chart-muted); }
+.tka-card.context-polished .tka-tooltip-grid strong { color: var(--chart-ink); }
+.tka-chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 25px 12px 58px; color: var(--chart-muted); font-size: 11px; pointer-events: none; }
+html svg.context-gauge.context-gauge-polished { color: var(--chart-accent, var(--context-accent)); }
+.tka-card.context-polished .tka-chart-actions { display: flex; gap: 2px; margin-left: auto; }
+.tka-card.context-polished .tka-chart-actions button { padding: 3px 5px; border: 0; border-radius: var(--radius-micro); background: transparent; color: var(--chart-muted); font: inherit; font-size: 11px; cursor: pointer; }
+.tka-card.context-polished .tka-chart-actions button:hover { background: var(--context-raised); color: var(--chart-ink); }
+.tka-card.context-polished .tka-chart-actions button:active { opacity: .7; }
+.tka-card.context-polished .tka-chart-actions button:focus-visible, .tka-card.context-polished .tka-canvas:focus-visible { outline: 2px solid var(--chart-accent); outline-offset: 2px; }
+.tka-card.context-polished .tka-table-scroll { max-height: 240px; overflow: auto; margin-top: 8px; }
+.tka-card.context-polished .tka-table-scroll table { width: 100%; border-collapse: collapse; color: var(--chart-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tka-card.context-polished .tka-table-scroll caption { padding: 5px 0; color: var(--chart-muted); text-align: left; }
+.tka-card.context-polished .tka-table-scroll th, .tka-card.context-polished .tka-table-scroll td { padding: 4px 7px; border-bottom: 1px solid var(--chart-grid); text-align: left; }
+.tka-card.context-polished .tka-table-scroll thead th { position: sticky; top: 0; background: var(--context-surface); }
+
+/* An outside agent's chat (timeline switch on): its account windows and the empty state. */
+.tcore.context-polished .tcore-plan { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--context-border); }
+.tcore.context-polished .tcore-plan h3 { margin: 0; color: var(--context-text); font-size: 12px; font-weight: 600; }
+.tcore.context-polished .tcore-plan .plan-windows { width: auto; }
+.tcore.context-polished .tcore-plan .plan-windows li { padding: 8px 0; }
+.tcore.context-polished .tcore-plan .plan-windows li + li { border-top: 1px solid var(--context-border); }
+.tcore.context-polished .tcore-outside-empty { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--context-border); }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ai.tetsuo.agenc.desktop</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>AgenC</name>
+  <summary>AI workspace for code and projects</summary>
+  <developer id="ai.tetsuo.agenc">
+    <name>AgenC</name>
+  </developer>
+  <description>
+    <p>
+      Work with AI agents to edit code, run commands, manage projects and use
+      plugins. Keep your conversations, terminals and project tools together
+      in a desktop workspace.
+    </p>
+    <p>
+      Connect your preferred model provider or run supported models locally.
+      AgenC account access to hosted models depends on the models and credits
+      available to your account.
+    </p>
+  </description>
+  <launchable type="desktop-id">agenc-desktop.desktop</launchable>
+  <icon type="stock">agenc-desktop</icon>
+  <url type="homepage">https://agenc.ag</url>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <provides>
+    <binary>agenc-desktop</binary>
+  </provides>
+</component>

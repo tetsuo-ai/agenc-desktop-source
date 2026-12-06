@@ -1,0 +1,134 @@
+/* Look: design fixes from reviews. Every rule under :root.tl-look. */
+
+/* Agent list (product decision, 2026-11-18: no "include" word). The toggle is a 16 px + that shows on the row's
+   hover or keyboard focus; once an agent is included its minus stays, so the person sees who gets the message. */
+:root.tl-look .agent-recipient-toggle,
+:root.tl-look .chat-picker-list .agent-recipient-toggle {
+  width: var(--look-control);
+  min-width: 0;
+  height: var(--look-control);
+  padding: 0;
+  color: var(--look-ink-3);
+  opacity: 0;
+  transition: opacity var(--m-quick, 120ms) ease;
+}
+:root.tl-look .agent-recipient-row:hover .agent-recipient-toggle,
+:root.tl-look .agent-recipient-toggle:focus-visible,
+:root.tl-look .agent-recipient-toggle[aria-checked="true"] { opacity: 1; }
+:root.tl-look .agent-recipient-toggle:hover { color: var(--look-ink); background: var(--look-raised); }
+:root.tl-look .agent-recipient-toggle[aria-checked="true"] { color: var(--look-ink-2); background: transparent; }
+:root.tl-look .agent-recipient-toggle:disabled { opacity: 0; }
+:root.tl-look .agent-recipient-row:hover .agent-recipient-toggle:disabled { opacity: .45; }
+:root.tl-look .agent-recipient-glyph path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+
+/* The turn ticker (owner picks 2026-11-18): the AgenC mark ("Trace") then the lowercase verb, both in ink
+   ("Ink", after purple and the preset accent did not convince). The mark carries the motion, so the verb
+   stops its gold sheen and its breathing. AgencTraceMark.tsx moves the outline from a 10-a-second timer. */
+:root.tl-look { --look-brand: var(--look-ink); }
+:root.tl-look .ticker-activity .ticker-activity-ink,
+:root.tl-look .ticker-activity.tooling .ticker-activity-ink {
+  color: var(--look-ink);
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  animation: none;
+}
+/* The mark sits on the middle of the verb's lowercase letters (product decision, 2026-11-19: a box-centred mark stood
+   1.2px above "searching"), in whatever font the person has. Its box is a line in the verb's font and line
+   height, so the row puts both baselines in one place, and `vertical-align: middle` puts the mark's middle
+   half an x-height above that baseline. Its negative margins (half its 16px) keep the line exactly as tall
+   as the verb's. A fixed nudge cannot do this: 0.1em suited SF Pro on the Mac and put the mark 0.7px low in
+   Inter, the font on Linux and Windows. */
+:root.tl-look .ticker-mark { display: inline-block; color: var(--look-brand); }
+:root.tl-look .ticker-mark .agenc-trace { display: inline-block; vertical-align: middle; margin-block: -8px; }
+:root.tl-look .agenc-trace { display: block; overflow: visible; }
+:root.tl-look .agenc-trace-corners { opacity: .55; }
+:root.tl-look .agenc-trace-core { opacity: .22; }
+:root.tl-look .agenc-trace-line { stroke-width: 12; stroke-dashoffset: 100; }
+@media (prefers-reduced-motion: reduce) {
+  :root.tl-look .agenc-trace-core { opacity: .45; }
+}
+
+/* The header ring matches the tools beside it (icons agent's note): ink-2 at rest, ink on hover. */
+:root.tl-look .session-meta .chat-context { color: var(--look-ink-2); }
+:root.tl-look .session-meta button.chat-context:hover { color: var(--look-ink); }
+
+/* Sidebar chat rows show no date or time (product decision, 2026-11-18); the title takes the room. */
+:root.tl-look .session-item-main > time { display: none; }
+
+/* The message rail on the right shows its marks only, no "messages" word (product decision, 2026-11-18). */
+:root.tl-look .prompt-navigation-label { display: none; }
+
+/* The model trigger shows the agent's logo, the model and the effort, with no arrow after them (product decision, 2026-11-18). */
+:root.tl-look .mep-pill .mep-pill-chevron { display: none; }
+
+/* A long chat title in the sidebar fades out at its end instead of showing "..." (product decision, 2026-11-18).
+   The fade covers only the last 32 px of the title's box, so a short title never meets it. */
+:root.tl-look .session-item-main .label {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  -webkit-line-clamp: unset;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+
+/* A notice under the composer (product decision, 2026-11-18: "fix the CSS here"): one quiet line on the composer's edge, a
+   status dot, the words in ink and wrapping to two lines instead of being cut, a quiet dismiss. */
+:root.tl-look .session-notice:is(.error, .pending) {
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--look-ink-2);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+}
+:root.tl-look .session-notice:is(.error, .pending)::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--err);
+}
+:root.tl-look .session-notice.pending::before { background: var(--warn); }
+:root.tl-look .session-notice:is(.error, .pending) .session-notice-text {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+}
+:root.tl-look .session-notice:is(.error, .pending) .btn-secondary {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--look-ink-3);
+  font-size: inherit;
+}
+:root.tl-look .session-notice:is(.error, .pending) .btn-secondary:hover {
+  background: var(--look-hover);
+  color: var(--look-ink);
+}
+
+/* Session context's "Usage by model" (product decision, 2026-11-18): the look's chevron, on the right after the count like the
+   Estimated sources one, in place of the system triangle. */
+:root.tl-look .tcore .tcore-look-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+}
+:root.tl-look .tcore .tcore-look-disclosure > summary::-webkit-details-marker { display: none; }
+:root.tl-look .tcore .tcore-look-disclosure > summary > span { float: none; }
+:root.tl-look .tcore .tcore-look-disclosure > summary > .tcore-look-disclosure-label { margin-right: auto; color: inherit; }
+:root.tl-look .tcore .tcore-look-disclosure > summary:hover .ag-chevron { color: var(--text); }
+/* Its footer carries no sentence in the look: the buttons keep their place on the right. A metric's rows sit a
+   little under its title, where the caption was. */
+:root.tl-look .tcore .tcore-foot { justify-content: flex-end; }
+:root.tl-look .tcore .tcore-metrics h3 + dl { margin-top: 6px; }

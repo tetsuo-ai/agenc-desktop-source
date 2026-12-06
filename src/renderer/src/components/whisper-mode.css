@@ -1,0 +1,279 @@
+.whisper-presence {
+  display: grid;
+  grid-template-rows: 0fr;
+  flex: none;
+  min-height: 0;
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whisper-presence.is-visible {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.whisper-presence__clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.whisper-panel {
+  --whisper-control-size: 46px;
+  --whisper-control-bg: #e8ede9;
+  --whisper-control-ink: #4b5e51;
+  --whisper-tint: #71dda5;
+  --whisper-active-bg: color-mix(in srgb, var(--whisper-tint) 15%, #e8ede9);
+  --whisper-active-ink: color-mix(in srgb, var(--whisper-tint) 30%, #18261e);
+  --whisper-ink: #303441;
+  --whisper-muted: #686e7d;
+  --whisper-hover: rgba(80, 91, 121, 0.075);
+  --whisper-accent: #7460c8;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 70px;
+  min-height: 70px;
+  max-height: 70px;
+  flex: 0 0 70px;
+  margin: 0;
+  padding: 0;
+  color: var(--whisper-ink);
+  border: 0;
+  background: transparent;
+  isolation: isolate;
+}
+
+.whisper-mode-toggle.on {
+  color: #8164cf;
+  background: transparent;
+}
+
+.whisper-mode-toggle {
+  transition: color 180ms ease;
+}
+
+.whisper-mode-toggle.on:hover {
+  color: #6b4db6;
+  background: transparent;
+}
+
+.whisper-mode-toggle.on:active {
+  color: #593b9f;
+  background: transparent;
+}
+
+.whisper-mode-toggle:focus-visible {
+  outline: 2px solid #a18acb;
+  outline-offset: 2px;
+}
+
+html.theme-dark .whisper-mode-toggle.on {
+  color: #c0adf1;
+  background: transparent;
+}
+
+html.theme-dark .whisper-mode-toggle.on:hover {
+  color: #d7c9fa;
+  background: transparent;
+}
+
+html.theme-dark .whisper-mode-toggle.on:active {
+  color: #ab8feb;
+  background: transparent;
+}
+
+.whisper-panel__title {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.whisper-panel__title > svg {
+  color: var(--whisper-muted);
+}
+
+.whisper-wave {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 74px;
+  pointer-events: none;
+  transition: opacity 350ms ease;
+}
+
+.whisper-wave > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.whisper-wave[data-animated="true"] > svg {
+  animation: whisper-wave-reveal 180ms ease-out both;
+}
+
+@keyframes whisper-wave-reveal {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+.whisper-wave--compact {
+  height: 48px;
+}
+
+.whisper-panel > .whisper-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.whisper-panel .whisper-wave use {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Equalizer widths are specified in viewBox units, so its bars stay
+   separated at both sidebar and small selector-preview widths. */
+.whisper-panel .whisper-wave[data-wave-style="signal"] use {
+  vector-effect: none;
+}
+
+.whisper-wave__baseline {
+  stroke-width: 0.6;
+  opacity: 0.16;
+}
+
+.whisper-wave[data-phase="paused"] {
+  opacity: 0.55;
+}
+
+.whisper-panel__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.whisper-panel__controls {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.whisper-panel__control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--whisper-control-size);
+  height: var(--whisper-control-size);
+  padding: 0;
+  color: var(--whisper-control-ink);
+  background: var(--whisper-control-bg);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 3px 12px #0002;
+  cursor: pointer;
+  transition: background 260ms ease, color 260ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whisper-panel__control[data-playing="true"] {
+  color: var(--whisper-active-ink);
+  background: var(--whisper-active-bg);
+}
+
+.whisper-panel__control:hover:not(:disabled) {
+  color: var(--whisper-active-ink);
+  background: var(--whisper-active-bg);
+  transform: scale(1.06);
+}
+
+.whisper-panel__control:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.whisper-panel__control:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.whisper-panel__control:focus-visible {
+  outline: 2px solid var(--whisper-accent);
+  outline-offset: 4px;
+}
+
+.whisper-panel__icon > g {
+  transform-origin: 12px 12px;
+  transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whisper-panel__play,
+.whisper-panel__icon[data-paused="true"] > .whisper-panel__pause {
+  opacity: 0;
+  transform: scale(0.65);
+}
+
+.whisper-panel__pause,
+.whisper-panel__icon[data-paused="true"] > .whisper-panel__play {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.whisper-panel[data-wave-style="aurora"] { --whisper-tint: #c195ff; }
+.whisper-panel[data-wave-style="tide"] { --whisper-tint: #5bdbe8; }
+.whisper-panel[data-wave-style="ember"] { --whisper-tint: #ff984d; }
+.whisper-panel[data-wave-style="prism"] { --whisper-tint: #fb92d9; }
+
+html.theme-dark .whisper-panel {
+  --whisper-control-bg: rgba(27, 33, 30, 0.86);
+  --whisper-control-ink: #b8c6be;
+  --whisper-active-bg: color-mix(in srgb, var(--whisper-tint) 12%, #161b18);
+  --whisper-active-ink: color-mix(in srgb, var(--whisper-tint) 35%, #fff);
+  --whisper-ink: #d9dbe3;
+  --whisper-muted: #9296a3;
+  --whisper-hover: rgba(207, 212, 235, 0.075);
+  --whisper-accent: #ae9fe7;
+}
+
+html.theme-glass .whisper-panel {
+  --whisper-ink: #303441;
+  --whisper-muted: #606676;
+  --whisper-hover: rgba(66, 75, 98, 0.075);
+  --whisper-accent: #7460c8;
+}
+
+html.theme-glass.theme-dark .whisper-panel {
+  --whisper-ink: #e8e9ee;
+  --whisper-muted: #a7adbb;
+  --whisper-hover: rgba(222, 224, 240, 0.08);
+  --whisper-accent: #baacee;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whisper-presence,
+  .whisper-mode-toggle,
+  .whisper-wave,
+  .whisper-panel__control,
+  .whisper-panel__icon > g {
+    transition: none;
+  }
+
+  .whisper-wave[data-animated="true"] > svg {
+    animation: none;
+  }
+}

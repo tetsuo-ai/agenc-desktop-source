@@ -1,0 +1,43 @@
+.whisper-recovery {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.whisper-recovery textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: 120px;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.whisper-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.whisper-recovery-actions [role="status"] {
+  color: var(--text-secondary);
+}
+
+.whisper-recovery p {
+  margin: 0;
+  color: var(--text-secondary);
+}

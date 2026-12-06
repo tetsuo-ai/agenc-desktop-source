@@ -1,0 +1,319 @@
+/* Look: prose. Owned by the prose agent. Every rule under :root.tl-look; values from tokens.css. */
+
+/* How an answer's markdown reads in the timeline: 14 px prose on 22 px lines, blocks 12 px apart,
+   quiet links, raised pills for inline code, borderless tables with hairlines between rows, and
+   raised code blocks with a slim header. Markup that only the look has (Markdown.tsx, behind
+   useProseLook): the file icon in a file link, nested lists, `md-num` on number columns and the
+   `.md-table-scroll` box inside `.md-table-wrap`. */
+
+/* token proposal: values the SPEC leaves open, for the lead to merge into tokens.css. */
+:root.tl-look {
+  --look-hairline: 1px;
+  --look-inline-code-pad: 1px 6px;
+  --look-list-indent: 22px;      /* a list item's text from the prose edge */
+  --look-list-gap: 4px;          /* between list items, and above a sublist */
+  --look-heading-above: 24px;    /* above a heading that follows other blocks */
+  --look-heading-below: 6px;     /* a heading to the block it introduces */
+  --look-cell-pad-y: 10px;
+  --look-cell-gap: 16px;         /* between table columns (half on each side of a cell) */
+  --look-table-fade: 32px;       /* a sideways-scrolled table fades out over this at a clipped edge */
+  --look-code-pad-x: 16px;
+  --look-code-pad-y: 12px;
+  --look-code-head: 32px;        /* the code block's slim header row */
+  --look-code-setting: 12px;     /* Settings' default code size; a person's own choice moves the code sizes from here */
+  --look-control-gap: 4px;       /* between icon buttons in a row */
+  --look-quote-pad: 14px;
+  --look-code-hover: color-mix(in srgb, var(--look-ink) 8%, transparent);  /* a control hovered on a raised surface */
+  --look-focus-ring: 2px solid color-mix(in srgb, var(--look-link) 75%, transparent);
+}
+
+/* ── Prose ───────────────────────────────────────────────────────────── */
+
+:root.tl-look .timeline-transcript-row .md {
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+  letter-spacing: normal;
+  color: var(--look-ink);
+}
+
+/* Blocks sit --look-para apart, and the answer ends on its last line (no trailing margin). */
+:root.tl-look .timeline-transcript-row .md > * {
+  margin-block: 0;
+}
+:root.tl-look .timeline-transcript-row .md > * + * {
+  margin-top: var(--look-para);
+}
+:root.tl-look .timeline-transcript-row .md > * + :is(h1, h2, h3, h4, hr),
+:root.tl-look .timeline-transcript-row .md > hr + * {
+  margin-top: var(--look-heading-above);
+}
+:root.tl-look .timeline-transcript-row .md > :is(h1, h2, h3, h4) + * {
+  margin-top: var(--look-heading-below);
+}
+
+:root.tl-look .timeline-transcript-row .md :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--look-ink);
+}
+:root.tl-look .timeline-transcript-row .md h1 { font-size: var(--look-h1); line-height: var(--look-h1-line); }
+:root.tl-look .timeline-transcript-row .md h2 { font-size: var(--look-h2); line-height: var(--look-h2-line); }
+:root.tl-look .timeline-transcript-row .md :is(h3, h4) { font-size: var(--look-h3); line-height: var(--look-h3-line); }
+
+:root.tl-look .timeline-transcript-row .md :is(strong, b) {
+  font-weight: 600;
+  color: var(--look-ink);
+}
+
+:root.tl-look .timeline-transcript-row .md a {
+  color: var(--look-link);
+  text-decoration: none;
+  border-radius: var(--look-hairline);
+}
+:root.tl-look .timeline-transcript-row .md a:hover {
+  text-decoration: underline var(--look-hairline);
+  text-underline-offset: 0.2em;
+}
+:root.tl-look .timeline-transcript-row .md a:active { opacity: 0.8; }
+:root.tl-look .timeline-transcript-row .md a:focus-visible { outline: var(--look-focus-ring); outline-offset: var(--look-hairline); }
+
+/* A link to a local file: the link's colour with a small page in front of the name. */
+:root.tl-look .timeline-transcript-row .md .message-file-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--look-hairline);
+  background: none;
+  color: var(--look-link);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+:root.tl-look .timeline-transcript-row .md .message-file-link:hover {
+  background: none;
+  color: var(--look-link);
+  text-decoration: underline var(--look-hairline);
+  text-underline-offset: 0.2em;
+}
+:root.tl-look .timeline-transcript-row .md .message-file-link:active {
+  background: none;
+  opacity: 0.8;
+  transform: none;
+}
+:root.tl-look .timeline-transcript-row .md .message-file-link:focus-visible {
+  outline: var(--look-focus-ring);
+  outline-offset: var(--look-hairline);
+}
+:root.tl-look .timeline-transcript-row .md .md-file-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.2em;
+  vertical-align: -0.14em;
+}
+
+/* A link card's icon tile: one hairline tone off the card in every theme. The app's white tint was the
+   card's own colour in light. */
+:root.tl-look .link-card-icon {
+  background: var(--look-line);
+}
+
+/* Inline code: a small raised pill in the ink colour. */
+:root.tl-look .timeline-transcript-row .md code.inline {
+  padding: var(--look-inline-code-pad);
+  border: 0;
+  border-radius: var(--look-radius-sm);
+  background: var(--look-raised);
+  color: var(--look-ink);
+  font-family: var(--mono);
+  font-size: calc(var(--look-inline-code) + var(--code-font, var(--look-code-setting)) - var(--look-code-setting));
+  font-weight: inherit;
+  letter-spacing: 0;
+}
+:root.tl-look .timeline-transcript-row .md :is(h1, h2, h3, h4) code.inline { font-size: 0.9em; }
+:root.tl-look .timeline-transcript-row .md a code.inline { color: inherit; }
+
+/* ── Lists ───────────────────────────────────────────────────────────── */
+
+:root.tl-look .timeline-transcript-row .md :is(ul, ol) {
+  padding-inline-start: var(--look-list-indent);
+}
+:root.tl-look .timeline-transcript-row .md li { margin: 0; }
+:root.tl-look .timeline-transcript-row .md li + li { margin-top: var(--look-list-gap); }
+:root.tl-look .timeline-transcript-row .md li > :is(ul, ol) { margin-block: var(--look-list-gap) 0; }
+:root.tl-look .timeline-transcript-row .md li::marker { color: var(--look-ink-2); }
+:root.tl-look .timeline-transcript-row .md ol > li::marker { font-variant-numeric: tabular-nums; }
+
+:root.tl-look .timeline-transcript-row .md blockquote {
+  padding: 0 0 0 var(--look-quote-pad);
+  border-left: calc(var(--look-hairline) * 2) solid var(--look-line-strong);
+  color: var(--look-ink-2);
+}
+:root.tl-look .timeline-transcript-row .md hr {
+  height: 0;
+  border: 0;
+  border-top: var(--look-hairline) solid var(--look-line);
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────── */
+
+/* The outer box may reach past the column's right edge into the room Markdown.tsx measured
+   (--md-table-room), by at most --look-breakout and never closer than --look-gutter to the
+   chat's edge. The inner box hugs the table and scrolls it sideways when it is wider still. */
+:root.tl-look .timeline-transcript-row .md .md-table-wrap {
+  width: calc(100% + min(var(--look-breakout), max(0px, var(--md-table-room, 0px) - var(--look-gutter))));
+  max-width: none;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+
+@property --md-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --md-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes md-fade-start { from { --md-fade-start: 0px; } to { --md-fade-start: var(--look-table-fade); } }
+@keyframes md-fade-end { from { --md-fade-end: var(--look-table-fade); } to { --md-fade-end: 0px; } }
+
+/* Each clipped edge fades out. The fades follow the box's own sideways scroll, so a table that
+   fits has none, one at the start fades only its end, and one at the end only its start. */
+:root.tl-look .timeline-transcript-row .md .md-table-scroll {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  animation-name: md-fade-start, md-fade-end;
+  animation-duration: auto, auto;
+  animation-timing-function: linear, linear;
+  animation-fill-mode: both, both;
+  animation-timeline: scroll(self inline), scroll(self inline);
+  animation-range: 0 var(--look-table-fade), calc(100% - var(--look-table-fade)) 100%;
+  mask-image: linear-gradient(to right, transparent, #000 var(--md-fade-start), #000 calc(100% - var(--md-fade-end)), transparent);
+}
+
+:root.tl-look .timeline-transcript-row .md .md-table-wrap table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+}
+:root.tl-look .timeline-transcript-row .md .md-table-wrap :is(th, td) {
+  padding: var(--look-cell-pad-y) calc(var(--look-cell-gap) / 2);
+  border: 0;
+  border-bottom: var(--look-hairline) solid var(--look-line);
+  background: none;
+  color: var(--look-ink);
+  vertical-align: baseline;
+}
+/* The first column starts on the prose edge; the last ends on the table's. */
+:root.tl-look .timeline-transcript-row .md .md-table-wrap :is(th, td):first-child { padding-inline-start: 0; }
+:root.tl-look .timeline-transcript-row .md .md-table-wrap :is(th, td):last-child { padding-inline-end: 0; }
+:root.tl-look .timeline-transcript-row .md .md-table-wrap th {
+  font-weight: 600;
+  border-bottom-color: var(--look-line-strong);
+}
+:root.tl-look .timeline-transcript-row .md .md-table-wrap tbody tr:last-child :is(th, td) { border-bottom: 0; }
+/* Number columns: right-aligned by Markdown.tsx, figures of one width, one line each. */
+:root.tl-look .timeline-transcript-row .md .md-table-wrap .md-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A cell that is one short word (Markdown.tsx) stays on one line. */
+:root.tl-look .timeline-transcript-row .md .md-table-wrap .md-word {
+  white-space: nowrap;
+}
+
+/* In a long chat each answer is drawn only near the screen (content-visibility), which clips
+   what reaches past it: let a wide table's breakout through. */
+:root.tl-look .timeline-transcript-row .long-history > .msg-assistant {
+  overflow-clip-margin: var(--look-breakout);
+}
+
+/* ── Code blocks ─────────────────────────────────────────────────────── */
+
+:root.tl-look .timeline-transcript-row .md .code-block {
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--look-radius-md);
+  background: var(--look-raised);
+}
+:root.tl-look .timeline-transcript-row .md .code-header {
+  min-height: var(--look-code-head);
+  padding: 0 calc((var(--look-code-head) - var(--look-control)) / 2) 0 var(--look-code-pad-x);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--look-ink-2);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+}
+:root.tl-look .timeline-transcript-row .md .code-header .code-actions { gap: var(--look-control-gap); }
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run) {
+  height: var(--look-control);
+  min-width: var(--look-control);
+  margin: 0;
+  border: 0;
+  border-radius: var(--look-radius-sm);
+  background: transparent;
+  color: var(--look-ink-2);
+  font: inherit;
+  opacity: 1;
+}
+:root.tl-look .timeline-transcript-row .md .code-header .code-copy {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+:root.tl-look .timeline-transcript-row .md .code-header .code-copy svg {
+  width: var(--look-icon);
+  height: var(--look-icon);
+}
+:root.tl-look .timeline-transcript-row .md .code-header .code-run {
+  padding: 0 calc(var(--look-control) / 4);
+}
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run):hover:not(:disabled) {
+  background: var(--look-code-hover);
+  color: var(--look-ink);
+}
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run):active:not(:disabled) {
+  background: var(--look-code-hover);
+  color: var(--look-ink);
+  transform: scale(0.94);
+}
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run):focus-visible {
+  outline: var(--look-focus-ring);
+  outline-offset: calc(var(--look-hairline) * -2);
+}
+:root.tl-look .timeline-transcript-row .md .code-header .code-run:disabled { opacity: 0.5; }
+
+:root.tl-look .timeline-transcript-row .md .code-block > pre {
+  margin: 0;
+  padding: 0 var(--look-code-pad-x) var(--look-code-pad-y);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--look-ink);
+  font-family: var(--mono);
+  font-size: calc(var(--look-code) + var(--code-font, var(--look-code-setting)) - var(--look-code-setting));
+  line-height: var(--look-code-line);
+}
+:root.tl-look .timeline-transcript-row .md .code-block:not(.has-header, .has-run) > pre {
+  padding-top: var(--look-code-pad-y);
+}
+:root.tl-look .timeline-transcript-row .md .code-run-output {
+  margin: 0;
+  border: 0;
+  border-top: var(--look-hairline) solid var(--look-line);
+  border-radius: 0;
+  background: transparent;
+}
+:root.tl-look .timeline-transcript-row .md .code-run-output-bar {
+  padding-inline: var(--look-code-pad-x) calc((var(--look-code-head) - var(--look-control)) / 2);
+  border-bottom-color: var(--look-line);
+  color: var(--look-ink-2);
+}
+:root.tl-look .timeline-transcript-row .md .code-run-output pre {
+  padding-inline: var(--look-code-pad-x);
+  font-size: calc(var(--look-code) + var(--code-font, var(--look-code-setting)) - var(--look-code-setting));
+  line-height: var(--look-code-line);
+}

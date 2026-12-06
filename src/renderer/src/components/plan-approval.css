@@ -1,0 +1,108 @@
+/* The plan an ExitPlanMode request asks the user to approve. The plan gets
+   the room on the sheet and scrolls inside its own frame, so the two
+   decisions under it never leave the screen. It reads on the chat's own
+   surface, so its markdown keeps the contrast it has in the transcript. */
+
+.plan-sheet-file {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plan-sheet-file::before {
+  content: "·";
+  margin-right: 7px;
+}
+
+.plan-sheet-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  /* The sheet sets the zoom only in CSS-zoomed browser previews. */
+  max-height: min(calc(52vh / var(--plan-sheet-zoom, 1)), 560px);
+  margin: 0 12px 6px;
+  padding: 12px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  scrollbar-width: thin;
+}
+
+html:root .plan-sheet-body:focus-visible {
+  outline: 2px solid var(--ui-input-focus);
+  outline-offset: 2px;
+}
+
+.plan-sheet-body .md {
+  font-size: 13.5px;
+  line-height: 1.55;
+  letter-spacing: 0;
+}
+
+.plan-sheet-body .md > :first-child {
+  margin-top: 0;
+}
+
+.plan-sheet-body .md > :last-child {
+  margin-bottom: 0;
+}
+
+.plan-sheet-body .md :is(h1, h2, h3, h4) {
+  margin: 14px 0 6px;
+  letter-spacing: 0;
+}
+
+.plan-sheet-body .md h1 {
+  font-size: 16px;
+}
+
+.plan-sheet-body .md h2 {
+  font-size: 14.5px;
+}
+
+.plan-sheet-body .md :is(h3, h4) {
+  font-size: 13.5px;
+}
+
+.plan-sheet-note {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.plan-sheet-body .md + .plan-sheet-note,
+.plan-sheet-plain + .plan-sheet-note {
+  margin-top: 12px;
+}
+
+.plan-sheet-plain {
+  margin: 8px 0 0;
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Approval is not offered without exactly one plan on screen. */
+.perm-sheet .perm-choice:disabled {
+  cursor: default;
+}
+
+.perm-sheet .perm-choice:disabled:hover {
+  background: transparent;
+}
+
+.perm-sheet .perm-choice:disabled :is(.perm-choice-icon, .perm-choice-label) {
+  opacity: 0.4;
+}
+
+/* A link in the plan is text: its label, then where it points. */
+.plan-sheet-body .md-link-target {
+  color: var(--ui-text-muted);
+  overflow-wrap: anywhere;
+}

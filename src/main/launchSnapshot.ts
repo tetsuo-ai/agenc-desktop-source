@@ -1,0 +1,60 @@
+/**
+ * The command line, environment and working directory this process started
+ * with, taken before any other module of the main process runs (index.ts
+ * imports this module first). The main process changes its own environment
+ * later (AGENC_HOME for a packaged copy, a warning switch), so reading
+ * process.env at relaunch time would not give back what the process got.
+ *
+ * A relaunch into an installed update starts the new version with exactly
+ * this. A copy started on its own profile (--user-data-dir, AGENC_HOME,
+ * --use-mock-keychain) must come back on that profile, never on the default
+ * one: relaunching through Launch Services would drop all three.
+ */
+export interface LaunchSnapshot {
+  /** process.argv as started: the executable, then its arguments. */
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly cwd: string;
+}
+
+/**
+ * Set by Electron's own startup code in every main process, before any app
+ * code runs (as the text "undefined" on macOS), and set again by the next
+ * process. It never came from whoever started the app, so it is not passed on.
+ */
+const ELECTRON_OWN_ENVIRONMENT = new Set(["ORIGINAL_XDG_CURRENT_DESKTOP"]);
+
+declare const __AGENC_TEST_CDP__: boolean;
+const testCdp = typeof __AGENC_TEST_CDP__ !== "undefined" && __AGENC_TEST_CDP__;
+
+/** Chromium accepts single-dash switches and, on Windows, slash switches. */
+export function isDebugSwitch(arg: string): boolean {
+  return /^(?:--?|\/)remote-debugging(?:[-=]|$)/i.test(arg);
+}
+
+export function rejectsDebugLaunch(packaged: boolean, args: readonly string[], hasSwitch: (name: string) => boolean): boolean {
+  return packaged && !testCdp && (args.some(isDebugSwitch) || hasSwitch("remote-debugging-port") || hasSwitch("remote-debugging-pipe"));
+}
+
+export function relaunchArgs(args: readonly string[]): string[] {
+  if (testCdp) return [...args];
+  return args.filter((arg, index) => !isDebugSwitch(arg) && !(index > 0 &&
+    /^(?:--?|\/)remote-debugging-(port|address|targets)$/i.test(args[index - 1]!) && !/^[-/]/.test(arg)));
+}
+
+export function captureLaunchSnapshot(
+  argv: readonly string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: () => string = () => process.cwd(),
+): LaunchSnapshot {
+  const copy: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === "string" && !ELECTRON_OWN_ENVIRONMENT.has(key)) copy[key] = value;
+  }
+  let directory = "/";
+  try { directory = cwd(); } catch { /* A deleted working directory: relaunch from the root. */ }
+  return Object.freeze({ argv: Object.freeze([...argv.slice(0, 1), ...relaunchArgs(argv.slice(1))]), env: Object.freeze(copy), cwd: directory });
+}
+
+export const LAUNCH_PARENT_PID = process.ppid;
+export const LAUNCH_SNAPSHOT: LaunchSnapshot = captureLaunchSnapshot();

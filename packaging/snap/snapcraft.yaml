@@ -1,0 +1,98 @@
+name: agenc
+title: AgenC
+version: '0.1.0'
+summary: An agent for everything you ship
+description: |
+  Open a folder. Start shipping.
+
+  Build the app you've been sketching. Track down a stubborn bug. Take on
+  the refactor you've been putting off. AgenC works alongside you in the
+  project, reading files, writing code and running commands while you
+  follow the changes.
+
+  Split bigger jobs across agents. Add plugins and skills for your tools.
+  Set up routines for work you repeat. Review a change, open a terminal
+  and plan the next step in the same app.
+
+  Pick the model for the job: bring your own API key, use AgenC model
+  credits or run a supported model on your hardware. Your workspace,
+  with the tools you choose.
+
+  Hosted models require sign-in and available credits. Local models may
+  need an additional download.
+# snapd accepts SPDX identifiers, never a LicenseRef (it then refuses to mount the snap).
+license: AGPL-3.0-only
+website: https://agenc.ag
+base: core24
+grade: stable
+confinement: classic
+compression: lzo
+platforms:
+  amd64:
+icon: snap/gui/icon.png
+
+apps:
+  agenc:
+    command: bin/agenc
+    desktop: share/applications/agenc.desktop
+    common-id: ai.tetsuo.agenc.desktop
+
+parts:
+  patchelf:
+    plugin: dump
+    # 0.18 corrupts DT_INIT in some lld-built libraries (including libvips).
+    source: https://github.com/NixOS/patchelf/releases/download/0.19.1/patchelf-0.19.1-x86_64.tar.gz
+    source-checksum: sha256/a6818fef80128fb354423234ecacdcca3e993913d774e5d8346bc63f70fed4cf
+    organize:
+      bin/patchelf: build-tools/patchelf
+    stage: [build-tools/patchelf]
+    prime: ['-*']
+  desktop:
+    after: [patchelf]
+    plugin: dump
+    source: payload
+    # Preserve verified Core and Whisper bytes until our explicit, recorded
+    # ELF relocation step. Do not let stripping rewrite their manifests.
+    build-attributes: [no-patchelf, no-strip]
+    build-packages: [node-gyp, g++, make, python3, ca-certificates]
+    override-build: |
+      craftctl default
+      cp -a "$CRAFT_PROJECT_DIR/snap/local/node-pty" "$CRAFT_PART_BUILD/pty-build"
+      cd "$CRAFT_PART_BUILD/pty-build"
+      node-gyp rebuild --target="$(cat "$CRAFT_PROJECT_DIR/snap/local/electron-version")" --dist-url=https://electronjs.org/headers -- -I"$CRAFT_PROJECT_DIR/snap/local/electron-addon.gypi"
+      target="$CRAFT_PART_INSTALL/app/resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node"
+      install -m 755 build/Release/pty.node "$target.new"
+      mv "$target.new" "$target"
+    stage-packages:
+      - libasound2t64
+      - libatk-bridge2.0-0t64
+      - libatk1.0-0t64
+      - libatspi2.0-0t64
+      - libcairo2
+      - libcups2t64
+      - libdrm2
+      - libgbm1
+      - libglib2.0-0t64
+      - libgtk-3-0t64
+      - libnspr4
+      - libnss3
+      - libpango-1.0-0
+      - libsecret-1-0
+      - libx11-6
+      - libxcb1
+      - libxcomposite1
+      - libxdamage1
+      - libxext6
+      - libxfixes3
+      - libxkbcommon0
+      - libxrandr2
+      - libatomic1
+      - libstdc++6
+      - libgcc-s1
+    prime:
+      # core24 is glibc; sharp selects the linux-x64 optional packages.
+      - -app/resources/agenc-core/node_modules/@img/sharp-linuxmusl-x64
+      - -app/resources/agenc-core/node_modules/@img/sharp-libvips-linuxmusl-x64
+    override-prime: |
+      craftctl default
+      PATH="$CRAFT_STAGE/build-tools:$PATH" python3 "$CRAFT_PROJECT_DIR/snap/local/relocate.py" "$CRAFT_PRIME"

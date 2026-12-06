@@ -1,0 +1,63 @@
+.rich-diagram {
+  margin: 16px 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--menu-surface);
+  color: var(--text);
+}
+.rich-diagram-header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 12px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+}
+.rich-diagram-header > span { margin-left: auto; font-size: 11px; font-weight: 400; opacity: .7; }
+.rich-diagram-zoom { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.rich-diagram-zoom button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 25px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: 11px var(--sans);
+  cursor: pointer;
+}
+.rich-diagram-zoom button:hover:not(:disabled) { background: var(--hover); border-color: var(--border-hover); }
+.rich-diagram-zoom button:active:not(:disabled) { background: var(--wrapper); }
+.rich-diagram-zoom button[aria-pressed="true"] { background: var(--wrapper); border-color: var(--border); }
+.rich-diagram-zoom button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.rich-diagram-zoom button:disabled { opacity: .35; cursor: default; }
+.rich-diagram-zoom-status { width: 37px; text-align: right; font-size: 10px; font-weight: 400; opacity: .75; }
+.rich-diagram-viewport { max-height: 540px; overflow: auto; overscroll-behavior: contain; }
+.rich-diagram-viewport:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
+.rich-diagram-viewport > svg { display: block; margin: 0 auto; max-width: none; font-family: var(--sans); }
+.rich-diagram-node { fill: var(--wrapper); stroke: var(--border-hover); stroke-width: 1.25; }
+.rich-diagram-node-label { fill: var(--text); text-anchor: middle; font-size: 12px; font-weight: 500; }
+.rich-diagram-edges path { fill: none; stroke: var(--text); stroke-opacity: .5; stroke-width: 1.4; }
+.rich-diagram-edges polygon { fill: var(--text); fill-opacity: .65; }
+.rich-diagram-edge-labels rect { fill: var(--menu-surface); }
+.rich-diagram-edge-labels text { fill: var(--text); text-anchor: middle; font-size: 11px; }
+.rich-diagram-details { padding: 0 14px; font-size: 12px; border-top: 1px solid var(--border); }
+.rich-diagram-details > summary { padding: 10px 0; cursor: pointer; opacity: .75; }
+.rich-diagram-details > summary:hover { opacity: 1; }
+.rich-diagram-details > summary:active { color: var(--brand); }
+.rich-diagram-details > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.rich-diagram-details pre { max-height: 280px; overflow: auto; padding: 12px; background: var(--wrapper); border-radius: 6px; white-space: pre; }
+.rich-diagram-details code { font-size: 11px; }
+.rich-diagram-details li { overflow-wrap: anywhere; }
+.rich-diagram-notice { padding: 10px 14px; margin: 0; font-size: 12px; line-height: 1.6; opacity: .8; }

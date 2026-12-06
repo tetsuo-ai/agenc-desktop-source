@@ -1,0 +1,39 @@
+: A ChatGPT plan Responses Lite answer, as the public Codex 0.173.0 reads one (codex-rs at rust-v0.173.0, fcff6f63):
+: codex-api/src/endpoint/responses.rs:187 asks for text/event-stream; codex-api/src/sse/responses.rs:614 reads any body
+: as an event stream whatever its content type, takes each data object by its own type field (:655, :400), each whole
+: item from response.output_item.done (:409), and ends at response.completed (:474, :695), with usage and end_turn.
+: Built from that source for AgenC's tests, not captured from ChatGPT: ids, encrypted content and figures are stand-ins.
+: This one: a one-word final answer after the model's reasoning.
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_fixture_lite","object":"response","created_at":1764800000,"status":"in_progress","model":"gpt-6-luna","output":[]},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_fixture_lite","object":"response","created_at":1764800000,"status":"in_progress","model":"gpt-6-luna","output":[]},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_fixture_1","type":"reasoning","summary":[]},"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_fixture_1","type":"reasoning","summary":[],"encrypted_content":"gAAAAA-fixture-reasoning-1"},"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_fixture_1","type":"message","status":"in_progress","role":"assistant","phase":"final_answer","content":[]},"sequence_number":4}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","item_id":"msg_fixture_1","output_index":1,"content_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":5}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_1","output_index":1,"content_index":0,"delta":"ready","logprobs":[],"sequence_number":6}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","item_id":"msg_fixture_1","output_index":1,"content_index":0,"text":"ready","logprobs":[],"sequence_number":7}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","item_id":"msg_fixture_1","output_index":1,"content_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"ready"},"sequence_number":8}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_fixture_1","type":"message","status":"completed","role":"assistant","phase":"final_answer","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"ready"}]},"sequence_number":9}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_fixture_lite","object":"response","created_at":1764800000,"status":"completed","model":"gpt-6-luna","output":[{"id":"rs_fixture_1","type":"reasoning","summary":[],"encrypted_content":"gAAAAA-fixture-reasoning-1"},{"id":"msg_fixture_1","type":"message","status":"completed","role":"assistant","phase":"final_answer","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"ready"}]}],"usage":{"input_tokens":1210,"input_tokens_details":{"cached_tokens":0},"output_tokens":18,"output_tokens_details":{"reasoning_tokens":12},"total_tokens":1228},"end_turn":true},"sequence_number":10}
+

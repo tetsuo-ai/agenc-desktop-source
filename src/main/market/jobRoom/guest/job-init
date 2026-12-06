@@ -1,0 +1,155 @@
+#!/bin/sh
+# The first program inside a job's virtual computer.
+#
+# It mounts the job's own disk, runs ONE command as an ordinary user, reports
+# the exit code on a channel only root can write, and powers the machine off.
+# Nothing here is a wall: the walls are the virtual machine and the locked
+# room it runs in on the host. This only sets up a tidy place to work.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec,ro sysfs /sys
+mount -o remount,ro,nosuid,nodev / 2>/dev/null
+mount -t tmpfs -o nosuid,nodev,mode=1777,size=512m tmpfs /tmp
+mount -t tmpfs -o nosuid,nodev,mode=0755,size=16m tmpfs /run
+mkdir -p /dev/shm
+mount -t tmpfs -o nosuid,nodev,noexec,mode=1777,size=64m tmpfs /dev/shm
+# Where files the host hands in are unpacked: only root writes here.
+mount -t tmpfs -o nosuid,nodev,noexec,mode=0755,size=128m tmpfs /inbox
+echo job-room > /proc/sys/kernel/hostname 2>/dev/null
+ip link set lo up 2>/dev/null
+
+disk_by_serial() {
+  for d in /sys/block/vd*; do
+    [ "$(cat "$d/serial" 2>/dev/null)" = "$1" ] && { echo "/dev/${d##*/}"; return 0; }
+  done
+  return 1
+}
+port_by_name() {
+  for p in /sys/class/virtio-ports/vport*; do
+    [ "$(cat "$p/name" 2>/dev/null)" = "$1" ] && { echo "/dev/${p##*/}"; return 0; }
+  done
+  return 1
+}
+
+STATUS=$(port_by_name status)
+OUT=$(port_by_name out)
+# QEMU names its ports. Apple's Virtualization framework (the room on a Mac)
+# offers plain consoles instead, in the order the host lists them: hvc0 for
+# the kernel's messages, hvc1 for what the command prints, hvc2 for the exit
+# code. A console is a terminal, so it is set to pass bytes as they are: no
+# line endings changed, nothing echoed.
+if [ -z "$STATUS" ] && [ -z "$OUT" ] && [ -c /dev/hvc1 ] && [ -c /dev/hvc2 ]; then
+  OUT=/dev/hvc1
+  STATUS=/dev/hvc2
+  # A console forgets its settings when nothing has it open, so this program
+  # holds both open while it runs. Nothing it starts inherits them.
+  exec 8>"$OUT" 9>"$STATUS"
+  stty -F "$OUT" raw -echo 2>/dev/null && stty -F "$STATUS" raw -echo 2>/dev/null || STATUS=
+fi
+stop() {
+  [ -n "$STATUS" ] && echo "$1" > "$STATUS"
+  cd /
+  sync
+  umount /work 2>/dev/null
+  sync
+  echo o > /proc/sysrq-trigger
+  sleep 30
+  exit 0
+}
+fail() {
+  echo "job-init: $1" > /dev/console
+  stop "failed $1"
+}
+
+[ -n "$STATUS" ] && [ -n "$OUT" ] || fail no-channels
+# The channels and the disks belong to root alone.
+chmod 0600 "$STATUS" "$OUT" 2>/dev/null
+[ "$(disk_by_serial jobroot)" = /dev/vda ] || fail unexpected-system-disk
+WORK=$(disk_by_serial jobwork) || fail no-job-disk
+CMD=$(disk_by_serial jobcmd) || fail no-command-disk
+
+read -r magic len limit flag <<EOF
+$(dd if="$CMD" bs=512 count=1 2>/dev/null | tr -d '\000' | head -n 1)
+EOF
+[ "$magic" = JOBROOM1 ] || fail bad-command-header
+case "$len" in ''|*[!0-9]*) fail bad-command-length ;; esac
+case "$limit" in ''|*[!0-9]*) fail bad-time-limit ;; esac
+
+# Random numbers from the host, on the command disk's second line. A machine
+# with no random source the kernel trusts at once (a Mac's) otherwise makes
+# the first program that asks for one wait a second or more.
+SEED=$(dd if="$CMD" bs=512 count=1 2>/dev/null | tr -d '\000' | sed -n '2s/^SEED \([0-9a-f]\{128\}\)$/\1/p')
+if [ -n "$SEED" ]; then
+  # Fixed seeds of Perl's own, or Perl would wait for random numbers as it starts.
+  PERL_HASH_SEED=0 PERL_PERTURB_KEYS=0 PERL_INTERNAL_RAND_SEED=0 perl -e 'open(my $r, ">", "/dev/random") or exit 1; my $s = pack("H*", $ARGV[0]);
+    ioctl($r, 0x40085203, pack("ii", 8 * length($s), length($s)) . $s) or exit 1' "$SEED" \
+    || echo "job-init: the host's random numbers were not taken" > /dev/console
+fi
+
+if [ "$flag" = format ]; then
+  mke2fs -q -F -t ext4 -m 0 -E root_owner=1000:1000,lazy_itable_init=1,lazy_journal_init=1,nodiscard "$WORK" \
+    > /dev/console 2>&1 || fail job-disk-did-not-format
+fi
+mount -t ext4 -o rw,nosuid,nodev,noatime "$WORK" /work || fail job-disk-did-not-mount
+echo ready > "$STATUS"
+
+dd if="$CMD" bs=512 skip=1 2>/dev/null | head -c "$len" > /run/command
+chmod 0444 /run/command
+
+# Everything from here on that touches the job's files runs as the job's own
+# user, with no way to gain privileges.
+as_job() {
+  prlimit --nproc=256:256 --nofile=1024:1024 --core=0:0 \
+    setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all "$@"
+}
+
+# Files the host handed in for this command (pictures the agent asked for).
+# Root unpacks the host's disk into a folder of its own; the job's user then
+# copies them into the work folder, so no path the job chose is ever followed
+# with more than the job's own rights.
+INBOX=$(disk_by_serial jobinbox)
+if [ -n "$INBOX" ]; then
+  python3 -I /usr/local/lib/jobroom/inbox.py "$INBOX" /inbox > /run/import-status 2>/dev/null || fail inbox-did-not-unpack
+  if [ -s /run/import-status ]; then
+    mount -o remount,ro,nosuid,nodev,noexec /inbox || fail inbox-readonly
+    cat /run/import-status > "$STATUS"
+  else
+    as_job /bin/sh -c 'mkdir -p /work/pictures && cp -f /inbox/* /work/pictures/' > /dev/console 2>&1 8>&- 9>&- \
+    || echo "job-init: the handed-in files could not be copied into /work/pictures" > /dev/console
+  fi
+fi
+
+cd /work || fail no-work-folder
+# Bound the job's processes and descriptors, leaving PID 1 free to supervise
+# and shut down even when the job reaches its limit. These limits are inside
+# the VM; no per-user process limit is imposed on the person's host account.
+run_command() {
+  setsid prlimit --nproc=256:256 --nofile=1024:1024 --core=0:0 \
+    setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
+    env -i HOME=/work USER=job LOGNAME=job SHELL=/bin/bash \
+      PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TERM=dumb TMPDIR=/tmp MPLBACKEND=Agg \
+    timeout --signal=KILL "$limit" /bin/bash /run/command < /dev/null 8>&- 9>&-
+}
+# Every process of the job's user. Not under the job's own process limit, so
+# that this works even when the job has used it all up.
+stop_job() {
+  setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all kill -KILL -1
+}
+if [ "$OUT" = /dev/hvc1 ]; then
+  # A console is a terminal, and a program writing to one acts for a person at
+  # a screen: git hands its log to a pager that waits for a key, ls prints
+  # columns. So the command writes into a pipe that root copies to the console.
+  # Once the command has ended, whatever it left running is stopped, so that
+  # the pipe closes.
+  { run_command 2>&1; echo $? > /run/code; stop_job 8>&- 9>&- 2>/dev/null; } | cat > "$OUT"
+  code=$(cat /run/code 2>/dev/null)
+  case "$code" in ''|*[!0-9]*) code=255 ;; esac
+else
+  run_command > "$OUT" 2>&1
+  code=$?
+fi
+stop "exit $code"

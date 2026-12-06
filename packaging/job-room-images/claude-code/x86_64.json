@@ -1,0 +1,16 @@
+{
+  "agent": "claude-code",
+  "name": "Claude Code",
+  "image": "claude-code",
+  "arch": "x86_64",
+  "tag": "agent-rooms-v1",
+  "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/download/agent-rooms-v1/job-room-claude-code-x86_64.delta",
+  "bytes": 160608256,
+  "sha256": "f24b99c23be33fd11443c06dc00a2c18a76014d44fadb49c399370ca19c66a17",
+  "baseSha256": "a17712fe738eb6c486ff52030d0d231ca4540744b948df83ccd7a21d93d858df",
+  "rootSha256": "9c41ecab7168891af2a5f7c2fca52deb0fa83107aa6a2ca2d9cea5860b628595",
+  "shared": {
+    "offset": 4096,
+    "bytes": 327155712
+  }
+}

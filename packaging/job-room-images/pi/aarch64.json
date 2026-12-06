@@ -1,0 +1,16 @@
+{
+  "agent": "pi",
+  "name": "Pi",
+  "image": "pi",
+  "arch": "aarch64",
+  "tag": "agent-rooms-v1",
+  "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/download/agent-rooms-v1/job-room-pi-aarch64.delta",
+  "bytes": 51228672,
+  "sha256": "ea8d013c8cf7bb3e2b6a68ddc25d8d2ff6aa62b839c791399816f5317560f7cf",
+  "baseSha256": "f0e7ddc4f33cd9b1608a869229932d176ce84744a1dde1cad2b43768a9aa5eea",
+  "rootSha256": "f1c7905a03a52fe095d743ccb8890cf0ef816bee47811d4034d4c6d2eaa119da",
+  "shared": {
+    "offset": 4096,
+    "bytes": 311427072
+  }
+}

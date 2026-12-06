@@ -1,0 +1,6 @@
+/* Settings > About > License: two buttons side by side, and a line under them when one cannot open. */
+.legal-notices { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.legal-notices-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.legal-notices .settings-feedback { margin: 0; text-align: right; }
+/* The license sentence keeps a readable width: in a narrow window the buttons go under it instead. */
+.setting-row:has(> .setting-control > .legal-notices) > .setting-text { flex-basis: 260px; }

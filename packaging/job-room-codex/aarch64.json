@@ -1,0 +1,18 @@
+{
+  "version": 5,
+  "arch": "aarch64",
+  "kernel": {
+    "file": "Image",
+    "bytes": 72744960,
+    "sha256": "3a4215106a95bca9b617d8903018297e0ee6b07dd995d56273d21746f0c3a867",
+    "package": "linux-image-7.0.0-43-generic",
+    "packageVersion": "7.0.0-43.43",
+    "packageSha256": "a6696430773ad5b65c3189abfe3ffd37985eacc7ec47a9e03bb6cd4ef9ba2eb4",
+    "unpacked": "efi-section zboot-zstd"
+  },
+  "rootfs": {
+    "file": "rootfs.squashfs",
+    "bytes": 422473728,
+    "sha256": "84c7fc32b6153e8f2309f7399a41f92cfb5b5eb8df7e4974cfc0587b3ed28055"
+  }
+}

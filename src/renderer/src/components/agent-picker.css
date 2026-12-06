@@ -1,0 +1,85 @@
+.agent-picker { position: relative; }
+.agent-pill { display: inline-flex; align-items: center; gap: 7px; }
+.agent-logo { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border-radius: 4px; overflow: hidden; }
+.agent-logo img, .agent-logo svg { width: 100%; height: 100%; object-fit: cover; }
+.agent-logo-agenc { color: var(--text); }
+.agent-logo .agent-logo-custom { color: var(--text); object-fit: contain; }
+.agent-logo-lg { width: 26px; height: 26px; border-radius: 7px; }
+.agent-menu { position: absolute; right: 0; bottom: calc(100% + 10px); width: 300px; padding: 6px; border-radius: 12px; background: var(--menu-surface); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16); z-index: var(--z-composer-menu); border-radius: var(--radius-control); }
+.agent-row { display: flex; color: var(--text); align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.agent-row:hover, .agent-row.is-active { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.agent-row-name { font-size: 13.5px; font-weight: 500; }
+.agent-row-check { font-size: 13px; opacity: .85; }
+.agent-pill { width: auto !important; min-width: 0; padding-inline: 10px 12px; }
+.agent-row + .agent-row { margin-top: 2px; }
+.agent-row:disabled { cursor: default; opacity: .55; }
+.agent-row:disabled:hover { background: transparent; }
+.agent-menu-error { margin: 4px 10px 0; font-size: 11.5px; color: var(--danger, #d14343); }
+/* Its way to fix it ("Add key"): a quiet word in the text's ink, like the chat's line actions. */
+.agent-menu-error-action { margin-left: 6px; padding: 1px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+.agent-menu-error-action:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.agent-menu-error-action:active { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.agent-menu-error-action:focus-visible { outline: 2px solid var(--brand, currentColor); outline-offset: 1px; }
+.agent-row:active:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+/* The sidebar mark of a chat whose agent is the person's own Claude Code or Codex. */
+.session-agent-mark { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; margin-right: 7px; border-radius: 3px; overflow: hidden; opacity: .9; }
+.session-agent-mark img { width: 100%; height: 100%; object-fit: cover; }
+/* An outside chat's model pill (the composer picker's look) and its "Open in ..." button. */
+.outside-model-pill { width: auto !important; min-width: 0; gap: 6px; padding-inline: 10px 9px; }
+.outside-model-effort { font-weight: 500; }
+.outside-model-next { font-size: 11.5px; color: var(--text-secondary); padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); white-space: nowrap; }
+.outside-model-default { font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; }
+.outside-model-menu { width: 260px; }
+.outside-model-error { position: absolute; bottom: calc(100% + 6px); right: 0; max-width: 280px; padding: 6px 9px; border-radius: 8px; font-size: 11.5px; color: var(--danger, #d14343); background: var(--menu-surface); border: 1px solid var(--border); white-space: normal; z-index: var(--z-composer-menu); }
+.outside-open-wrap { position: relative; display: inline-flex; }
+.outside-open-cli { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.outside-open-cli:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.outside-open-cli:active:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.outside-open-cli:disabled { opacity: .5; cursor: default; }
+.outside-cli-banner { gap: 10px; flex-wrap: wrap; justify-content: center; }
+.outside-cli-banner .session-notice-text { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; flex: 1 1 240px; }
+.outside-cli-banner .btn-secondary { flex: none; }
+.mep-pill .agent-logo { margin-right: 2px; }
+
+/* The chat's one picker: an Agent row above Model and Effort; its side list holds the agents, each with its own mark. */
+.agent-sub-item .agent-logo { width: 18px; height: 18px; }
+.agent-sub-item:active:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.agent-sub-item:disabled { cursor: default; opacity: .45; }
+.agent-sub-item:disabled:hover { background: transparent; }
+/* An agent that cannot start here: its reason wraps under its name (rt17-a bug 6). */
+.agent-sub-item .agent-unavailable-reason { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.agent-row { min-height: 38px; line-height: 1.3; }
+.agent-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.agent-row-check { display: flex; flex: none; }
+.agent-menu-note { padding: 8px 10px 4px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+
+.conversation-picker .mep-pill.open { min-width: 0; }
+.conversation-picker .mep-menu { width: max-content; min-width: 220px; max-width: min(420px, 90vw); }
+.conversation-picker .mep-row-value { max-width: none; white-space: normal; text-align: right; }
+.chat-picker-list { max-width: min(380px, 43vw); }
+.chat-picker-list .mep-sub-title { white-space: normal; overflow-wrap: anywhere; }
+.chat-picker-list .agent-recipient-toggle {
+  width: auto; min-width: 48px; padding-inline: 7px; font: inherit; font-size: 11px;
+}
+.chat-empty-label { padding: 12vh 16px 24px; color: var(--text-secondary); text-align: center; }
+.previous-chat-segment .transcript-zone, .previous-chat-segment .transcript {
+  overflow: visible; height: auto; padding: 0; margin: 0; scrollbar-gutter: auto;
+}
+.previous-chat-segment :is(.jump-bottom, .prompt-navigation-rail) { display: none; }
+
+/* The Agent list's sign-in marker (timeline switch on): a short lowercase oval in a signed-out agent's row, whose
+   click opens the agent's own login. The row keeps the list's hover and press fills. */
+:root.tl-look .agent-sign-in-mark {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--look-oval-line);
+  color: var(--look-ink-2);
+  font-size: 11.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+:root.tl-look .agent-signed-out:is(:hover, :focus-visible) .agent-sign-in-mark {
+  color: var(--look-ink);
+  box-shadow: inset 0 0 0 1px var(--look-oval-line-hover);
+}

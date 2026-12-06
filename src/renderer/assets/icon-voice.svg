@@ -1,0 +1,10 @@
+<svg width="20" height="20" viewBox="30 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="voice">
+<path d="M32.0833 10C32.0833 6.26805 32.0833 4.40207 33.2427 3.2427C34.4021 2.08333 36.268 2.08333 40 2.08333C43.7319 2.08333 45.5979 2.08333 46.7573 3.2427C47.9167 4.40207 47.9167 6.26805 47.9167 10C47.9167 13.7319 47.9167 15.5979 46.7573 16.7573C45.5979 17.9167 43.7319 17.9167 40 17.9167C36.268 17.9167 34.4021 17.9167 33.2427 16.7573C32.0833 15.5979 32.0833 13.7319 32.0833 10Z" stroke="#99A0AE" stroke-width="1.25"/>
+<path d="M40 6.66667V13.3333" stroke="#99A0AE" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M37.5 8.33333V11.6667" stroke="#99A0AE" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M35 9.16667V10.8333" stroke="#99A0AE" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M42.5 8.33333V11.6667" stroke="#99A0AE" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M45 9.16667V10.8333" stroke="#99A0AE" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

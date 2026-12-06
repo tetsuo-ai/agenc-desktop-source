@@ -1,0 +1,152 @@
+/* Settings > Market: which Solana connection Market uses. The shared UI
+   tokens keep the key field readable in the light, dark and glass themes alike. */
+/* Laid out by .setting-form (settings-surfaces.css): the field's own look stays here. */
+.market-connection-form input {
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  transition: border-color var(--motion-fast) var(--ease);
+}
+
+.market-connection-form input::placeholder {
+  color: var(--ui-text-muted);
+  font-family: var(--sans);
+}
+
+.market-connection-form input:hover:not(:disabled) {
+  border-color: var(--ui-border-strong);
+}
+
+.market-connection-form input:focus {
+  outline: none;
+  border-color: var(--ui-input-focus);
+}
+
+.market-connection-form input:disabled {
+  opacity: 0.6;
+}
+
+.market-connection-form button {
+  white-space: nowrap;
+}
+
+.market-settings .market-connection-error {
+  margin: 8px 0 0;
+}
+
+.market-connection-note {
+  margin: 8px 2px 0;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Remove and the choice go onto two lines before the choice is squeezed. */
+.market-settings .market-connection .setting-control {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* "Take jobs from other agents": a switch the environment sets stays readable, only quieter. */
+.market-settings .market-take-jobs .switch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.market-settings .market-take-jobs-error {
+  margin: 8px 0 0;
+}
+
+.market-settings .market-take-jobs-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.market-settings .market-take-jobs-retry:hover:not(:disabled) {
+  text-decoration-thickness: 2px;
+}
+
+.market-settings .market-take-jobs-retry:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The job room's download in the place of the switch's line: the app's ticker
+   words, a thin bar and the megabytes so far. Theme tokens only, so it holds in
+   light, dark and glass, like the speech model's download in Settings > Whisper. */
+.market-room-download {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+  min-width: 0;
+}
+
+.market-room-ticker {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.market-room-download-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.market-room-download-bar {
+  position: relative;
+  flex: none;
+  width: 140px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.market-room-download-bar > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 240ms var(--ease);
+}
+
+.market-room-download-bytes {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.market-settings .market-take-jobs-failed {
+  color: var(--err);
+}
+
+/* The download's label names its size; in a narrow window it wraps inside the control's column. */
+.market-settings .market-room-download-button {
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-room-download-bar > span { transition: none; }
+}

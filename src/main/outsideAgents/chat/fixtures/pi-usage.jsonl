@@ -1,0 +1,1 @@
+{"id":"stats","type":"response","command":"get_session_stats","success":true,"data":{"contextUsage":{"tokens":0,"contextWindow":200000,"percent":0},"tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}}}

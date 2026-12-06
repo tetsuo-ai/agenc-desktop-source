@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+: "${SNAP:?AgenC must be launched through snap run agenc}"
+# Avoid changing HOME, PATH or LD_LIBRARY_PATH: the agent must see the user's
+# real projects and toolchain. Packaged ELF files resolve their own libraries.
+export CHROME_DESKTOP=agenc_agenc.desktop
+# Use Chromium's user-namespace sandbox instead of a setuid executable on
+# Snap's read-only mount. This does not disable Chromium's sandbox.
+exec "$SNAP/app/agenc-desktop" --disable-setuid-sandbox "$@"

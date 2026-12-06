@@ -1,0 +1,36 @@
+/* Exact exported alpha shapes; no inversion, shadows or effects on branded media. */
+.ui-icon[data-ui-icon] {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  vertical-align: -.125em;
+  color: inherit;
+  background-color: currentColor;
+  mask-mode: alpha;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  filter: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+svg.ui-icon-svg[data-ui-icon] {
+  display: block;
+  flex: none;
+  overflow: visible;
+  filter: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+/* Preserve existing glyph paths and filled states while sharing optical weight. */
+svg.ui-icon-svg[data-ui-icon] [stroke="currentColor"] {
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}

@@ -1,0 +1,68 @@
+.tl-ask {
+  box-sizing: border-box;
+  max-width: min(78ch, 100%);
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-surface);
+  background: var(--ui-surface-1);
+  color: var(--ui-text);
+  min-width: 0;
+}
+.tl-ask-label { font-size: 11px; color: var(--ui-text-muted); margin-bottom: 8px; }
+.tl-ask fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+html:root .tl-ask .perm-sheet, html:root .tl-ask .perm-sheet.permission-request, .tl-ask .dialog {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  box-shadow: none;
+  transform: none;
+  animation: none;
+}
+.tl-ask .permission-request-summary { white-space: pre-wrap; overflow-wrap: anywhere; max-height: none; }
+.tl-ask .permission-request-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tl-ask .plan-sheet-body { max-height: none; overflow: visible; margin: 0; }
+.tl-ask .ask-sheet { overflow: visible; }
+.tl-ask .perm-sheet-target { text-transform: none; }
+.tl-plan-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.tl-plan-feedback label { display: grid; gap: 4px; margin-top: 8px; color: var(--ui-text-muted); }
+.tl-plan-feedback textarea { min-height: 60px; width: 100%; resize: vertical; font: inherit; }
+.tl-ask .perm-sheet-input { max-height: 240px; overflow: auto; }
+/* The change preview is the changes card's diff: same colours in every theme. */
+.tl-ask-diff { --tl-added: #16713c; --tl-removed: #b4232c; max-height: 260px; overflow: auto; border: 1px solid var(--ui-border); border-radius: var(--radius-control); font-size: 12px; }
+html.theme-dark .tl-ask-diff { --tl-added: #8ae5a6; --tl-removed: #ffa0a7; }
+.tl-ask-diff .diff { margin: 0; border: 0; border-radius: var(--radius-attached); }
+/* An ask whose turn ended unanswered: what it asked and why it is closed, nothing to press. */
+.tl-ask-ended { padding: 10px 14px; background: transparent; }
+.tl-ask-ended .tl-ask-title { margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.tl-ask-note { color: var(--ui-text-muted); font-size: 12px; margin: 8px 0 0; }
+/* A disabled button in a card (a retired request, an answer on its way) does not light up under the pointer either. */
+.tl-ask button:disabled { opacity: .55; cursor: default; pointer-events: none; }
+.tl-ask summary { cursor: pointer; padding: 5px 0; font-size: 12px; }
+.tl-ask summary:hover { color: var(--ui-text); background: var(--ui-surface-2); }
+.tl-ask summary:active { opacity: .75; }
+.tl-ask-panel-slot { width: min(var(--content-w), 100%); margin-inline: auto; min-height: 0; }
+.tl-ask-panel { margin: 8px 0 12px; max-height: 50vh; overflow: auto; }
+.tl-ask .perm-choice:focus-visible { outline: 2px solid var(--ui-input-focus); outline-offset: -2px; }
+.tl-ask-line { display: flex; gap: 10px; color: var(--ui-text-muted); font-size: 12px; padding: 6px 0; overflow-wrap: anywhere; }
+.tl-ask-line > span:first-child { flex: 1; min-width: 0; }
+.tl-ask-line > span:last-child { flex: 1; min-width: 0; }
+/* Among the work's rows it starts where their words start, and the answer follows what was asked. */
+.tl-work-steps > .tl-ask-line { gap: 6px; padding: 5px 8px; }
+.tl-work-steps > .tl-ask-line > span { flex: 0 1 auto; }
+.tl-work-steps > .tl-ask-line > span + span::before { content: "\00B7"; margin-right: 6px; }
+.tl-ask .perm-choice-hint { color: var(--ui-text-muted); opacity: 1; }
+.tl-ask .ask-free input::placeholder { color: var(--ui-text-muted); opacity: 1; }
+.tl-ask .ask-pager { color: var(--ui-text-muted); }
+.tl-ask .ask-pager-btn:disabled { opacity: .55; }
+html:root .tl-ask .perm-sheet.permission-request { padding: 0; border: 0; background: transparent; }
+.tl-ask .perm-sheet-reason:first-child::before { content: none; }
+.tl-plan-actions button:active:not(:disabled) { background: var(--ui-surface-2); color: var(--ui-text); }
+.tl-ask details:has(.tl-ask-diff) { margin-bottom: 10px; }
+
+/* Give the live line its own row while a decision is in the transcript. */
+.transcript-zone.streaming:has(.tl-ask[data-ask-state="pending"]) .ticker-overlay { position: static; }
+.transcript-zone.streaming:has(.tl-ask[data-ask-state="pending"]) .transcript.overflowing { mask-image: none; }
+.transcript-zone.streaming:has(.tl-ask[data-ask-state="pending"]) .transcript.overflowing .transcript-inner { padding-bottom: 0; }

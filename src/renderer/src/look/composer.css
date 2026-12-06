@@ -1,0 +1,410 @@
+/* Look: composer. Owned by the composer agent. Every rule under :root.tl-look; values from tokens.css.
+   The composer box sits on the reading column; under its text one 44px row: "+" and the chips on
+   the left; the model trigger as plain text, open-in-CLI and a round send on the right (Whisper
+   starts from the header; while it starts or listens, its wave capsule sits left of send). Scoped to [data-chat-composer] (the composer the switch draws). Also here:
+   the queue tab that rides on the box, the scroll-to-latest button and the picker's side lists. */
+
+/* token proposal: values the composer needs that tokens.css does not have yet. */
+:root.tl-look {
+  --look-row-pad: 8px;            /* the composer row's side inset: "+" and send sit off the box edge */
+  --look-control-gap: 4px;        /* between icon controls in a row */
+  --look-trigger: 13px;           /* the model trigger's text */
+  --look-trigger-gap: 6px;        /* logo, model, effort and chevron inside the trigger */
+  --look-logo: 14px;              /* an agent's logo in the model trigger */
+  --look-stop: 10px;              /* the stop square inside the send circle */
+  --look-stop-radius: 2px;        /* its corners */
+  --look-capsule: 82px;           /* Whisper's capsule while it starts or listens: room for its wave */
+  --look-jump: 32px;              /* scroll to latest */
+  --look-jump-gap: 16px;          /* scroll to latest above the composer (or what sits on it) */
+  --look-stack-gap: 10px;         /* the gap the panel keeps between the transcript and what is under it */
+  --look-hover: rgba(0, 0, 0, 0.05);   /* a control under the pointer, layered on any surface */
+  --look-press: rgba(0, 0, 0, 0.09);   /* a control being pressed */
+  --look-disabled: 0.3;           /* opacity of a control that cannot act now */
+  --look-send-hover: 0.85;        /* opacity of the send circle under the pointer */
+  --look-send-gap: 10px;          /* between send and the control left of it (product decision, 2026-11-18: 4px sat too close) */
+  --look-focus-width: 3px;        /* keyboard focus ring */
+  --look-focus-gap: 1px;          /* between the control and its ring */
+  --look-oval: 26px;              /* the model trigger and the permission chip: one oval height */
+  --look-oval-pad: 10px;          /* an oval's side padding (the chip's sizing already leaves this) */
+  --look-oval-line: var(--look-line-strong);    /* an oval's grey hairline at rest */
+  --look-oval-line-hover: rgba(0, 0, 0, 0.24);  /* and under the pointer */
+  --look-pick-min: 220px;         /* the open picker's least width */
+}
+:root.tl-look.theme-dark {
+  --look-hover: rgba(255, 255, 255, 0.08);
+  --look-press: rgba(255, 255, 255, 0.13);
+  --look-oval-line-hover: rgba(255, 255, 255, 0.26);
+}
+
+/* ── The box ─────────────────────────────────────────────────────────── */
+
+/* The reading column's width, on the panel's centre line; never closer than the gutter to its edge. */
+:root.tl-look .app [data-chat-composer] {
+  width: min(var(--look-read), 100% - 2 * var(--look-gutter));
+  max-width: none;
+}
+:root.tl-look .app [data-chat-composer] .composer-inner {
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--look-field-line);
+  border-radius: var(--look-composer-radius);
+  background: var(--look-field);
+  box-shadow: var(--look-field-shadow);
+  backdrop-filter: none;
+}
+/* Focus: the hairline firms up; the caret says where typing goes. */
+:root.tl-look .app [data-chat-composer] .composer-inner:focus-within {
+  border-color: var(--look-line-strong);
+  box-shadow: var(--look-field-shadow);
+}
+:root.tl-look .app [data-chat-composer] .composer-inner.drop-active {
+  border-color: var(--look-ink-3);
+}
+:root.tl-look .app [data-chat-composer] .composer-drop-target {
+  border-radius: inherit;
+  background: var(--look-field);
+  color: var(--look-ink-2);
+  font-size: var(--look-prose);
+}
+
+/* The welcome composer's project tab above the box wears the box's surface. */
+:root.tl-look .app [data-chat-composer] .composer-project-row .composer-ws {
+  border-color: var(--look-field-line);
+  background: var(--look-field);
+  color: var(--look-ink-2);
+}
+:root.tl-look .app [data-chat-composer] .composer-project-row .composer-ws:hover {
+  background-image: linear-gradient(var(--look-hover), var(--look-hover));
+  color: var(--look-ink);
+}
+:root.tl-look .app [data-chat-composer] .composer-project-row .composer-ws:active {
+  background-image: linear-gradient(var(--look-press), var(--look-press));
+}
+/* Its menu grows out of the tab, as the model picker's does (product decision, 2026-11-22): right above it, left edges in line,
+   at the tab's own width and wider only when a row needs it (a long project name), as far as the composer's right
+   edge (--ws-menu-room). The tab stretches to the open menu's width and back on close, on the motion clock; both
+   widths are measured by useSharedPickerWidth (pickerSideList.tsx). */
+:root.tl-look .app [data-chat-composer] .composer-project-row .composer-ws {
+  min-width: var(--pick-own-w, 0px);
+  transition: min-width var(--m-medium) var(--m-ease-out);
+}
+:root.tl-look .app [data-chat-composer] .composer-project-row .composer-ws[aria-expanded="true"] {
+  min-width: var(--pick-open-w, var(--pick-own-w, 0px));
+  background-image: linear-gradient(var(--look-hover), var(--look-hover));
+  color: var(--look-ink);
+}
+:root.tl-look .app [data-chat-composer] .composer-project-row .ws-menu {
+  width: max-content;
+  min-width: var(--pick-own-w, 0px);
+  max-width: var(--ws-menu-room, none);
+  transform-origin: bottom left;
+}
+:root.tl-look.tl-motion .app [data-chat-composer] .composer-project-row .ws-menu {
+  animation: m-pop-in var(--m-short) var(--m-ease-out) both;
+}
+
+/* ── The text ────────────────────────────────────────────────────────── */
+
+/* The textarea and its visible text layer share every metric. */
+:root.tl-look .app [data-chat-composer] :is(textarea, .composer-highlight) {
+  padding: var(--look-composer-pad-y) var(--look-composer-pad-x);
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+}
+:root.tl-look .app [data-chat-composer] .composer-highlight {
+  color: var(--look-ink);
+}
+:root.tl-look .app [data-chat-composer] textarea {
+  caret-color: var(--look-ink);
+}
+:root.tl-look .app [data-chat-composer] textarea::placeholder {
+  color: var(--look-ink-3);
+}
+
+/* Attachments ride inside the box, above the text. */
+:root.tl-look .app [data-chat-composer] .composer-attachments {
+  align-items: center;
+  margin: 0;
+  padding: var(--look-composer-pad-y) var(--look-composer-pad-x) 0;
+}
+:root.tl-look .app [data-chat-composer] .composer-attachment {
+  border-radius: var(--look-radius-md);
+  background: var(--look-raised);
+  box-shadow: none;
+}
+:root.tl-look .app [data-chat-composer] .composer-attachment-audio {
+  background: transparent;
+  color: var(--look-ink-2);
+}
+:root.tl-look .app [data-chat-composer] .composer-attachment:not(.audio) :is(img, .composer-attachment-letter) {
+  border-radius: var(--look-radius-sm);
+}
+:root.tl-look .app [data-chat-composer] .composer-attachment .composer-attachment-name {
+  color: var(--look-ink);
+  font-size: var(--look-meta);
+}
+/* A voice note keeps its own trailing remove target. */
+:root.tl-look .app [data-chat-composer] .composer-attachment:not(.audio) .composer-attachment-x {
+  border-radius: 50%;
+  color: var(--look-ink-3);
+}
+:root.tl-look .app [data-chat-composer] .composer-attachment:not(.audio) .composer-attachment-x:hover {
+  background: var(--look-hover);
+  color: var(--look-ink);
+}
+:root.tl-look .app [data-chat-composer] .composer-attachment:not(.audio) .composer-attachment-x:active {
+  background: var(--look-press);
+}
+
+/* ── The row under the text ──────────────────────────────────────────── */
+
+:root.tl-look .app [data-chat-composer] .composer-row {
+  min-height: var(--look-composer-row);
+  padding: 0 var(--look-row-pad);
+  gap: var(--look-control-gap);
+}
+:root.tl-look .app [data-chat-composer] :is(.composer-icons, .composer-model-controls) {
+  gap: var(--look-control-gap);
+}
+
+/* Icon controls: a 16px glyph in a 28px round target, no fill until the pointer is on it. */
+:root.tl-look .app [data-chat-composer] :is(.add-btn, .outside-open-cli, .composer-mic) {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--look-control);
+  height: var(--look-control);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--look-ink-2);
+  opacity: 1;
+  transform: none;
+  cursor: pointer;
+  transition: background-color var(--m-quick) var(--m-ease-out), color var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .app [data-chat-composer] :is(.add-btn, .outside-open-cli) svg {
+  width: var(--look-icon);
+  height: var(--look-icon);
+}
+:root.tl-look .app [data-chat-composer] :is(.add-btn.on, .add-btn:hover:not(:disabled), .outside-open-cli:hover:not(:disabled)) {
+  background: var(--look-hover);
+  color: var(--look-ink);
+  transform: none;
+}
+:root.tl-look .app [data-chat-composer] :is(.add-btn, .outside-open-cli):active:not(:disabled) {
+  background: var(--look-press);
+}
+:root.tl-look .app [data-chat-composer] :is(.add-btn, .outside-open-cli):disabled {
+  opacity: var(--look-disabled);
+  cursor: default;
+}
+
+/* Whisper's capsule: shown only while Whisper starts or listens, its wave in a wider round target. */
+:root.tl-look .app [data-chat-composer] .composer-mic {
+  overflow: visible;
+  width: var(--look-capsule);
+}
+
+/* Send: an ink circle with a panel-coloured arrow; the same circle holds the stop square. */
+:root.tl-look .app [data-chat-composer] .send-btn.composer-action {
+  width: var(--look-send);
+  height: var(--look-send);
+  margin: 0 0 0 calc(var(--look-send-gap) - var(--look-control-gap));
+  border-radius: 50%;
+  background: var(--look-send-bg);
+  color: var(--look-send-ink);
+  cursor: pointer;
+  transition: opacity var(--m-quick) var(--m-ease-out), transform var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .app [data-chat-composer] .send-btn.composer-action:hover:not(:disabled) {
+  opacity: var(--look-send-hover);
+  transform: none;
+}
+:root.tl-look .app [data-chat-composer] .send-btn.composer-action:active:not(:disabled) {
+  transform: scale(var(--m-scale-from));
+}
+:root.tl-look .app [data-chat-composer] .send-btn.composer-action:disabled {
+  opacity: var(--look-disabled);
+  cursor: default;
+}
+:root.tl-look .app [data-chat-composer] .composer-send-stop {
+  width: var(--look-stop);
+  height: var(--look-stop);
+  border-radius: var(--look-stop-radius);
+  background: currentColor;
+}
+
+/* Keyboard focus: one ring just outside the control, on every control this file owns. Three CSS
+   pixels, like the app's other focus rings: at the default 13/14 UI scale two round down to one
+   device pixel. */
+:root.tl-look .app [data-chat-composer] :is(.add-btn, .mep-pill, .outside-open-cli, .composer-mic, .send-btn):focus-visible {
+  outline: var(--look-focus-width) solid var(--look-ink-3);
+  outline-offset: var(--look-focus-gap);
+}
+/* "+" with its menu open draws no ring (its fill says it is open), nor the app's own: Chromium keeps
+   a button focus-visible after Escape closed its menu, so the next click that opened it drew one. */
+:root.tl-look .app [data-chat-composer] .add-btn.on:focus-visible {
+  outline: none;
+}
+:root.tl-look .app [data-chat-composer] .composer-action:focus-visible .composer-action-visual[data-visible="true"] {
+  filter: none;
+}
+
+/* ── The model trigger: an oval with a grey hairline (product decision, 2026-11-18) ── */
+
+/* The hairline is drawn inside the edge (inset shadow), so it takes no room; the permission chip
+   wears the same one. min-width holds the trigger's own width (measured by useSharedPickerWidth in
+   pickerSideList.tsx), so opening stretches it from there to the menu's width on the motion clock,
+   and back on close; reduced motion snaps. */
+:root.tl-look .app [data-chat-composer] .mep-pill {
+  height: var(--look-oval);
+  min-width: var(--pick-own-w, 0px);
+  gap: var(--look-trigger-gap);
+  padding: 0 var(--look-oval-pad);
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--look-oval-line);
+  color: var(--look-ink);
+  font-size: var(--look-trigger);
+  transition: min-width var(--m-medium) var(--m-ease-out), background-color var(--m-quick) var(--m-ease-out),
+    box-shadow var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .app [data-chat-composer] .mep-pill:hover:not(:disabled) {
+  background: var(--look-hover);
+  box-shadow: inset 0 0 0 1px var(--look-oval-line-hover);
+}
+/* Open: as wide as its menu, which sits right above it, both edges in line. The menu keeps the
+   width its rows need and is never narrower than the trigger. */
+:root.tl-look .app [data-chat-composer] .mep-pill.open {
+  min-width: var(--pick-open-w, var(--pick-own-w, 0px));
+  background: var(--look-hover);
+}
+:root.tl-look .app [data-chat-composer] .mep-wrap .mep-menu {
+  min-width: max(var(--look-pick-min), var(--pick-own-w, 0px));
+}
+:root.tl-look .app [data-chat-composer] .mep-pill:active:not(:disabled) {
+  background: var(--look-press);
+}
+/* The open menu says where focus is; the ring is for a closed trigger reached from the keyboard. */
+:root.tl-look .app [data-chat-composer] .mep-pill.open:focus-visible {
+  outline: none;
+}
+:root.tl-look .app [data-chat-composer] .mep-pill-model {
+  font-weight: 500;
+}
+:root.tl-look .app [data-chat-composer] .mep-pill-effort {
+  color: var(--look-ink-2);
+  font-weight: 400;
+}
+:root.tl-look .app [data-chat-composer] .mep-pill-chevron {
+  color: var(--look-ink-3);
+}
+:root.tl-look .app [data-chat-composer] .mep-pill .agent-logo {
+  width: var(--look-logo);
+  height: var(--look-logo);
+  margin-right: 0;
+}
+
+/* ── The permission chip: the trigger's oval and hairline (product decision, 2026-11-18) ── */
+
+/* Only its line changes: the chip was already a pill, and its measured width leaves the oval's
+   padding on each side. Its words, menu, width and motion stay as they were. */
+:root.tl-look .app [data-chat-composer] .composer-permission .permission-trigger {
+  box-shadow: inset 0 0 0 1px var(--look-oval-line);
+}
+:root.tl-look .app [data-chat-composer] .composer-permission .permission-trigger:hover {
+  box-shadow: inset 0 0 0 1px var(--look-oval-line-hover);
+}
+
+/* ── The picker's side lists (placed by pickerSideList.tsx) ─────────────── */
+
+/* Keyboard focus in a side list: the item lights up as the pointer would light it. */
+:root.tl-look .chat-picker-list .mep-sub-item:focus-visible {
+  outline: none;
+  background: var(--look-press);
+}
+/* A list that had to open on the menu's right enters from that side. */
+:root.tl-look.tl-motion .mep-submenu[data-side="right"] {
+  transform-origin: left center;
+  animation-name: look-side-in-right;
+}
+:root.tl-look.tl-motion .mep-submenu[data-side="right"][data-state="exiting"] {
+  animation-name: look-side-out-right;
+}
+@keyframes look-side-in-right {
+  from { opacity: 0; transform: translateX(calc(-1 * var(--m-rise-small))) scale(var(--m-scale-from)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes look-side-out-right {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(calc(-1 * var(--m-rise-small))); }
+}
+/* A row that only informs (Usage with nothing to do there): a row's layout, no fill, no chevron.
+   Its right padding holds the chevron's place, so its value lines up with the values above. */
+:root.tl-look .app [data-chat-composer] .mep-row-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 30px 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: default;
+}
+
+/* ── The queue tab that rides on the box ─────────────────────────────── */
+
+:root.tl-look .app .panel:has(> [data-chat-composer]) > .queue {
+  width: calc(min(var(--look-read), 100% - 2 * var(--look-gutter)) - 2 * var(--look-composer-radius));
+  max-width: none;
+  border: 1px solid var(--look-field-line);
+  border-bottom: none;
+  border-radius: var(--look-radius-lg) var(--look-radius-lg) 0 0;
+  background: var(--look-raised);
+}
+
+/* ── Scroll to latest ────────────────────────────────────────────────── */
+
+/* Round, on the column's centre line, 16px above the composer (or whatever sits on it). */
+:root.tl-look .app .timeline-chat .jump-bottom {
+  bottom: calc(var(--jump-lift, 0px) + var(--look-jump-gap) - var(--look-stack-gap));
+  width: var(--look-jump);
+  height: var(--look-jump);
+  margin-left: calc(var(--look-jump) / -2);
+  border: 1px solid var(--look-field-line);
+  border-radius: 50%;
+  background: var(--look-raised);
+  color: var(--look-ink);
+  box-shadow: var(--look-field-shadow);
+}
+:root.tl-look .app .timeline-chat .jump-bottom:hover {
+  background-image: linear-gradient(var(--look-hover), var(--look-hover));
+  transform: none;
+}
+:root.tl-look .app .timeline-chat .jump-bottom:active {
+  background-image: linear-gradient(var(--look-press), var(--look-press));
+  box-shadow: var(--look-field-shadow);
+  transform: scale(var(--m-scale-from));
+}
+:root.tl-look .app .timeline-chat .jump-bottom:focus-visible {
+  outline: var(--look-focus-width) solid var(--look-ink-3);
+  outline-offset: var(--look-focus-gap);
+}
+/* A down arrow drawn here (16px stroke), in place of the chevron the transcript draws. */
+:root.tl-look .app .timeline-chat .jump-bottom svg {
+  display: none;
+}
+:root.tl-look .app .timeline-chat .jump-bottom::before {
+  content: "";
+  width: var(--look-icon);
+  height: var(--look-icon);
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 3.4v9M4.2 8.6 8 12.4l3.8-3.8' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Owner rule: no helper sentences in menus. The + menu keeps each entry's icon and name only. */
+:root.tl-look .add-hint { display: none; }

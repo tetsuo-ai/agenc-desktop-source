@@ -1,0 +1,16 @@
+{
+  "agent": "opencode",
+  "name": "OpenCode",
+  "image": "acp",
+  "arch": "aarch64",
+  "tag": "agent-rooms-v1",
+  "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/download/agent-rooms-v1/job-room-acp-aarch64.delta",
+  "bytes": 314126336,
+  "sha256": "4ed7b0fb12de67e66b8872124ad2c38a5c7b2a2e091fcdc8ab0293e96a0dc52b",
+  "baseSha256": "f0e7ddc4f33cd9b1608a869229932d176ce84744a1dde1cad2b43768a9aa5eea",
+  "rootSha256": "b04e67961af26e3df7aa6b58e521437b736c3e8066478d7383d3c68101ff440d",
+  "shared": {
+    "offset": 4096,
+    "bytes": 311427072
+  }
+}

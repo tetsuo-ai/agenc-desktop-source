@@ -1,0 +1,123 @@
+/* Providers' Default provider trigger is the Settings dropdown reference.
+   Scope the shared treatment here: composer, routines and dialog selects keep
+   their own layout, while every Settings card uses this compact control. */
+html:root .settings-app :is(.select, .tka-select-shell) {
+  flex: 0 1 auto;
+  width: fit-content;
+  min-width: 0;
+  max-width: min(260px, 100%);
+}
+
+html:root .settings-app :is(.mp-trigger, .select-trigger, .tka-select) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  min-width: 0;
+  max-width: min(260px, 100%);
+  min-height: 0;
+  padding: 7px 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: inherit;
+  text-align: left;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease);
+}
+
+html:root .settings-app :is(.mp-trigger, .select-trigger, .tka-select):hover:not(:disabled),
+html:root .settings-app :is(.select-trigger, .tka-select)[aria-expanded="true"] {
+  background: var(--ui-surface-2);
+  border-color: var(--border-hover);
+}
+
+html:root .settings-app :is(.mp-trigger, .select-trigger, .tka-select):active:not(:disabled) {
+  transform: scale(.97);
+}
+
+html:root .settings-app :is(.mp-trigger, .select-trigger, .tka-select) > :is(svg, .chevron) {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: currentColor;
+}
+
+html:root .settings-app .select-trigger > .chevron { display: none; }
+
+html:root .settings-app .select-settings-chevron {
+  display: block;
+  transition: transform 140ms var(--ease);
+}
+
+html:root .settings-app .select-trigger[aria-expanded="true"] .select-settings-chevron {
+  transform: rotate(180deg);
+}
+
+html:root .settings-app .tka-chevron { stroke: currentColor; }
+
+html:root .settings-app .select-menu {
+  width: max-content;
+  min-width: 100%;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 4px;
+  border-radius: var(--radius-compact);
+}
+
+html:root .settings-app .select-option {
+  min-height: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+html:root .settings-app .select-option:hover,
+html:root .settings-app .select-option:focus-visible {
+  background: var(--ui-surface-2);
+}
+
+/* SSH's task field starts at the left edge rather than the row's right edge. */
+html:root .settings-app .ssh-session-picker .select-menu {
+  left: 0;
+  right: auto;
+}
+
+/* The profile dashboard retains both filter names, on one compact line. */
+html:root .settings-app .tka-select-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+html:root .settings-app :is(.tka-select-label, .tka-select-value) {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+html:root .settings-app .tka-select-label { flex: none; }
+html:root .settings-app .tka-select-value { min-width: 0; }
+
+/* Only text fields need the wide engine-option slot in Whisper. */
+html:root .settings-app .whisper-settings-option--wide:has(.select) {
+  width: fit-content;
+}
+
+@media (max-width: 700px) {
+  /* Keep a wrapped dropdown right-aligned so its list stays inside the card. */
+  html:root .settings-app .setting-control:has(.select) { margin-left: auto; }
+}
+
+/* The profile dashboard's filters and its Activity and Burn switch sit on one line: one control tall, as in a settings row. */
+html:root .settings-app .tka-card :is(.tka-select, .tka-toggle-btn) {
+  min-height: var(--setting-control-h);
+}

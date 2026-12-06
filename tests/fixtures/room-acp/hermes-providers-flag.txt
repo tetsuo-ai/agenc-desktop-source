@@ -1,0 +1,1 @@
+/var/tmp/w19-same-login-claude/hermes-providers

@@ -1,0 +1,143 @@
+/* Provider cards share the app's neutral surface and compact control scale. */
+html .prov-card {
+  --text: var(--ui-text, #252528);
+  --text-secondary: var(--ui-text-muted, #62626c);
+  --border: var(--ui-border, #dddde2);
+  --prov-danger: #ac313b;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  box-shadow: none;
+  --prov-disclosure-duration: 300ms;
+  --prov-disclosure-ease: cubic-bezier(.22, 1, .36, 1);
+  transition: background-color 220ms ease, border-color 220ms ease;
+}
+html.theme-dark .prov-card { --prov-danger: #ef9299; }
+html .prov-card.open { background: var(--ui-surface-1, #f7f7f8); border-color: var(--border); }
+/* Every open card stacks at the same height: the one whose menu is open goes above, or the next card covers the menu. */
+html .prov-card:has(.select-menu) { z-index: 7; }
+html .prov-card .prov-row { min-height: 44px; padding: 10px 12px; gap: 9px; border-radius: 7px; }
+html .prov-card .prov-row:hover { background: var(--ui-surface-2, #eeeef0); }
+html .prov-card.open .prov-row { border-radius: 7px 7px 0 0; }
+html .prov-card .prov-name { font-size: 12px; font-weight: 600; white-space: nowrap; }
+html .prov-card .prov-blurb { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html .prov-card .prov-default-chip { color: var(--ui-accent, #806200); }
+html .prov-card .prov-ok-chip { color: var(--text-secondary); }
+html .prov-card .prov-caret { transition: transform var(--prov-disclosure-duration) var(--prov-disclosure-ease); }
+html .prov-card .prov-card-disclosure {
+  height: 0;
+  overflow: clip;
+  opacity: 0;
+  transition: height var(--prov-disclosure-duration) var(--prov-disclosure-ease), opacity 180ms ease;
+}
+html .prov-card .prov-card-disclosure[data-open="true"] { opacity: 1; }
+html .prov-card .prov-detail { display: flow-root; padding: 14px; border-top: 1px solid var(--border); animation: none; }
+html .prov-card .prov-line { gap: 10px; padding: 12px 0; }
+html .prov-card .prov-line + .prov-line { border-top-color: var(--border); }
+html .prov-card .prov-line-text { min-width: 0; }
+html .prov-card .prov-line-title { font-size: 12px; font-weight: 500; }
+html .prov-card .prov-line-desc { font-size: 12px; line-height: 1.5; }
+html .prov-card :is(.prov-line-title, .prov-line-desc, .prov-error) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Why a key is not used must stay readable on a narrow window. */
+html .prov-card .prov-key-notice { white-space: normal; overflow-wrap: break-word; }
+html .prov-card .prov-key-line .prov-line-text { display: flex; align-items: baseline; gap: 8px; }
+html .prov-card :is(.btn-primary, .btn-secondary) { min-height: 28px; padding: 4px 9px; font-size: 12px; line-height: 1.25; border-radius: 6px; box-shadow: none; white-space: nowrap; flex-shrink: 0; }
+html .prov-card .btn-primary { background: var(--ui-action-bg, #252528); color: var(--ui-action-fg, #fff); }
+html .prov-card .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+html .prov-card .btn-secondary:hover:not(:disabled) { background: var(--ui-surface-2, #eeeef0); }
+html .prov-card button:disabled { cursor: default; opacity: .55; }
+html .prov-card button:focus-visible { outline: 2px solid var(--ui-accent, #806200); outline-offset: 2px; }
+.settings-scroll:has(.prov-results) { scrollbar-gutter: stable; }
+.prov-results { display: flow-root; }
+/* The providers search in a row of its own, which the settings search can light. */
+.prov-search-row { display: flex; margin: 2px 0 14px; border-radius: var(--radius-compact); }
+.prov-search-row > .prov-search { margin: 0; }
+.prov-results[data-searching="true"] .prov-reveal { animation: none; }
+.prov-search-empty { margin: 12px 0; color: var(--text-secondary); font-size: 13px; }
+.prov-section-heading { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.prov-connection-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 400; color: var(--text-secondary); text-align: right; }
+.prov-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+html .prov-card .prov-method { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; text-align: left; box-shadow: none; transition: border-color 140ms ease, background-color 140ms ease; }
+html .prov-card .prov-method:hover:not(:disabled) { background: var(--ui-surface-2, #eeeef0); }
+html .prov-card .prov-method.selected { border-color: var(--ui-accent, #806200); }
+.prov-method > svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.prov-method > span:not(.prov-method-radio) { display: grid; gap: 3px; min-width: 0; }
+.prov-method strong { font-size: 12px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prov-method-radio { width: 12px; height: 12px; margin-left: auto; flex: none; border: 1px solid var(--border); border-radius: 50%; display: grid; place-items: center; }
+.selected .prov-method-radio { border-color: var(--ui-accent, #806200); }
+.selected .prov-method-radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-accent, #806200); }
+.prov-auth-error { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12px; color: #ac313b; }
+html.theme-dark .prov-auth-error { color: #ef9299; }
+.prov-auth-error > span { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prov-activate { display: flex; flex: none; align-items: center; margin: 0; }
+.prov-activate > button { flex: none; }
+html .prov-card :is(.prov-key-line, .prov-oauth-line) { gap: 8px; flex-wrap: nowrap; }
+html .prov-card .prov-key-line .prov-line-text { gap: 6px; }
+html .prov-card .prov-key-line .prov-line-title { flex-shrink: 0; }
+html .prov-card .prov-key-line .prov-line-desc { min-width: 0; }
+html .prov-card .prov-key-line :is(.btn-primary, .btn-secondary, .prov-remove-key) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  transform: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+html .prov-card .prov-key-line .btn-secondary { background: transparent; }
+html .prov-card .prov-key-line .prov-remove-key { background: transparent; color: var(--text-secondary); }
+html .prov-card .prov-key-line .prov-remove-key:hover { background: color-mix(in srgb, var(--prov-danger) 9%, transparent); color: var(--prov-danger); }
+html .prov-card .prov-key-line .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-action-bg) 90%, var(--ui-action-fg)); }
+html .prov-card .prov-key-line :is(.btn-primary, .btn-secondary, .prov-remove-key):active:not(:disabled) { opacity: .8; }
+html .prov-card .provider-spend-panel { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
+.prov-models-heading { align-items: center; justify-content: flex-start; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.prov-model-label { flex-shrink: 0; }
+.prov-model-count { flex-shrink: 0; margin-left: auto; font-weight: 400; color: var(--text-secondary); }
+html .prov-card .prov-model-btn { align-self: center; min-width: 0; margin: 0; max-width: 100%; padding: 5px 7px; font-size: 12px; color: var(--ui-accent, #806200); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html .prov-card .prov-model-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html .prov-card .prov-model-btn > svg { flex-shrink: 0; }
+/* Key-only clouds are a short settings list, without the connection chooser's spacing. */
+html .prov-card-api-only .prov-detail { padding: 0 14px; }
+html .prov-card-api-only .prov-line { min-height: 44px; padding-block: 8px; }
+html .prov-card-api-only .prov-key-line { gap: 8px; }
+html .prov-card-api-only .prov-key-line .prov-line-text { gap: 6px; }
+html .prov-card-api-only .prov-key-line :is(.btn-primary, .btn-secondary) { padding-inline: 9px; }
+html .prov-card-api-only .prov-key-line .prov-remove-key { padding-inline: 7px; }
+html .prov-card-api-only .provider-spend-panel { gap: 8px; margin-top: 0; padding-block: 8px; }
+html .prov-card-api-only .provider-spend-block + .provider-spend-block { padding-top: 8px; }
+html .prov-card-api-only .prov-models-heading { min-height: 44px; margin-top: 0; padding-block: 8px; font-weight: 500; }
+html .prov-card-api-only .prov-model-btn { min-height: 28px; }
+@media (max-width: 640px) {
+  html .prov-card .prov-sep, html .prov-card .prov-blurb { display: none; }
+  .prov-methods { grid-template-columns: 1fr; }
+  html .prov-card .prov-line { flex-wrap: wrap; }
+  html .prov-card .prov-line-text { flex-basis: 55%; }
+  html .prov-card :is(.prov-key-line, .prov-oauth-line) { gap: 4px; flex-wrap: nowrap; }
+  html .prov-card:not(.prov-card-api-only) .prov-key-line .prov-line-text { gap: 4px; }
+  html .prov-card:not(.prov-card-api-only) .prov-key-line :is(.btn-primary, .btn-secondary) { padding-inline: 3px; }
+  html .prov-card:not(.prov-card-api-only) .prov-key-line .prov-remove-key { padding-inline: 2px; }
+  html .prov-card .prov-key-line .prov-line-text { flex-basis: auto; }
+  html .prov-card .prov-oauth-line .prov-line-text { flex-basis: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prov-results .prov-reveal { animation: none; }
+  html .prov-card .prov-detail { animation: none; }
+  html .prov-card .prov-method { transition: none; }
+  html .prov-card .prov-key-line :is(.btn-primary, .btn-secondary, .prov-remove-key) { transition: none; }
+  html .prov-card, html .prov-card .prov-caret, html .prov-card .prov-card-disclosure { transition: none; }
+}
+/* Zero data retention row: the title left, the provider's page and a switch right (locked where the API sets nothing). */
+html .prov-card .prov-retention-line { gap: 8px; flex-wrap: nowrap; }
+html .prov-card .prov-retention-line .prov-line-text { flex: 1; min-width: 0; }
+html .prov-card .prov-retention-line .switch:disabled { cursor: default; opacity: .7; }
+/* A locked-on switch is still a clear "on": the lock shows in the cursor and the tooltip, not in a faded control. */
+html .prov-card .prov-retention-line .switch.on:disabled { opacity: 1; }
+html .prov-card .prov-retention-link { display: inline-flex; flex: none; align-items: center; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ui-accent, #806200); font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; box-shadow: none; transform: none; transition: background-color 140ms ease; }
+html .prov-card .prov-retention-link:hover { background: var(--ui-surface-2, #eeeef0); }

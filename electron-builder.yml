@@ -1,0 +1,166 @@
+appId: ai.tetsuo.agenc.desktop
+productName: AgenC
+copyright: Copyright (c) 2026 Tetsuo.AI Inc.
+
+# Public Desktop feeds are selected per architecture by build-update-artifacts.
+# Never infer an update provider from the private source repository.
+publish: null
+electronUpdaterCompatibility: ">=2.16"
+
+directories:
+  buildResources: build
+  output: dist
+
+# Enforce source provenance even when electron-builder is invoked directly.
+beforePack: scripts/electron-builder-before-pack.cjs
+
+# The factory binds afterPack and the installer hooks to this builder invocation.
+extends: ./scripts/electron-builder-artifact-hooks.cjs
+
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+  # What each vite build bundled, read by scripts/write-legal-notices.mjs; not needed at run time.
+  - "!out/*/bundled-packages.json"
+  - "!out/main/outside-agents/**"
+
+# node-pty is native and runs a helper binary: both have to sit on disk as
+# real files, which they cannot inside the asar archive.
+asarUnpack:
+  - "**/node_modules/node-pty/**"
+
+# The stdio bridge an outside agent's CLI (Claude Code, Codex) starts to reach
+# Market. Plain Node, run by the app's own binary as Node.
+extraResources:
+  - from: out/main/outside-agents
+    to: outside-agents
+    filter: [market-tools.json, market-bridge.mjs, paired-client.mjs, purchase-intent.mjs]
+  # The license, the terms of official builds, the notices and every third-party license text, written by
+  # scripts/write-legal-notices.mjs from the beforePack hook: Resources/legal, resources/legal elsewhere.
+  - from: build/legal
+    to: legal
+
+# AgenC Core is shipped as a verified, architecture-specific runtime under
+# Contents/Resources/agenc-core (macOS) or resources/agenc-core (other hosts).
+
+linux:
+  # Include standard hicolor sizes; Ubuntu does not resolve a 1024-only icon.
+  icon: build/icons
+  category: Development
+  maintainer: Tetsuo.AI Inc.
+  vendor: AgenC
+  synopsis: AI workspace for code and projects
+  description: >-
+    Work with AI agents to edit code, run commands, manage projects and use plugins.
+    Connect your preferred model provider or run supported models locally.
+  extraFiles:
+    - from: LICENSE
+      to: LICENSE.agenc.txt
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  desktop:
+    Name: AgenC
+    GenericName: AI workspace
+    Keywords: AI;Code;Development;Agents;
+    Categories: Development;Utility;
+
+deb:
+  afterInstall: build/after-install.sh
+  # electron-builder's own after-remove, and the AppArmor profile's removal.
+  afterRemove: build/after-remove.sh
+  # Standard metadata belongs in /usr/share, outside the Electron application.
+  # Keep the Debian package/executable identity stable for existing installs.
+  fpm:
+    - build/linux/ai.tetsuo.agenc.desktop.metainfo.xml=/usr/share/metainfo/ai.tetsuo.agenc.desktop.metainfo.xml
+    - LICENSE=/usr/share/doc/agenc-desktop/copyright
+    # In-app updates (src/main/debPackageUpdater.ts): the root helper that pkexec runs to
+    # install a verified update, and the polkit action whose prompt names it.
+    - build/linux/install-update=/usr/lib/agenc-desktop/install-update
+    - build/linux/ai.tetsuo.agenc.desktop.install-update.policy=/usr/share/polkit-1/actions/ai.tetsuo.agenc.desktop.install-update.policy
+    # The job room's AppArmor profile: Ubuntu 24.04 allows the room's user namespaces only with it.
+    # build/after-install.sh installs it into /etc/apparmor.d and loads it; build/after-remove.sh unloads it.
+    - build/linux/apparmor/agenc-desktop=/usr/share/agenc-desktop/apparmor/agenc-desktop
+  depends:
+    # The privileged update helper verifies Ed25519 before parsing the signed channel file.
+    - python3-cryptography
+    - python3-yaml
+    # Authenticates the local job-room socket peer using Linux SO_PEERCRED.
+    - python3
+    - libgtk-3-0
+    - libnss3
+    - libstdc++6
+    - libgcc-s1
+    # Electron loads libasound, libgbm and libdrm; Core's bundled Node needs
+    # libatomic. A stock desktop has them, a minimal install does not.
+    - libasound2t64 | libasound2
+    - libgbm1
+    - libdrm2
+    - libatomic1
+  # Desktop reads the Antigravity login with secret-tool (hostLogin/agy.ts); without it that row says to install it.
+  recommends:
+    - libsecret-tools
+
+# No AppImage license prompt: electron-builder shows it from AppRun, which runs
+# `mkdir -p ~/.config/AgenC` with the user's umask before the app starts. Under
+# umask 002, the Ubuntu default, that folder is group-writable and Core refuses
+# to start. The license still ships as LICENSE.agenc.txt (linux.extraFiles).
+
+mac:
+  icon: build/icon.png
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
+  # The job room's vfkit keeps Red Hat's notarized Developer ID signature.
+  # osx-sign would sign it again with the inherit entitlements above and drop
+  # its com.apple.security.virtualization entitlement, without which the room
+  # cannot start a virtual machine (scripts/stage-job-room.mjs, verify:dist:mac).
+  signIgnore:
+    - "/Contents/Resources/agenc-wallet/vfkit$"
+  # electron-builder uses notarytool when one of its supported Apple
+  # credential sets is present, and explicitly reports a skip otherwise.
+  notarize: true
+  extendInfo:
+    NSMicrophoneUsageDescription: AgenC uses the microphone when you record a voice prompt or explicitly enable local Whisper dictation.
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  # Core 0.17.0 native artifacts are built with MACOSX_DEPLOYMENT_TARGET=13.5.
+  minimumSystemVersion: "13.5"
+
+dmg:
+  title: "AgenC ${version}"
+
+npmRebuild: false
+
+win:
+  extraResources:
+    - from: packaging/windows-market/market-appcontainer.exe
+      to: outside-agents/market-appcontainer.exe
+    - from: packaging/windows-market/market-pipe.exe
+      to: outside-agents/market-pipe.exe
+  # electron-builder derives the .ico from the 1024px PNG.
+  icon: build/icon.png
+  # No Windows code-signing certificate yet: SmartScreen shows the
+  # unknown-publisher prompt until one is configured.
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: "AgenC-${version}-win-${arch}.${ext}"
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: AgenC
+  uninstallDisplayName: AgenC
+  # The installer asks the person to accept the terms of official builds.
+  license: EULA.md
+  deleteAppDataOnUninstall: false

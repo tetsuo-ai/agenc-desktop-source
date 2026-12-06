@@ -1,0 +1,154 @@
+/* `.panel` clips its overflow, and both selectors are one class, so which one
+   won came down to stylesheet order and this one lost: the editor was cut off
+   at the fold with no way to scroll to Create. `html:root` settles it by
+   specificity instead of by bundle order. */
+html:root .routines-workspace-panel { min-height: 0; overflow: auto; }
+.routine-session-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 10px 24px 20px; padding: 12px; border: 1px solid var(--border); border-radius: 5px; color: var(--text-secondary); font-size: 12px; }
+.routines-workspace { width: 100%; max-width: 1200px; padding: 24px 32px 48px; margin: 0 auto; color: var(--text); font-size: 13px; }
+.routines-workspace .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.routines-header, .routines-heading, .routine-section-title, .routine-form-actions, .routine-actions, .routine-draft-footer { display: flex; align-items: center; gap: 8px; }
+.routines-header { justify-content: space-between; min-height: 28px; margin-bottom: 5px; }
+.routines-heading { min-width: 0; }
+.routines-heading > svg { flex: 0 0 auto; }
+.routines-heading h1, .routines-heading button { margin: 0; font: inherit; font-weight: 500; }
+.routines-heading button { border: 0; background: transparent; color: inherit; padding: 2px 0; cursor: pointer; }
+.routines-subtitle, .routines-muted { color: var(--text-secondary); }
+.routines-subtitle { margin: 0 0 14px; }
+.routines-workspace .routine-button { display: inline-flex; justify-content: center; align-items: center; gap: 5px; flex: 0 0 auto; min-height: 28px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--section); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; transition: background 150ms ease, border-color 150ms ease; }
+.routines-workspace .routine-button:hover:not(:disabled) { background: var(--hover); border-color: var(--border-hover); }
+.routines-workspace .routine-button-primary { background: var(--text); color: var(--bg); border-color: transparent; }
+.routines-workspace .routine-button-primary:hover:not(:disabled) { background: var(--text); opacity: .85; }
+.routines-workspace button:disabled { opacity: .45; cursor: not-allowed; }
+.routines-workspace .routine-delete { color: var(--err); }
+.routines-workspace input:not([type="checkbox"]), .routines-workspace textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--section); color: var(--text); font: inherit; line-height: 1.5; box-shadow: none; }
+.routines-workspace input::placeholder, .routines-workspace textarea::placeholder { color: var(--text-secondary); opacity: .85; }
+html:root .routines-workspace :is(input:not([type="checkbox"]), textarea):focus { outline: none; border-color: var(--text-secondary); box-shadow: none; }
+html:root .routines-workspace :is(button, input[type="checkbox"]):focus-visible { outline: 1px solid var(--text-secondary); outline-offset: 2px; box-shadow: none; }
+.routine-drafter > textarea { display: block; resize: vertical; min-height: 52px; max-height: 180px; }
+.routine-draft-footer { justify-content: space-between; align-items: flex-start; margin-top: 7px; }
+.routine-suggestions { display: flex; flex-wrap: wrap; gap: 4px; }
+.routine-suggestions button { border: 0; border-radius: 4px; background: var(--section); color: var(--text-secondary); padding: 5px 7px; font: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.routine-suggestions button:hover { color: var(--text); background: var(--hover); }
+.routine-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 185px; color: var(--text-secondary); }
+.routine-empty p { margin: 0; }
+.routine-templates > h2 { color: var(--text-secondary); font-size: 12px; font-weight: 400; margin: 12px 0 8px; }
+.routine-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.routine-template { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px; border: 1px solid transparent; border-radius: 6px; background: var(--section); color: var(--text-secondary); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; cursor: pointer; transition: border-color 150ms ease, background 150ms ease; }
+.routine-template:hover:not(:disabled) { background: var(--hover); border-color: var(--border); }
+.routine-template-title { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 500; }
+.routine-template-icon { display: block; width: 18px; height: 18px; flex: 0 0 18px; color: currentColor; opacity: .85; transition: opacity 150ms ease; }
+.routine-template:is(:hover, :focus-visible):not(:disabled) .routine-template-icon { opacity: 1; }
+.routine-template small { display: flex; align-items: center; gap: 4px; margin-top: auto; font-size: 11px; }
+.routine-template small svg { flex: 0 0 auto; }
+.routine-note { margin: 10px 0 0; font-size: 11px; line-height: 1.5; }
+.routine-editor { width: 100%; max-width: 640px; margin: 30px auto 0; }
+.routine-local-notice { display: flex; align-items: center; gap: 7px; padding: 9px 11px; margin-bottom: 26px; border-radius: 5px; background: var(--section); color: var(--text-secondary); font-size: 12px; }
+.routine-local-notice svg { flex: 0 0 auto; }
+.routine-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.routine-field { display: block; margin: 0 0 18px; color: var(--text-secondary); font-size: 12px; }
+.routines-workspace .routine-field > input { padding: 5px 9px; }
+.routine-field > input, .routine-field > .routine-composer { display: block; margin-top: 6px; }
+.routine-field > .routines-muted { margin-left: 4px; font-size: 11px; }
+.routine-required { color: var(--err); }
+.routine-composer { overflow: visible; border: 1px solid var(--border); border-radius: 6px; background: var(--section); }
+html:root .routines-workspace .routine-composer:focus-within { border-color: var(--text-secondary); }
+html:root .routines-workspace .routine-composer textarea { display: block; resize: vertical; height: 132px; min-height: 120px; max-height: 440px; border: 0; border-radius: 5px 5px 0 0; background: transparent; outline: none; }
+.routine-composer-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 9px 7px; font-size: 11px; }
+.routines-workspace .routine-composer-controls .select { width: auto; max-width: 65%; }
+.routines-workspace .routine-composer-controls .select-trigger { min-height: 24px; height: 26px; padding: 3px 6px; background: transparent; border: 0; }
+.routines-workspace .select-trigger { min-height: 27px; border-radius: 4px; font-size: 12px; }
+.routine-folder { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-top: 1px solid var(--border); border-radius: 0 0 5px 5px; background: var(--section); color: var(--text-secondary); font: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.routine-folder span:nth-child(2) { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.routine-folder:hover { color: var(--text); }
+.routine-segments { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; padding: 3px; border-radius: 5px; background: var(--section); }
+.routine-field > .routine-segments { display: flex; width: fit-content; margin-top: 7px; }
+.routine-segments button { padding: 4px 7px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; text-transform: capitalize; cursor: pointer; }
+.routine-segments button[aria-pressed="true"], .routine-segments button[aria-selected="true"] { background: var(--hover); border-color: var(--border); color: var(--text); }
+.routine-schedule-controls { display: flex; align-items: center; gap: 8px; width: fit-content; margin-top: 10px; }
+.routine-schedule-controls label { display: flex; align-items: center; gap: 7px; }
+.routines-workspace .routine-schedule-controls input { width: 118px; padding: 4px 7px; }
+.routines-workspace .routine-schedule-controls input[type="number"] { width: 68px; }
+.routine-field > small { display: block; margin-top: 8px; font-size: 11px; line-height: 1.5; }
+.routine-cron { margin: 12px 0 0; }
+.routine-cron input { font-family: ui-monospace, monospace !important; }
+.routine-options { margin-top: 28px; }
+.routine-setting { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-top: 7px; padding: 10px; border-radius: 5px; background: var(--section); font-size: 12px; }
+.routine-setting > div:first-child { flex: 1; min-width: 0; }
+.routine-setting small { display: block; margin-top: 4px; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.routines-workspace .routine-setting > .select { flex: 0 0 auto; width: 180px; max-width: 50%; }
+.routine-toggle { appearance: none; width: 30px; height: 18px; flex: 0 0 auto; border: 1px solid var(--border); border-radius: 10px; background: var(--hover); position: relative; cursor: pointer; }
+.routine-toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-secondary); transition: transform 160ms ease; }
+.routine-toggle:checked { background: var(--text); border-color: var(--text); }
+.routine-toggle:checked::after { transform: translateX(12px); background: var(--bg); }
+.routine-form-actions { justify-content: flex-end; margin-top: 26px; }
+.routine-feedback { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--section); border-radius: 5px; margin: 16px 0; overflow-wrap: anywhere; }
+.routine-error { background: var(--err-soft); color: var(--err); }
+.routine-error-text { color: var(--err); overflow-wrap: anywhere; }
+/* Five rows, and the rest by scrolling the list itself rather than the page:
+   the templates and the drafter below stay put while a long list is browsed. */
+.routine-list {
+  --routine-row: 36px;
+  --routine-gap: 8px;
+  display: grid;
+  gap: var(--routine-gap);
+  margin: 30px 0;
+  max-height: calc(5 * var(--routine-row) + 4 * var(--routine-gap));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* One row per routine. Stacking the name, description and actions cost about
+   120px each, so five filled the pane and the rest needed scrolling for a list
+   whose whole job is to be seen at a glance. The description moves to the row's
+   title, where it is still there on hover. */
+.routine-card { display: flex; align-items: center; gap: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; }
+/* Centre, not baseline: the title button is a flex box with an icon in it, so
+   its baseline comes from the icon rather than the name and the two texts sat
+   on different lines. Equal line-heights put them on one optical row. */
+.routine-card-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.routine-card-main small { flex: none; white-space: nowrap; line-height: 1; }
+.routine-title-button { display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: left; }
+.routine-title-button h2, .routine-history h2 { font-size: 14px; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
+.routine-card .routine-title-button { flex: 0 1 auto; min-width: 0; }
+.routine-card .routine-title-button h2 { line-height: 1; }
+.routine-card-main small { color: var(--text-secondary); font-size: 11px; }
+.routine-actions { flex-wrap: wrap; }
+/* One trigger, not five buttons: a row of controls per routine never lined up
+   and buried the names it was supposed to sit beside. */
+.routine-row-menu-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-icon);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.routine-row-menu-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.routine-row-menu-btn:disabled { opacity: .45; cursor: not-allowed; }
+/* Covers the window so a press anywhere closes the menu, under the menu itself. */
+.routine-row-menu-scrim { position: fixed; inset: 0; z-index: 40; }
+/* Everything about how this looks comes from the session actions menu it
+   shares classes with; only stacking is decided here. */
+.routine-row-menu { z-index: 41; }
+.routine-card .routine-delete { margin-left: 4px; }
+.routine-history { max-width: 820px; margin: 38px auto 0; }
+.routine-section-title { justify-content: space-between; margin-bottom: 22px; }
+.routine-run { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding: 16px 0; border-top: 1px solid var(--border); }
+.routine-run p { margin: 7px 0 0; }
+.routine-status { text-transform: capitalize; }
+.routine-status-completed { color: var(--ok); }
+.routine-status-failed, .routine-status-interrupted { color: var(--err); }
+.routine-status-waiting_permission { color: var(--text); font-weight: 600; }
+.routine-confirm { width: min(400px, calc(100vw - 40px)); padding: 22px; border: 1px solid var(--border); border-radius: 6px; background: var(--menu-surface); color: var(--text); box-shadow: var(--shadow-lift); }
+.routine-confirm::backdrop { background: rgb(0 0 0 / 45%); }
+.routine-confirm h2 { font-size: 16px; font-weight: 500; margin: 0 0 12px; }
+.routine-confirm p { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+@media (max-width: 1050px) { .routines-workspace { padding: 22px; } .routine-draft-footer { flex-wrap: wrap; } .routine-draft-footer > .routine-button { margin-left: auto; } }
+@media (max-width: 760px) { .routine-template-grid { grid-template-columns: 1fr; } .routine-editor { margin-top: 28px; } .routines-workspace { padding: 18px; } .routine-setting { flex-wrap: wrap; gap: 9px; } .routines-workspace .routine-setting > .select { flex-basis: 100%; width: 100%; max-width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .routines-workspace *, .routines-workspace *::after { transition: none !important; animation: none !important; } }

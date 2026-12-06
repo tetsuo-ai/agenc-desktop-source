@@ -1,0 +1,6 @@
+.tka-card.context-polished > .tka-controls {
+  margin-top: 0;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--context-border);
+}

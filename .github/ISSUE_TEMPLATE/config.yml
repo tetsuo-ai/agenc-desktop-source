@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/tetsuo-ai/agenc-desktop-source/security/advisories/new
+    about: Report it privately. Do not open a public issue.
+  - name: License questions
+    url: https://agenc.ag
+    about: For the license or a commercial license, write to legal@agenc.ag.

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Install, types, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Node 26.5.0
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 26.5.0
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --strict-allow-scripts
+
+      # Electron's download step needs Node 22 to unpack the program.
+      - name: Install Node 22.22.0 for the Electron download
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22.22.0
+
+      - name: Download the Electron program
+        run: node node_modules/electron/install.js
+
+      - name: Return to Node 26.5.0
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 26.5.0
+
+      - name: Install a virtual screen for the Electron tests
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Allow the Electron sandbox
+        run: |
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
+      - name: Check types
+        run: npm run typecheck
+
+      # Some tests read the built app in out/, so the build runs first.
+      - name: Build
+        run: npm run build
+
+      # desktop-controls-native needs a desktop window manager, which a build server does not have.
+      # Hosted runners are slower than a desk machine, so each test gets 30 seconds.
+      # A few Electron tests measure focus rings and chart labels, which can vary on a virtual screen,
+      # so a failed test runs again up to two times.
+      - name: Run unit tests
+        run: xvfb-run --auto-servernum npx vitest run --maxWorkers=2 --testTimeout=30000 --retry=2 --exclude tests/desktop-controls-native.test.ts --exclude "**/node_modules/**"

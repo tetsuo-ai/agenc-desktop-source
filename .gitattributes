@@ -1,0 +1,5 @@
+# Keep generator inputs, source digests and executable module headers identical
+# on macOS, Linux and Windows. Vite 5 also requires an LF-terminated hashbang.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

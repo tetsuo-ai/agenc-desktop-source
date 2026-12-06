@@ -1,0 +1,38 @@
+.connections-settings { min-width: 0; color: var(--ui-text, var(--text)); font-size: 13px; line-height: 1.5; }
+.connections-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 38px; }
+.connections-settings button { border: 1px solid var(--ui-border, var(--border)); background: transparent; color: inherit; border-radius: 5px; padding: 4px 10px; min-height: 28px; font: inherit; font-size: 12px; cursor: pointer; transition: background 140ms ease; }
+.connections-settings button:hover:not(:disabled) { background: var(--ui-surface-2, var(--hover)); }
+.connections-settings button:active:not(:disabled) { background: var(--ui-surface-3, var(--hover)); }
+.connections-settings button:disabled { opacity: .45; cursor: default; }
+html:root .connections-settings :is(button,input,textarea):focus-visible { outline: 1px solid var(--ui-text-muted, var(--text-secondary)); outline-offset: 2px; box-shadow: none; }
+html:root .connections-settings :is(input,textarea):focus { border-color: var(--ui-text-muted, var(--text-secondary)); box-shadow: none; }
+.connections-tabs button { border-color: transparent; color: var(--ui-text-muted, var(--text-secondary)); }
+.connections-tabs button[aria-selected="true"] { color: var(--ui-text, var(--text)); background: var(--ui-surface-2, var(--hover)); }
+.connections-settings h2 { margin: 26px 0 14px; font-size: 13px; font-weight: 500; }
+.connections-settings h3 { font-size: 14px; font-weight: 500; margin: 0 0 8px; }
+.connections-settings p { margin: 3px 0 0; color: var(--ui-text-muted, var(--text-secondary)); font-size: 12px; }
+.connections-card { min-width: 0; padding: 0 16px; border: 1px solid transparent; border-radius: 4px; background: var(--ui-surface-1, var(--panel)); }
+.connections-card + .connections-card { margin-top: 14px; }
+.connections-row { display: flex; align-items: flex-start; justify-content: space-between; min-width: 0; gap: 18px; padding: 14px 0; }
+/* The control centres on the title's first line (13px at 1.5), as in every settings row. */
+.connections-row > button:not(.connections-toggle) { margin-top: calc((19.5px - 28px) / 2); }
+.connections-row > .connections-toggle { margin-top: calc((19.5px - 19px) / 2); }
+.connections-row > div:first-child { min-width: 0; }
+.connections-row > button { flex-shrink: 0; }
+.connections-row + .connections-row { border-top: 1px solid var(--ui-border, var(--border)); }
+.connections-settings .connections-toggle { flex: 0 0 32px; width: 32px; height: 19px; min-height: 19px; padding: 2px; border: 0; border-radius: 20px; background: var(--ui-surface-3, #444); }
+.connections-toggle span { display: block; width: 15px; height: 15px; border-radius: 50%; background: #fff; transform: translateX(0); transition: transform 140ms ease; box-shadow: 0 1px 3px #0003; }
+.connections-settings .connections-toggle[aria-checked="true"] { background: #347ac5; }
+.connections-toggle[aria-checked="true"] span { transform: translateX(13px); }
+.connections-settings input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 14px; accent-color: #347ac5; }
+.connections-bot-manager { padding: 0 0 16px; border-top: 1px solid var(--ui-border, var(--border)); }
+.connections-bot-manager form > label { display: block; margin: 12px 0; }
+.connections-bot-manager input:not([type="checkbox"]) { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px; color: inherit; background: var(--ui-surface-0, var(--bg)); border: 1px solid var(--ui-border, var(--border)); border-radius: 4px; font: inherit; }
+.connections-empty { padding: 30px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.connections-empty p { max-width: 450px; }
+.connections-hint { margin-top: 12px !important; }
+.connections-feedback { margin-top: 14px; color: var(--ui-text-muted, var(--text-secondary)); }
+.connections-feedback.is-error { color: #c8525b; }
+html.theme-dark .connections-feedback.is-error { color: #ef9299; }
+@media (max-width: 700px) { .connections-tabs { margin-bottom: 24px; } }
+@media (prefers-reduced-motion: reduce) { .connections-settings button, .connections-toggle span { transition: none; } }

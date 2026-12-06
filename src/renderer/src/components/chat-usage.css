@@ -1,0 +1,47 @@
+.chat-context {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-inline: 2px 6px;
+  border-radius: var(--radius-compact);
+  transition: background 130ms var(--ease);
+}
+.chat-context-ring { display: block; overflow: visible; }
+.chat-context-ring circle { fill: none; stroke-width: 1.5; }
+.chat-context-track { stroke: color-mix(in srgb, currentColor 32%, transparent); }
+.chat-context-value { stroke: currentColor; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 8px 8px; }
+.chat-context-ring.warning .chat-context-value { stroke: var(--context-warning, #d29922); }
+.chat-context-ring.critical .chat-context-value { stroke: var(--context-critical, #e5534b); }
+button.chat-context:hover { background: var(--hover); }
+button.chat-context:active .chat-context-ring { transform: scale(.94); }
+button.chat-context:focus-visible { outline: 2px solid var(--ui-accent, var(--brand)); outline-offset: 2px; }
+.plan-windows meter {
+  appearance: none;
+  height: 5px;
+  border: 0;
+  background: transparent;
+}
+.plan-windows meter { width: 100%; }
+.plan-windows meter::-webkit-meter-bar {
+  background: var(--border);
+  border: 0;
+  border-radius: 6px;
+  height: 5px;
+}
+.plan-windows meter::-webkit-meter-optimum-value {
+  background: var(--ui-accent, var(--brand));
+  border-radius: 6px;
+}
+.plan-windows {
+  color: var(--text);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  width: 202px;
+}
+.plan-windows li { display: grid; gap: 7px; padding: 9px; }
+.plan-windows li + li { border-top: 1px solid var(--border); }
+.plan-windows li > div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.plan-windows time, .plan-windows small { color: var(--text-secondary); font-size: 11px; }

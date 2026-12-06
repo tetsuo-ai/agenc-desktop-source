@@ -1,0 +1,21 @@
+/* Market cards inside a chat: the chat's column and spacing, like a permission ask. */
+.chat-market-cards { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 14px; max-width: 640px; }
+.chat-market-card.market-approval { margin: 0; border: 1px solid var(--border, rgba(127, 127, 127, 0.25)); border-radius: 12px; padding: 14px 16px; }
+/* The chat's own paragraph margins stay out of a card: the card's gap and the rules below space it, as in Market. */
+.chat-market-card :where(p, ul, ol, dl, blockquote) { margin: 0; }
+.chat-market-card .market-request { margin: 6px 0 10px; }
+.chat-market-lead { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 0 0 6px; }
+.chat-market-lead > div { display: flex; gap: 6px; }
+.chat-market-lead dt { opacity: 0.7; }
+.chat-market-lead dd { margin: 0; font-weight: 600; }
+.chat-market-total { margin: 4px 0 6px; font-weight: 600; }
+.chat-market-lines { margin: 0 0 6px; }
+.chat-market-details { margin: 4px 0 8px; }
+.chat-market-steps { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chat-market-step.done, .chat-market-step.next, .chat-market-step.not-done { opacity: 0.7; }
+.chat-market-step.failed { color: var(--danger, #c0392b); }
+.chat-market-slow { display: block; opacity: 0.85; }
+.chat-market-done { font-weight: 600; margin: 8px 0 4px; }
+.chat-market-ended { margin: 6px 0 10px; }
+.market-toast-notice { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.market-toast-notice p { margin: 0; flex: 1; }

@@ -1,0 +1,16 @@
+{
+  "agent": "codex",
+  "name": "Codex",
+  "image": "codex",
+  "arch": "x86_64",
+  "tag": "agent-rooms-v2",
+  "url": "https://github.com/tetsuo-ai/agenc-desktop-releases/releases/download/agent-rooms-v2/job-room-codex-x86_64.delta",
+  "bytes": 109162496,
+  "sha256": "8026143de9729fc6dae788f478d315848a84cee2921e75cb1a4ad2ca4942622f",
+  "baseSha256": "a17712fe738eb6c486ff52030d0d231ca4540744b948df83ccd7a21d93d858df",
+  "rootSha256": "7b0cf62390e25a3156a139a0ec8d540d04f973890f896d0f2f1563f174078330",
+  "shared": {
+    "offset": 4096,
+    "bytes": 327155712
+  }
+}

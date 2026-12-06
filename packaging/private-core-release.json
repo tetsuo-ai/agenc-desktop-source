@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "runtimeVersion": "0.19.38",
+  "releaseRepository": "tetsuo-ai/agenc-releases",
+  "releaseTag": "agenc-v0.19.38",
+  "sourceCommit": "647d4c4a40ea673badd56c36ef73d5540042e30c",
+  "manifestUrl": "https://github.com/tetsuo-ai/agenc-releases/releases/download/agenc-v0.19.38/agenc-runtime-manifest-v2.json",
+  "manifestSha256": "e79998e97e51d19a93a0ca39867f04b8ea12cc551657e6461ef3ac474aa8e9e9",
+  "manifestBytes": 20837
+}

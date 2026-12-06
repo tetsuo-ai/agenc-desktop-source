@@ -1,0 +1,46 @@
+.rich-chart { box-sizing: border-box; min-width: 0; margin: 12px 0; padding: 12px; color: var(--chart-ink); background: var(--chart-surface); border: 1px solid var(--chart-grid); border-radius: var(--radius-compact); font: 12px/1.4 var(--sans, system-ui); }
+.rich-chart * { box-sizing: border-box; }
+figure.rich-chart { min-height: 410px; }
+.rich-chart-header { display: flex; align-items: start; justify-content: space-between; gap: 10px; min-width: 0; }
+.rich-chart-header > div:first-child { min-width: 0; }
+.rich-chart-caption { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.rich-chart-subtitle { margin: 2px 0 0; color: var(--chart-muted); font-size: 11px; overflow-wrap: anywhere; }
+.rich-chart-actions { display: flex; flex: none; gap: 2px; }
+.rich-chart-actions button, .rich-chart-legend button { border: 0; border-radius: var(--radius-micro); background: transparent; color: var(--chart-muted); font: inherit; cursor: pointer; }
+.rich-chart-actions button { padding: 3px 5px; font-size: 11px; }
+.rich-chart-actions button:hover, .rich-chart-legend button:hover { background: var(--chart-grid); color: var(--chart-ink); }
+.rich-chart-actions button:active, .rich-chart-legend button:active { opacity: .7; }
+.rich-chart button:focus-visible, .rich-chart-svg:focus-visible { outline: 2px solid var(--chart-accent); outline-offset: 2px; }
+.rich-chart-plot { position: relative; width: 100%; min-width: 0; margin-top: 8px; overflow: hidden; }
+.rich-chart-svg { display: block; width: 100%; height: 310px; overflow: hidden; touch-action: none; }
+.rich-chart-grid line { stroke: var(--chart-grid); stroke-width: 1; opacity: .75; }
+.rich-chart-baseline { stroke: var(--chart-muted); stroke-width: 1; opacity: .65; }
+.rich-chart-tick { fill: var(--chart-muted); font: 11px var(--sans, system-ui); font-variant-numeric: tabular-nums; }
+.rich-chart-axis-title { fill: var(--chart-muted); font: 10px var(--sans, system-ui); }
+.rich-chart-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.rich-chart-bar { shape-rendering: geometricPrecision; rx: var(--radius-caret); }
+.rich-chart-point { stroke: var(--chart-surface); stroke-width: 1.5; }
+.rich-chart-crosshair { stroke: var(--chart-muted); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.rich-chart-pie-label { fill: var(--chart-on-color); font: 600 11px var(--sans, system-ui); pointer-events: none; }
+.rich-chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--chart-muted); font-size: 11px; pointer-events: none; }
+.rich-chart-legend { display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; margin-top: 4px; color: var(--chart-muted); }
+.rich-chart-legend button, .rich-chart-legend span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px; font-size: 11px; overflow-wrap: anywhere; }
+.rich-chart-legend button.is-hidden { opacity: .5; text-decoration: line-through; }
+.rich-chart-legend i, .rich-chart-tooltip i { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: var(--radius-stroke); }
+.rich-chart-tooltip { position: absolute; z-index: 2; width: min(192px, calc(100% - 8px)); max-height: 110px; overflow: auto; padding: 7px 9px; border: 1px solid var(--chart-grid); border-radius: var(--radius-compact); background: var(--chart-tooltip); color: var(--chart-ink); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.rich-chart-tooltip > strong { display: block; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rich-chart-tooltip > div { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.rich-chart-tooltip b { margin-left: auto; font-weight: 550; }
+.rich-chart-table-scroll { max-height: 280px; overflow: auto; margin-top: 8px; }
+.rich-chart table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.rich-chart caption { text-align: left; padding: 4px 0; color: var(--chart-muted); }
+.rich-chart th, .rich-chart td { padding: 5px 8px; border-bottom: 1px solid var(--chart-grid); text-align: left; max-width: 220px; overflow-wrap: anywhere; }
+.rich-chart thead th { position: sticky; top: 0; background: var(--chart-surface); font-weight: 600; }
+.rich-chart-error > p { margin: 0 0 5px; }
+.rich-chart-hint { color: var(--chart-muted); font-size: 11px; }
+.rich-chart-source summary { cursor: pointer; color: var(--chart-muted); font-size: 11px; }
+.rich-chart-source pre { overflow: auto; max-height: 220px; white-space: pre; font-size: 11px; }
+.rich-chart-pending { height: 410px; display: flex; align-items: center; justify-content: center; color: var(--chart-muted); }
+.rich-chart-plot > .rich-chart-pending { height: 310px; }
+@media (max-width: 430px) { .rich-chart { padding: 8px; } .rich-chart-header { flex-wrap: wrap; } .rich-chart-actions { margin-left: auto; } }
+@media (prefers-reduced-motion: no-preference) { .rich-chart-tooltip { animation: rich-chart-fade 150ms ease-out; } @keyframes rich-chart-fade { from { opacity: 0; } to { opacity: 1; } } }

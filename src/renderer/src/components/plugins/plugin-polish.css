@@ -1,0 +1,222 @@
+/* One compact, opaque control language for the catalog and its body portals. */
+:is(html, html.theme-dark, html.theme-glass, html.theme-dark.theme-glass) :is(.plugin-workspace-scroll .plugins-pane.plugin-polished, .plugin-polished.plugin-modal-backdrop, .plugin-polished.plugins-pane) {
+  --plugin-surface: var(--ui-surface-0, var(--plugin-fallback-0, #fff));
+  --plugin-surface-raised: var(--ui-surface-1, var(--plugin-fallback-1, #f7f7f8));
+  --plugin-dialog-surface: var(--plugin-surface-raised);
+  --plugin-subtle: var(--plugin-surface-raised);
+  --plugin-border: var(--ui-border, var(--plugin-fallback-border, #dcdce1));
+  --plugin-muted: var(--ui-text-muted, var(--plugin-fallback-muted, #62626c));
+  --plugin-ink: var(--plugin-reading-ink, var(--ui-text, var(--text, #242427)));
+  --plugin-focus: var(--ui-accent, var(--plugin-fallback-accent, #806200));
+  --plugin-selected: var(--ui-surface-2, var(--plugin-fallback-2, #eeeef0));
+  --plugin-row: transparent;
+  --plugin-row-hover: var(--plugin-surface-raised);
+  --plugin-control: var(--plugin-selected);
+  --plugin-control-hover: color-mix(in srgb, var(--plugin-ink) 8%, var(--plugin-control));
+  --plugin-field: var(--plugin-surface);
+  --plugin-field-hover: var(--plugin-surface-raised);
+  --plugin-field-border: var(--plugin-border);
+  --plugin-field-muted: var(--plugin-muted);
+  --plugin-primary-bg: var(--text, #242427);
+  --plugin-primary-fg: var(--plugin-surface);
+  color: var(--plugin-ink);
+  font-size: 12px;
+}
+/* Standalone component previews use the same solid dark palette. */
+html.theme-dark .plugin-polished { --plugin-fallback-0: #141416; --plugin-fallback-1: #1c1c1f; --plugin-fallback-2: #242427; --plugin-fallback-border: #343438; --plugin-fallback-muted: #a1a1aa; --plugin-fallback-accent: #e2c55b; }
+:is(html, html.theme-dark, html.theme-glass, html.theme-dark.theme-glass) :is(.plugin-workspace-panel, .plugin-workspace-scroll):has(.plugin-polished) { background: var(--ui-surface-0, var(--plugin-workspace-fallback, #fff)); }
+html.theme-dark :is(.plugin-workspace-panel, .plugin-workspace-scroll):has(.plugin-polished) { --plugin-workspace-fallback: #141416; }
+/* Keep small light-theme labels readable without the heavy black hierarchy. */
+html:not(.theme-dark) .plugin-polished { --plugin-reading-ink: #3f3f46; }
+html:not(.theme-dark) .plugin-polished:is(.plugins-pane, .plugin-modal-backdrop) :is(.plugin-browse-intro h1, .plugin-editor-heading h2, .plugin-detail-title h1, .plugin-skill-dialog-title) {
+  color: var(--plugin-ink);
+  font-weight: 550;
+}
+html:not(.theme-dark) .plugin-polished:is(.plugins-pane, .plugin-modal-backdrop) :is(.plugin-section-title h2, .plugin-catalog-section > h2, .plugin-manager-section-heading h2, .plugin-detail-section h2, .plugin-row-name, .plugin-detail-component-name, .plugin-segmented > button.active, .plugin-add-menu strong, .plugin-row-menu > button) {
+  color: var(--plugin-ink);
+  font-weight: 500;
+}
+html:not(.theme-dark) .plugin-polished:is(.plugins-pane, .plugin-modal-backdrop) .plugin-skill-dialog-body :is(h1, h2, h3, h4, h5, h6, strong, b) {
+  color: var(--plugin-ink);
+  font-weight: 550;
+}
+html:not(.theme-dark) .plugin-polished:is(.plugins-pane, .plugin-modal-backdrop) :is(.plugin-row-menu > button.danger, .plugin-row-menu > .plugin-row-menu-danger, .plugin-skill-dialog-uninstall, .plugin-danger-button) { color: #ac313b; }
+html .plugin-polished.plugins-pane { padding-block: 4px 20px; }
+.plugin-polished .plugin-browse-toolbar { margin-bottom: 22px; gap: 12px; }
+.plugin-polished :is(.plugin-browse-intro h1, .plugin-editor-heading h2, .plugin-detail-title h1) { font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.plugin-polished :is(.plugin-browse-intro p, .plugin-detail-title p, .plugin-detail-long, .plugin-editor-heading p) { font-size: 12px; line-height: 1.55; letter-spacing: normal; color: var(--plugin-muted); }
+.plugin-polished .plugin-browse-intro p { margin: 5px 0 16px; }
+.plugin-polished :is(.plugin-section-title h2, .plugin-catalog-section > h2, .plugin-manager-section-heading h2, .plugin-detail-section h2) { font-size: 13px; font-weight: 600; }
+.plugin-polished :is(.plugin-row-name, .plugin-detail-component-name) { font-size: 13px; font-weight: 550; }
+.plugin-polished :is(.plugin-row-description, .plugin-detail-component-description, .plugin-detail-info-row) { font-size: 12px; }
+.plugin-polished .plugin-row-source { color: var(--plugin-muted); font-size: 11px; }
+.plugin-polished :is(.plugin-capability-row, .plugin-marketplace-row, .plugin-server-row) { min-height: 60px; border-radius: 8px; box-shadow: none; transform: none; background: transparent; gap: 10px; }
+.plugin-polished :is(.plugin-capability-row, .plugin-marketplace-row, .plugin-server-row):hover { background: var(--plugin-row-hover); transform: none; }
+/* Pressing a clickable row creates an opacity stacking context. Keep its open
+   actions above following rows throughout pointer-down and pointer-up. */
+.plugin-polished .plugin-capability-row:has(.plugin-row-menu) { z-index: 1; }
+.plugin-polished .plugin-installed-skills-grid .plugin-capability-row { min-height: 66px; }
+.plugin-polished .plugin-catalog-grid { gap: 2px 20px; }
+.plugin-polished .plugin-installed-section { margin-top: 22px; }
+.plugin-polished .plugin-icon-hero { width: 40px; height: 40px; border-radius: 8px; }
+.plugin-polished .plugin-icon-medium { width: 34px; height: 34px; border-radius: 7px; }
+.plugin-polished .plugin-icon-agenc { background: var(--plugin-control); color: var(--plugin-ink); }
+.plugin-polished .plugin-icon-agenc-mark { color: var(--plugin-ink); }
+.plugin-polished .plugin-icon-agenc-mark :is(path, polygon, rect) { fill: currentColor; stroke: none; }
+.plugin-polished :is(button, input, textarea, .plugin-capability-row) { transition: color var(--motion-fast, 140ms) var(--ease, ease), background-color var(--motion-fast, 140ms) var(--ease, ease), border-color var(--motion-fast, 140ms) var(--ease, ease); }
+.plugin-polished :is(button, [role="button"]):focus-visible { outline: 1px solid var(--plugin-focus); outline-offset: 2px; }
+.plugin-polished :is(button, [role="button"]):active:not(:disabled) { transform: none; opacity: .78; }
+.plugin-polished :is(.plugin-primary-button, .plugin-secondary-button, .plugin-install-button, .plugin-auth-button, .plugin-update-pill, .plugin-danger-button, .plugin-back-button, .plugin-skill-dialog-uninstall) { min-height: 30px; border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 550; box-shadow: none; }
+.plugin-polished :is(.plugin-primary-button, .plugin-secondary-button, .plugin-install-button, .plugin-auth-button, .plugin-icon-button, .plugin-add-button):hover:not(:disabled) { transform: none; box-shadow: none; }
+.plugin-polished .plugin-icon-button { width: 28px; height: 28px; border-radius: 6px; color: var(--plugin-muted); }
+.plugin-polished .plugin-icon-button:hover:not(:disabled) { color: var(--plugin-ink); background: var(--plugin-control); }
+.plugin-polished .plugin-icon-button svg { width: 16px; height: 16px; }
+.plugin-polished .plugin-search { height: 34px; padding: 0 10px; border-radius: 7px; background: var(--plugin-subtle); }
+.plugin-polished .plugin-search input { font-size: 12px; }
+.plugin-polished .plugin-search input::placeholder { color: var(--plugin-muted); }
+.plugin-polished .plugin-search:has(input:focus-visible) { outline: 1px solid var(--plugin-search-focus); outline-offset: 0; }
+.plugin-polished .plugin-segmented { border-radius: 8px; }
+.plugin-polished .plugin-segmented > button { min-height: 26px; padding: 3px 10px; font-size: 12px; border-radius: 6px; }
+.plugin-polished .plugin-tab-indicator { border-radius: 6px; transition: transform var(--motion-normal, 220ms) var(--ease, ease), width var(--motion-normal, 220ms) var(--ease, ease), opacity var(--motion-fast, 140ms) var(--ease, ease); }
+.plugin-polished :is(.plugin-add-menu, .plugin-row-menu) { padding: 4px; border-radius: 8px; background: var(--plugin-surface-raised); border: 1px solid var(--plugin-border); box-shadow: 0 6px 20px #0002; max-width: calc(100vw - 32px); max-height: min(300px, calc(100vh - 80px)); overflow-y: auto; backdrop-filter: none; }
+.plugin-polished .plugin-add-menu { width: 244px; }
+.plugin-polished .plugin-row-menu { width: 188px; }
+.plugin-polished :is(.plugin-add-menu, .plugin-row-menu) > button { min-height: 30px; padding: 6px 9px; border-radius: 5px; font-size: 12px; }
+.plugin-polished :is(.plugin-add-menu, .plugin-row-menu) > button:is(:hover, :focus-visible) { background: var(--plugin-control); }
+.plugin-polished .plugin-add-menu strong { font-size: 12px; }
+.plugin-polished .plugin-add-menu small { font-size: 11px; }
+.plugin-polished .plugin-add-menu-icon { background: transparent; }
+.plugin-polished .plugin-detail-body { margin-top: 20px; gap: 18px; }
+.plugin-polished .plugin-detail-title { min-width: 0; flex: 1; }
+.plugin-polished .plugin-detail-title-row { flex-wrap: wrap; gap: 12px; }
+.plugin-polished .plugin-detail-title-row .plugin-detail-title { flex-basis: 280px; }
+.plugin-polished .plugin-detail-actions { position: relative; flex-wrap: wrap; gap: 6px; }
+.plugin-polished .plugin-detail-actions .plugin-row-menu-wrap { position: static; }
+html .plugin-polished.plugins-pane .plugin-detail-hero { padding: 0; gap: 8px; background: transparent; border-radius: 0; }
+html .plugin-polished.plugins-pane .plugin-detail-prompt { width: 100%; padding: 10px 12px; border: 1px solid var(--plugin-border); border-radius: 8px; background: var(--plugin-surface-raised); color: var(--plugin-ink); box-shadow: none; font-size: 12px; }
+.plugin-polished .plugin-detail-prompt:hover { transform: none; background: var(--plugin-control); }
+.plugin-polished .plugin-detail-prompt-brand { max-width: 38%; font-size: 11px; overflow-wrap: anywhere; }
+.plugin-polished .plugin-detail-prompt-go { width: 22px; height: 22px; border-radius: 5px; background: transparent; }
+.plugin-polished .plugin-detail-breadcrumb { min-width: 0; font-size: 12px; }
+.plugin-polished .plugin-detail-breadcrumb-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-polished .plugin-detail-component-state { font-size: 11px; padding: 3px 8px; border-radius: 6px; }
+.plugin-polished .plugin-detail-info-row { grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
+.plugin-polished .plugin-detail-info-value { min-width: 0; overflow-wrap: anywhere; }
+html .plugin-polished.plugin-modal-backdrop { padding: 20px; background: #0007; backdrop-filter: none; animation-duration: var(--motion-fast, 140ms); }
+.plugin-polished .plugin-skill-dialog { width: min(600px, calc(100vw - 40px)); max-width: calc(100vw - 40px); max-height: min(740px, calc(100vh - 40px)); padding: 20px; border: 1px solid var(--plugin-border); border-radius: 12px; background: var(--plugin-dialog-surface); box-shadow: 0 12px 36px #0003; backdrop-filter: none; }
+.plugin-polished .plugin-dialog-close { top: 14px; right: 14px; }
+.plugin-polished .plugin-field { gap: 6px; }
+.plugin-polished .plugin-field > span:first-child { color: var(--plugin-ink); font-size: 12px; }
+.plugin-polished .plugin-field :is(input, textarea) { border: 1px solid var(--plugin-field-border); border-radius: 7px; background: var(--plugin-field); color: var(--plugin-ink); font-size: 12px; padding: 8px 10px; }
+.plugin-polished .plugin-field input { height: 36px; }
+.plugin-polished .plugin-field textarea { min-height: 76px; line-height: 1.5; }
+.plugin-polished .plugin-field :is(input, textarea):hover:not(:disabled) { background: var(--plugin-field-hover); }
+.plugin-polished .plugin-field :is(input, textarea):focus { border-color: var(--ui-input-focus, var(--plugin-muted)); outline: 1px solid var(--ui-input-focus, var(--plugin-muted)); outline-offset: 0; box-shadow: none; }
+.plugin-polished .plugin-field :is(input, textarea)::placeholder { color: var(--plugin-field-muted); opacity: 1; }
+.plugin-polished .plugin-field small { color: var(--plugin-muted); font-size: 11px; }
+.plugin-polished .plugin-mcp-editor { width: min(100%, 740px); padding-bottom: 24px; }
+.plugin-polished .plugin-editor-toolbar { margin-bottom: 18px; }
+.plugin-polished .plugin-editor-heading { margin-bottom: 18px; }
+.plugin-polished .plugin-editor-form { gap: 0; padding: 0 16px; border: 1px solid var(--plugin-border); border-radius: 10px; background: var(--plugin-surface-raised); }
+.plugin-polished .plugin-editor-card { padding: 16px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.plugin-polished .plugin-editor-card + .plugin-editor-card { border-top: 1px solid var(--plugin-border); }
+.plugin-polished .plugin-editor-save { margin-top: 14px; }
+
+.plugin-polished .plugin-needs-setup { display: inline-flex; margin-left: 8px; padding: 2px 7px; border: 1px solid var(--plugin-focus); border-radius: var(--radius-pill); color: var(--plugin-ink); background: var(--plugin-control); font-size: 10px; font-weight: 600; vertical-align: middle; white-space: nowrap; }
+.plugin-polished .plugin-needs-setup-link { margin: 8px 0 0; text-decoration: none; }
+.plugin-polished .plugin-needs-setup-link:hover { background: var(--plugin-control-hover); }
+.plugin-polished button.plugin-needs-setup { cursor: pointer; }
+.plugin-polished button.plugin-needs-setup:hover { background: var(--plugin-control-hover); }
+.plugin-polished .plugin-settings-section > p { color: var(--plugin-muted); line-height: 1.5; }
+.plugin-polished .plugin-settings-section form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.plugin-polished .plugin-settings-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.plugin-polished .plugin-settings-field label { color: var(--plugin-ink); font-weight: 600; }
+.plugin-polished .plugin-settings-required { color: var(--plugin-focus); }
+.plugin-polished .plugin-settings-field p { color: var(--plugin-muted); line-height: 1.45; }
+.plugin-polished .plugin-settings-field :is(input:not([type="checkbox"]):not([type="radio"]), textarea) { width: 100%; min-width: 0; height: 36px; padding: 7px 10px; border: 1px solid var(--plugin-border); border-radius: var(--radius-control); background: var(--plugin-field); color: var(--plugin-ink); }
+.plugin-polished .plugin-settings-field :is(input, textarea):hover { border-color: var(--plugin-focus); }
+.plugin-polished .plugin-settings-field :is(input, textarea):focus-visible { outline: 2px solid var(--plugin-focus); outline-offset: 1px; }
+.plugin-polished .plugin-settings-field input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--plugin-focus); }
+.plugin-polished .plugin-settings-boolean-choices { display: flex; flex-wrap: wrap; gap: 14px; }
+.plugin-polished .plugin-settings-boolean-choices label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.plugin-polished .plugin-settings-boolean-choices input { width: 17px; height: 17px; accent-color: var(--plugin-focus); }
+.plugin-polished .plugin-settings-unset { color: var(--plugin-muted); font-size: 11px; align-self: center; }
+.plugin-polished .plugin-settings-array-list { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.plugin-polished .plugin-settings-array-row { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.plugin-polished .plugin-settings-array-row input { flex: 1 1 auto; }
+.plugin-polished .plugin-settings-array-row button { flex: none; }
+.plugin-polished .plugin-settings-field textarea { min-height: 72px; height: auto; resize: vertical; }
+.plugin-polished .plugin-settings-needs-setup { display: inline-block; margin-left: 8px; color: var(--plugin-focus); font-size: 11px; font-weight: 600; }
+.plugin-polished .plugin-settings-set, .plugin-polished .plugin-settings-saved { color: var(--plugin-ink); font-size: 11px; }
+.plugin-polished .plugin-settings-error { padding-left: 8px; border-left: 2px solid var(--plugin-focus); color: var(--plugin-ink); }
+.plugin-polished .plugin-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 420px) { .plugin-polished .plugin-detail-body { margin-inline: 0; } .plugin-polished .plugin-settings-actions button { flex: 1 1 110px; } }
+.plugin-polished .plugin-skill-dialog { gap: 12px; }
+.plugin-polished :is(.plugin-skill-dialog-top, .plugin-skill-dialog-description) { flex-shrink: 0; }
+.plugin-polished .plugin-skill-dialog-top { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+.plugin-polished .plugin-skill-dialog .plugin-icon-hero { width: 36px; height: 36px; border-radius: 7px; }
+.plugin-skill-dialog-heading { min-width: 0; }
+.plugin-polished .plugin-skill-dialog-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; margin: 3px 0 0; font-size: 18px; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; }
+.plugin-polished .plugin-skill-dialog-tag { display: block; color: var(--plugin-muted); font-size: 11px; line-height: 1.2; }
+.plugin-polished .plugin-skill-dialog-top-actions { align-items: center; flex-wrap: nowrap; gap: 4px; margin-top: 0; }
+.plugin-polished .plugin-skill-dialog-top-actions :is(.plugin-switch, .plugin-icon-button) { width: 32px; height: 32px; flex: none; border-radius: var(--radius-compact, 6px); }
+/* The switch keeps its familiar track, inside the same hitbox as the two icons. */
+.plugin-polished .plugin-switch-compact { position: relative; display: grid; place-items: center; padding: 0; background: transparent; box-shadow: none; }
+.plugin-polished .plugin-switch-compact.on { background: transparent; box-shadow: none; }
+.plugin-polished .plugin-switch-compact::before { content: ""; position: absolute; width: 24px; height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--plugin-muted) 44%, var(--plugin-surface)); transition: background-color var(--motion-fast, 140ms) var(--ease, ease); }
+.plugin-polished .plugin-switch-compact > span { position: absolute; left: 6px; width: 10px; height: 10px; background: var(--plugin-ink); box-shadow: none; transform: translateX(0); transition: transform var(--motion-fast, 140ms) var(--ease, ease), background-color var(--motion-fast, 140ms) var(--ease, ease); }
+.plugin-polished .plugin-switch-compact.on::before { background: var(--plugin-primary-bg); }
+.plugin-polished .plugin-switch-compact.on > span { background: var(--plugin-primary-fg); box-shadow: none; transform: translateX(10px); }
+.plugin-polished .plugin-switch-compact:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--plugin-control); transform: none; }
+.plugin-polished .plugin-skill-dialog-top-actions .plugin-switch-compact[aria-disabled="true"] { cursor: default; opacity: .48; transform: none; }
+.plugin-polished .plugin-switch-compact:active:not(:disabled) > span { transform: translateX(0); }
+.plugin-polished .plugin-switch-compact.on:active:not(:disabled) > span { transform: translateX(10px); }
+.plugin-polished .plugin-skill-dialog-top-actions .plugin-icon-button svg :is(path, circle) { stroke-width: 1.5px; }
+.plugin-polished .plugin-skill-dialog-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; color: var(--plugin-muted); font-size: 12px; line-height: 1.55; }
+.plugin-polished .plugin-skill-dialog-body { min-height: 0; margin: 0; padding: 14px 0 0; border-top: 1px solid var(--plugin-border); border-radius: 0; background: transparent; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.plugin-polished .plugin-skill-dialog-body :is(.md, p, li, td, th) { font-size: 12px; line-height: 1.6; }
+.plugin-polished .plugin-skill-dialog-body :is(h1, h2, h3, h4) { margin: 15px 0 6px; font-size: 13px; line-height: 1.45; font-weight: 600; letter-spacing: normal; }
+.plugin-polished .plugin-skill-dialog-body :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+.plugin-polished .plugin-skill-dialog-body :is(p, ul, ol) { margin: 6px 0 12px; }
+.plugin-polished .plugin-skill-dialog-body :is(ul, ol) { padding-left: 20px; }
+.plugin-polished .plugin-skill-dialog-body li { margin: 3px 0; }
+.plugin-polished .plugin-skill-dialog-body code { font-size: 11px; }
+html .plugin-polished.plugin-modal-backdrop .plugin-skill-dialog-body code.inline { color: var(--plugin-ink); background: var(--plugin-control); border: 0; border-radius: 4px; padding: 1px 4px; }
+.plugin-polished .plugin-skill-dialog-footer { flex: none; margin: 0; padding-top: 12px; border-top: 1px solid var(--plugin-border); gap: 10px; }
+html .plugin-polished.plugin-modal-backdrop .plugin-skill-dialog-try { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 16px; }
+html .plugin-polished.plugin-modal-backdrop .plugin-skill-dialog-try > svg { display: block; width: 16px; height: 16px; flex: none; }
+html .plugin-polished.plugin-modal-backdrop .plugin-skill-dialog-try > svg path { fill: currentColor; stroke: none; }
+html .plugin-polished.plugin-modal-backdrop .plugin-skill-dialog-try > span { display: block; line-height: 16px; }
+.plugin-polished :is(.plugin-form-error, .plugin-error-banner) { overflow-wrap: anywhere; font-size: 12px; }
+@media (max-width: 600px) {
+  .plugin-polished .plugin-detail-title-row .plugin-detail-title { flex-basis: 100%; }
+  .plugin-polished .plugin-skill-dialog-top { grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+  .plugin-polished .plugin-skill-dialog .plugin-icon-hero { width: 30px; height: 30px; }
+  .plugin-polished .plugin-skill-dialog-title { font-size: 17px; }
+  .plugin-polished .plugin-skill-dialog-top-actions { grid-column: 3; grid-row: 1; }
+  .plugin-polished .plugin-skill-dialog-heading { grid-column: 1 / -1; grid-row: 2; }
+  .plugin-polished .plugin-skill-dialog { padding: 16px; }
+  .plugin-polished .plugin-manager-header { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plugin-polished *, .plugin-polished::before, .plugin-polished::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
+
+/* Core's skill loader warnings, above the full skills list. */
+.plugin-polished .plugin-skill-problems { margin: 0 0 4px; color: var(--plugin-muted); font-size: 12.5px; }
+.plugin-polished .plugin-skill-problems > summary { width: fit-content; padding: 4px 0; cursor: pointer; color: var(--plugin-ink); }
+.plugin-polished .plugin-skill-problems > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.plugin-polished .plugin-skill-problems ul { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; padding-left: 18px; }
+.plugin-polished .plugin-skill-problems li { overflow-wrap: anywhere; line-height: 1.45; }
+.plugin-polished .plugin-skill-problems code { font-size: 11.5px; color: var(--plugin-ink); }
+
+/* The first catalog read, said in the app's ticker words (no spinner). */
+.plugin-polished .plugin-ticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--plugin-muted);
+}

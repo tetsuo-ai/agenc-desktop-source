@@ -1,0 +1,31 @@
+.advanced-settings { min-width: 0; color: var(--ui-text, var(--text)); font-size: 13px; line-height: 20px; }
+.advanced-settings h2 { margin: 24px 0 10px; color: var(--ui-text-muted, var(--text-secondary)); font-size: 12px; font-weight: 500; }
+.advanced-card { min-width: 0; padding: 0 14px; border: 1px solid var(--ui-border, var(--border)); border-radius: var(--settings-card-radius, 4px); background: var(--ui-surface-1, var(--panel)); }
+.advanced-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; min-height: 58px; padding: 12px 0; }
+/* As in every settings row, the actions centre on the label's first line (20px); a label alone shares the row's middle. */
+.advanced-row > .advanced-actions { min-height: 28px; margin-top: calc((20px - 28px) / 2); }
+.advanced-row:not(:has(.advanced-detail)) { align-items: center; }
+.advanced-row:not(:has(.advanced-detail)) > .advanced-actions { margin-top: 0; }
+.advanced-row + .advanced-row { border-top: 1px solid var(--ui-border, var(--border)); }
+.advanced-label { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.advanced-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advanced-detail { color: var(--ui-text-muted, var(--text-secondary)); font-size: 12px; }
+.advanced-actions { display: flex; align-items: center; flex-shrink: 0; gap: 6px; }
+.advanced-settings button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; height: 28px; margin: 0; padding: 0 9px; border: 1px solid var(--ui-border, var(--border)); border-radius: 6px; background: transparent; color: inherit; box-shadow: none; font: inherit; font-size: 12px; line-height: 16px; font-weight: 400; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease; }
+.advanced-settings button:hover:not(:disabled) { background: var(--ui-surface-2, var(--hover)); }
+.advanced-settings button:active:not(:disabled) { background: var(--ui-surface-3, var(--hover)); }
+.advanced-settings button:disabled { opacity: .5; cursor: default; }
+.advanced-settings button:focus-visible { outline: 2px solid var(--ui-accent, var(--brand)); outline-offset: 2px; }
+.advanced-connection { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text-muted, var(--text-secondary)); font-size: 12px; white-space: nowrap; }
+.advanced-connection .status-dot { width: 6px; height: 6px; margin: 0; border-radius: 50%; }
+.advanced-feedback { min-height: 20px; margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ui-text-muted, var(--text-secondary)); }
+.advanced-feedback.is-error { overflow: visible; overflow-wrap: anywhere; white-space: pre-wrap; color: #ac313b; }
+html.theme-dark .advanced-feedback.is-error { color: #ef9299; }
+html:not(.theme-dark) .advanced-settings { color: #3f3f46; }
+@media (max-width: 600px) {
+  .advanced-card { padding: 0 10px; }
+  .advanced-row { gap: 8px; }
+  .advanced-actions { gap: 4px; }
+  .advanced-settings button { padding: 0 7px; }
+}
+@media (prefers-reduced-motion: reduce) { .advanced-settings button { transition: none; } }

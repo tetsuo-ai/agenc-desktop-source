@@ -1,0 +1,375 @@
+/* Look: frame. Owned by the frame agent. Every rule under :root.tl-look; values from tokens.css.
+
+   The window as two tones: a darker frame (the sidebar and the window's header strip) and a
+   lighter content panel whose top-left corner is rounded where the two meet. The app's own
+   palette variables are mapped onto the look's neutral tokens here, so every surface that
+   reads them (menus, popovers, settings, dialogs) loses the old blue-black tint at once.
+
+   styles.css sets the palette at several specificities (html:root, html:root.theme-dark,
+   html:root.theme-dark.theme-glass, html.theme-glass:not(.theme-dark)), so each block below
+   names the theme classes it has to outrank. */
+
+/* ── Token proposals (for tokens.css; the lead merges) ──────────────────────────────────────
+   token proposal: --look-step, a quiet step off the page for cards, wells and rows inside the
+   panel (light: the frame tone; dark: the field tone, lighter than the page like every nested
+   surface there). --look-menu and --look-menu-hover for menus, popovers and dialogs (solid).
+   --look-line-heavy for hovered borders, focus edges and dots that must read on any surface.
+   --look-tip and --look-tip-ink for the header buttons' tooltips. --look-scrim behind dialogs. */
+:root.tl-look {
+  --look-step: var(--look-frame);
+  --look-menu: var(--look-field);
+  --look-menu-line: var(--look-line-strong);
+  --look-menu-hover: color-mix(in srgb, var(--look-ink) 6%, var(--look-menu));
+  --look-menu-shadow: 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.1);
+  --look-line-heavy: rgba(0, 0, 0, 0.26);
+  --look-tip: var(--look-ink);
+  --look-tip-ink: var(--look-page);
+  --look-scrim: rgba(0, 0, 0, 0.32);
+}
+:root.tl-look.theme-dark {
+  --look-step: var(--look-field);
+  --look-menu: var(--look-raised);
+  --look-menu-hover: color-mix(in srgb, var(--look-ink) 8%, var(--look-menu));
+  --look-menu-shadow: 0 4px 12px rgba(0, 0, 0, 0.3), 0 14px 36px rgba(0, 0, 0, 0.4);
+  --look-line-heavy: rgba(255, 255, 255, 0.26);
+  --look-tip: var(--look-raised);
+  --look-tip-ink: var(--look-ink);
+  --look-scrim: rgba(0, 0, 0, 0.55);
+}
+/* token proposal (values only, not applied here so the other areas keep the lead's tokens):
+   --look-ink-3 #8f8f8f is under WCAG AA as text in light (3.07 on the frame, 3.23 on the page)
+   and on raised surfaces in dark (4.08); #6e6e6e light (4.84 / 5.10 / 4.55 on raised) and
+   #9e9e9e dark (4.93 on raised) pass. --look-link #2b6cd4 is 4.47 on light raised; #2563c9
+   gives 5.06 there and 5.67 on the page. */
+/* token proposal: with an interface colour preset other than Original, the look follows the
+   preset (applyInterfaceColors writes these --ui-* values inline, so they never resolve back
+   to the look). */
+:root.tl-look[data-interface-colors]:not([data-interface-colors="original"]) {
+  --look-page: var(--ui-surface-0);
+  --look-frame: var(--ui-surface-1);
+  --look-raised: var(--ui-surface-2);
+  --look-ink: var(--ui-text);
+  --look-ink-2: var(--ui-text-muted);
+  --look-step: var(--ui-surface-1);
+  --look-menu: var(--menu-surface);
+}
+
+/* ── Palette: the app's own variables on the look ───────────────────────────────────────── */
+:root.tl-look,
+:root.tl-look.theme-dark,
+:root.tl-look.theme-dark.theme-glass,
+:root.tl-look.theme-glass:not(.theme-dark) {
+  --ui-surface-0: var(--look-page);
+  --ui-surface-1: var(--look-step);
+  --ui-surface-2: var(--look-raised);
+  --ui-text: var(--look-ink);
+  --ui-text-muted: var(--look-ink-2);
+  --ui-border: var(--look-line);
+  --ui-border-strong: var(--look-line-heavy);
+  --ui-action-bg: var(--look-send-bg);
+  --ui-action-fg: var(--look-send-ink);
+  --bg: var(--ui-surface-0);
+  --wrapper: var(--ui-surface-1);
+  --chat-surface: var(--ui-surface-0);
+  --menu-surface: var(--look-menu);
+  --text: var(--ui-text);
+  --text-secondary: var(--ui-text-muted);
+  --border: var(--ui-border);
+  --border-hover: var(--ui-border-strong);
+  --hairline: var(--look-line);
+  --link: var(--look-link);
+  --aur-base: var(--look-frame);
+}
+/* Glass keeps its material, in the frame's neutral tone. */
+:root.tl-look.theme-glass:not(.theme-dark) {
+  --glass: color-mix(in srgb, var(--look-frame) 78%, transparent);
+  --glass-strong: color-mix(in srgb, var(--look-frame) 86%, transparent);
+  --glass-solid: color-mix(in srgb, var(--look-page) 94%, transparent);
+  --glass-border: var(--look-line);
+}
+:root.tl-look.theme-glass.theme-dark {
+  --glass: color-mix(in srgb, var(--look-frame) 62%, transparent);
+  --glass-strong: color-mix(in srgb, var(--look-frame) 78%, transparent);
+  --glass-solid: color-mix(in srgb, var(--look-raised) 94%, transparent);
+  --glass-border: var(--look-line);
+}
+
+/* ── The frame: window, sidebar, header strip ───────────────────────────────────────────── */
+:root.tl-look:not(.theme-glass):not(.platform-linux) body,
+:root.tl-look:not(.theme-glass) .app {
+  background: var(--look-frame);
+}
+:root.tl-look:not(.theme-glass) .app .app-sidebar,
+:root.tl-look:not(.theme-glass) .app .settings-nav {
+  background: var(--look-frame);
+}
+:root.tl-look.theme-glass .app .app-sidebar,
+:root.tl-look.theme-glass .app .settings-nav {
+  background: var(--glass);
+}
+/* The header strip and the space behind the panel's corner are one surface with the sidebar. */
+:root.tl-look:not(.theme-glass) .app > .main > .main-column {
+  background: var(--look-frame);
+}
+:root.tl-look.theme-glass .app > .main > .main-column {
+  background: var(--glass);
+}
+:root.tl-look .app > .main > .main-column > .topbar {
+  z-index: 9;
+  background: transparent;
+  border-bottom: 0;
+}
+
+/* ── The content panel ──────────────────────────────────────────────────────────────────── */
+:root.tl-look .app .panel,
+:root.tl-look .app .settings-panel {
+  background: var(--look-page);
+  border-top-left-radius: var(--look-radius-lg);
+  backdrop-filter: none;
+}
+/* With the sidebar shut the panel meets the window edge, and a group chat's extra panes sit
+   beside the main one: no corner there. */
+:root.tl-look .app.sidebar-hidden .panel,
+:root.tl-look .app .panel.agent-chat-pane {
+  border-top-left-radius: 0;
+}
+/* Settings stays an appearance surface in glass: the backdrop shows through, in neutral. */
+:root.tl-look.theme-glass .app .settings-panel {
+  background: color-mix(in srgb, var(--look-page) 78%, transparent);
+  backdrop-filter: var(--glass-blur);
+}
+/* Docks beside the panel sit on the frame. */
+:root.tl-look .work-row > .session-context-dock {
+  background: transparent;
+}
+
+/* ── Sidebar rows: hovered and selected on the raised tone ──────────────────────────────── */
+:root.tl-look .app-sidebar :is(.session-item:hover, .session-item:focus-within, .session-item.active),
+:root.tl-look .app-sidebar :is(.side-primary-item:hover, .side-utility-item:hover, .side-primary-item.active),
+:root.tl-look .app-sidebar :is(.sidebar-section-toggle:hover, .profile-trigger:hover, .profile-trigger.open),
+:root.tl-look .app-sidebar .side-icon-button:hover:not(:disabled) {
+  background: var(--look-raised);
+}
+:root.tl-look.theme-glass .app-sidebar :is(.session-item:hover, .session-item:focus-within, .session-item.active),
+:root.tl-look.theme-glass .app-sidebar :is(.side-primary-item:hover, .side-utility-item:hover, .side-primary-item.active),
+:root.tl-look.theme-glass .app-sidebar :is(.sidebar-section-toggle:hover, .profile-trigger:hover, .profile-trigger.open),
+:root.tl-look.theme-glass .app-sidebar .side-icon-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--look-ink) 8%, transparent);
+}
+:root.tl-look .app-sidebar :is(.side-primary-new-session, .side-primary-item.active, .profile-trigger-name, .profile-menu-name) {
+  color: var(--look-ink);
+}
+
+/* ── Menus and popovers: solid, neutral ─────────────────────────────────────────────────── */
+:root.tl-look :is(.dialog, .search-box, .session-menu, .session-menu.session-actions-menu, .cwd-menu, .ws-menu, .add-menu, .select-menu, .mp-panel, .perm-sheet, .composer-mention-menu, .git-rail-sheet, .git-hover-card, .git-ci-pop, .queue-menu),
+:root.tl-look .app-sidebar :is(.profile-menu, .sidebar-activity-menu) {
+  background: var(--look-menu);
+  border-color: var(--look-menu-line);
+  color: var(--look-ink);
+  box-shadow: var(--look-menu-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root.tl-look .session-menu.session-actions-menu .session-menu-action:is(:hover, :focus-visible, [aria-checked="true"]),
+:root.tl-look .app-sidebar :is(.profile-menu-identity, .profile-menu-item):is(:hover, :focus-visible) {
+  background: var(--look-menu-hover);
+}
+:root.tl-look .session-menu.session-actions-menu .session-menu-action > svg,
+:root.tl-look .app-sidebar :is(.profile-menu-item > svg, .profile-menu-chevron) {
+  color: var(--look-ink-2);
+}
+:root.tl-look .session-menu.session-actions-menu .session-menu-action:is(:hover, :focus-visible, [aria-checked="true"]) > svg {
+  color: currentColor;
+}
+:root.tl-look :is(.session-menu.session-actions-menu .session-menu-separator, .session-menu-separator),
+:root.tl-look .app-sidebar .profile-menu-divider {
+  background: var(--look-line);
+}
+:root.tl-look .app-sidebar .profile-menu-avatar {
+  background: var(--look-raised);
+}
+:root.tl-look .cwd-menu.session-project-popover {
+  --project-muted: var(--look-ink-2);
+  --project-divider: var(--look-line);
+  --project-hover: var(--look-menu-hover);
+}
+
+/* The scrim behind dialogs. */
+:root.tl-look :is(.overlay, .mp-overlay) {
+  background: var(--look-scrim);
+}
+/* Session context (the ring's panel) reads its own palette. */
+:root.tl-look :is(.context-polished, .context-polished-menu, .context-gauge-polished) {
+  --context-surface: var(--look-menu);
+  --context-raised: var(--look-menu-hover);
+  --context-text: var(--look-ink);
+  --context-muted: var(--look-ink-2);
+  --context-border: var(--look-line);
+}
+
+/* Ink buttons in every theme (the dark theme painted them a blue-white). */
+:root.tl-look :is(.btn-primary, .stop-btn, .tier-chip) {
+  background: var(--look-send-bg);
+  color: var(--look-send-ink);
+}
+/* A plugin without artwork shows its initial on a raised tile (it was white on white in light). */
+:root.tl-look .add-icon-plugin {
+  background: var(--look-raised);
+  color: var(--look-ink-2);
+}
+
+/* The light theme's softer reading ink on catalog and settings pages, without the tint. */
+:root.tl-look:not(.theme-dark) .plugin-polished {
+  --plugin-reading-ink: color-mix(in srgb, var(--look-ink) 82%, var(--look-page));
+}
+:root.tl-look:not(.theme-dark) .advanced-settings,
+:root.tl-look:not(.theme-dark) .provider-spend-panel :is(h4, strong) {
+  color: color-mix(in srgb, var(--look-ink) 82%, var(--look-page));
+}
+
+/* Settings switches: ink track when on, page-coloured knob. */
+:root.tl-look .switch {
+  background: color-mix(in srgb, var(--look-ink) 16%, transparent);
+}
+:root.tl-look .switch.on {
+  background: var(--look-ink);
+}
+:root.tl-look .switch.on .knob {
+  background: var(--look-page);
+}
+
+/* ── The header strip: folder, title and menu on the left; icon tools on the right ───────── */
+:root.tl-look .topbar-session-slot .session-meta {
+  gap: 2px;
+}
+:root.tl-look .session-meta .session-title-btn {
+  width: var(--look-control);
+  height: var(--look-control);
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--look-radius-sm);
+  color: var(--look-ink-2);
+}
+:root.tl-look .session-meta .session-title-btn .session-icon {
+  width: var(--look-icon);
+  height: var(--look-icon);
+  color: inherit;
+}
+:root.tl-look .session-meta .session-title-btn .session-icon > svg {
+  width: var(--look-icon);
+  height: var(--look-icon);
+}
+:root.tl-look .session-meta :is(.session-title-btn, .session-title-menu):is(:hover, .open) {
+  background: var(--look-raised);
+  color: var(--look-ink);
+}
+:root.tl-look .session-meta .session-title-menu,
+:root.tl-look .session-meta .session-title-text {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--look-control);
+  padding: 0 6px;
+  border-radius: var(--look-radius-sm);
+  color: var(--look-ink);
+}
+:root.tl-look .session-meta .session-title-menu .session-name,
+:root.tl-look .session-meta .session-title-text .session-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+  font-weight: 500;
+  letter-spacing: -0.006em;
+}
+:root.tl-look .session-meta .session-title-chevron {
+  flex: none;
+  color: var(--look-ink-2);
+}
+/* The context ring keeps its place just left of the tools, at their size and spacing, with their tooltip. */
+:root.tl-look .session-meta .chat-context {
+  position: relative;
+  width: var(--look-control);
+  height: var(--look-control);
+  margin-inline: 0 4px;
+  border-radius: var(--look-radius-sm);
+}
+:root.tl-look .session-meta button.chat-context:hover {
+  background: var(--look-raised);
+}
+
+/* Icon-only pane tools: 16 px glyphs in 28 px targets, 4 px apart. The label becomes the tooltip. */
+:root.tl-look .topbar-pane-tools {
+  gap: 4px;
+}
+:root.tl-look .topbar-pane-tools .icon-btn,
+:root.tl-look .topbar-pane-tools .icon-btn:has(.pane-name) {
+  position: relative;
+  width: var(--look-control);
+  height: var(--look-control);
+  flex-direction: row;
+  gap: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--look-radius-sm);
+  color: var(--look-ink-2);
+  font-size: var(--look-meta);
+}
+:root.tl-look .topbar-pane-tools .icon-btn > svg {
+  width: var(--look-icon);
+  height: var(--look-icon);
+}
+:root.tl-look .topbar-pane-tools .icon-btn:hover {
+  background: var(--look-raised);
+  color: var(--look-ink);
+}
+:root.tl-look .topbar-pane-tools .icon-btn.on,
+:root.tl-look .topbar-pane-tools .icon-btn.on:hover {
+  color: var(--brand);
+}
+/* On glass the strip is translucent, so its hovers are too (as the sidebar's rows). */
+:root.tl-look.theme-glass .topbar-pane-tools .icon-btn:hover,
+:root.tl-look.theme-glass .session-meta :is(.session-title-btn, .session-title-menu):is(:hover, .open),
+:root.tl-look.theme-glass .session-meta button.chat-context:hover {
+  background: color-mix(in srgb, var(--look-ink) 8%, transparent);
+}
+/* Without a folder (or in the remote client) the folder is only a mark. */
+:root.tl-look .session-meta .session-title-btn:disabled:hover {
+  background: transparent;
+  color: var(--look-ink-2);
+}
+:root.tl-look :is(.topbar-pane-tools, .session-meta .chat-context) .pane-name {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 1;
+  padding: 3px 8px;
+  border-radius: var(--look-radius-sm);
+  background: var(--look-tip);
+  color: var(--look-tip-ink);
+  box-shadow: var(--look-menu-shadow);
+  font: 500 var(--look-meta) / var(--look-meta-line) var(--sans);
+  letter-spacing: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, calc(-1 * var(--m-rise-small)));
+  transition: opacity var(--m-quick) var(--m-ease-out), transform var(--m-quick) var(--m-ease-out);
+}
+:root.tl-look .topbar-pane-tools > :last-child .pane-name {
+  left: auto;
+  right: 0;
+  transform: translateY(calc(-1 * var(--m-rise-small)));
+}
+:root.tl-look :is(.topbar-pane-tools .icon-btn, .session-meta button.chat-context):is(:hover, :focus-visible) .pane-name {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: calc(2 * var(--m-short));
+}
+:root.tl-look .topbar-pane-tools > :last-child:is(:hover, :focus-visible) .pane-name {
+  transform: none;
+}

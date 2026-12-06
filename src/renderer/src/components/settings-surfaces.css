@@ -1,0 +1,177 @@
+/* Shared Settings groups. Keep menus and focus rings outside the card visible. */
+.settings-app {
+  --settings-card-radius: 4px;
+  --settings-card-inset: 14px;
+}
+
+html:root .settings-app .settings-scroll :is(
+  .settings-group,
+  .advanced-card,
+  .app-updates-body,
+  .app-updates-release,
+  .tka-card,
+  .prov-card
+) {
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--settings-card-radius);
+  background: var(--ui-surface-1);
+  box-shadow: none;
+}
+
+html:root .settings-app .settings-scroll :is(.settings-group, .advanced-card) {
+  padding: 0 var(--settings-card-inset);
+}
+
+html:root .settings-app .settings-group > .setting-row {
+  min-height: 58px;
+  padding: 12px 0;
+  border-bottom: 0;
+}
+
+html:root .settings-app .settings-group > .setting-row + .setting-row {
+  border-top: 1px solid var(--ui-border);
+}
+
+/* Goal limits share one value column regardless of the unit label's width. */
+html:root .settings-app .setting-number {
+  display: grid;
+  grid-template-columns: 80px 36px;
+  align-items: center;
+  gap: 8px;
+}
+
+html:root .settings-app .setting-number input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  appearance: textfield;
+  transition: border-color 140ms var(--ease);
+}
+
+html:root .settings-app .setting-number input:hover:not(:disabled) {
+  border-color: var(--ui-border-strong);
+}
+
+html:root .settings-app .setting-number input::-webkit-inner-spin-button,
+html:root .settings-app .setting-number input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+html:root .settings-app .setting-number span {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+html:root .settings-app .settings-scroll :is(.app-updates-body, .app-updates-release, .tka-card) {
+  padding: var(--settings-card-inset);
+}
+
+.settings-app .settings-scroll .app-updates { margin-bottom: 0; }
+.settings-app .settings-scroll .app-updates-release { margin-top: 10px; }
+
+html:root .settings-app .prov-card .prov-row {
+  border-radius: calc(var(--settings-card-radius) - 1px);
+}
+
+html:root .settings-app .prov-card.open .prov-row {
+  border-radius: calc(var(--settings-card-radius) - 1px) calc(var(--settings-card-radius) - 1px) 0 0;
+}
+
+@media (max-width: 700px) {
+  .settings-app { --settings-card-inset: 10px; }
+  .settings-app .setting-control:has(.setting-number) { margin-left: auto; }
+}
+
+/* Buttons in a settings row are one control tall, like its dropdowns and fields,
+   so controls side by side share one height. */
+html:root .settings-app .setting-row :is(.btn-primary, .btn-secondary, .btn-danger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--setting-control-h);
+  padding-block: 5px;
+  line-height: 21px;
+}
+/* A shortcut's keys keep their own size; the button around them is one control tall. */
+html:root .settings-app .setting-row .shortcut-btn {
+  min-height: var(--setting-control-h);
+  padding-block: 3px;
+}
+
+/* A picture taller than a control lines up with the text block instead: its top with the title's. */
+.setting-row > .setting-control:has(> .setting-avatar-preview) {
+  margin-top: 0;
+}
+
+/* An inline form in a settings row (product decision, 2026-12-03): under the title, the
+   description and the control, across the row, its words on a line of their
+   own, then the field taking the free width with its buttons beside it, all
+   one control tall. Narrow, the buttons go under the field. What went wrong
+   spans the row the same way, 8px under the form. A row that opens such a
+   form is a .form-row. */
+.setting-row.form-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.setting-row > :is(.setting-form, .settings-feedback) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.setting-row > .settings-feedback {
+  margin: 8px 0 0;
+}
+/* Narrow, a form row stacks: the text, then its control 10px under it (never
+   lifted onto the description), then the form, so nothing in it overlaps. */
+@media (max-width: 700px) {
+  .settings-app .setting-row.form-row { row-gap: 0; }
+  .settings-app .setting-row.form-row > .setting-text { flex-basis: 100%; }
+  .settings-app .setting-row.form-row > .setting-control { margin: 10px 0 0 auto; }
+}
+.setting-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.setting-form > label {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.setting-form > :is(input, .select) {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: var(--setting-control-h, 34px);
+}
+.setting-form-actions,
+.setting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* The buttons move under the field together, and wrap among themselves only when even their own line is too narrow. */
+.setting-form-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.setting-form-actions > button {
+  height: var(--setting-control-h, 34px);
+}
+/* Buttons under a row's description (a sign-in, a Cancel, a Replace): one line, one gap. */
+.setting-actions {
+  margin-top: 10px;
+}

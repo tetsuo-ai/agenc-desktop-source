@@ -1,0 +1,1 @@
+{"note":"codex-cli 0.169.0 app-server config/read with cwd, on a tester's PC 2026-11-26, trimmed to the model fields (origins: user config)","result":{"config":{"model":"gpt-6-astra","model_reasoning_effort":"xhigh","service_tier":null},"origins":{"model":{"name":{"type":"user"},"version":"redacted"}},"layers":null}}

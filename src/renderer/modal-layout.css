@@ -1,0 +1,59 @@
+/* True modals share the window center and a blurred backdrop. Keep menus,
+   anchored permission sheets and pinned panels outside this contract. */
+:root {
+  --modal-backdrop-blur: 8px;
+  --modal-backdrop-color: rgb(16 17 20 / 32%);
+  --modal-viewport-gap: 24px;
+}
+html.theme-dark { --modal-backdrop-color: rgb(0 0 0 / 44%); }
+
+html:root body :is(.overlay, .mp-overlay, .plugin-modal-backdrop, .dialog-backdrop) {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--modal-viewport-gap);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--modal-backdrop-color);
+  backdrop-filter: blur(var(--modal-backdrop-blur));
+  -webkit-backdrop-filter: blur(var(--modal-backdrop-blur));
+}
+
+/* Sites used a separate backdrop name but had no viewport layout of its own. */
+html:root .dialog-backdrop { z-index: 100; }
+
+html:root body :is(.overlay, .mp-overlay, .plugin-modal-backdrop, .dialog-backdrop)
+  > :is(.dialog, .search-box, .mp-dialog, .plugin-skill-dialog) {
+  box-sizing: border-box;
+  flex-shrink: 1;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: calc(100dvh - 2 * var(--modal-viewport-gap));
+  margin: 0;
+  overflow-y: auto;
+}
+
+/* The top layer uses its own ::backdrop, not an extra overlay element. */
+html:root dialog:modal {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: auto;
+  max-width: calc(100vw - 2 * var(--modal-viewport-gap));
+  max-height: calc(100dvh - 2 * var(--modal-viewport-gap));
+}
+html:root dialog:modal::backdrop,
+html:root .media-lightbox {
+  background: var(--modal-backdrop-color);
+  backdrop-filter: blur(var(--modal-backdrop-blur));
+  -webkit-backdrop-filter: blur(var(--modal-backdrop-blur));
+}
+html:root .media-lightbox { animation-name: fade; }
+
+@media (max-width: 650px), (max-height: 520px) {
+  :root { --modal-viewport-gap: 12px; }
+}

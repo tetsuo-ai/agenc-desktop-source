@@ -1,0 +1,61 @@
+/* Keep the ring inside clipped rows, scrollable menus and docked panes. Portals live outside .app. */
+:root.tl-look :is(button, a[href], input, textarea, summary, [tabindex], [contenteditable="true"]):focus-visible:not(.add-btn.on, .mep-pill.open, [data-chat-composer] textarea, .settings-search input) {
+  outline: var(--look-focus-width) solid var(--look-keyboard-focus) !important;
+  outline-offset: calc(-1 * var(--look-focus-width)) !important;
+}
+
+/* The composer surface is the visible text field. */
+:root.tl-look .app [data-chat-composer] .composer-inner:has(textarea:focus-visible) {
+  outline: var(--look-focus-width) solid var(--look-keyboard-focus);
+  outline-offset: var(--look-focus-gap);
+}
+
+/* So is the settings search's: the ring goes round the field, inside the nav. */
+:root.tl-look .settings-search:has(input:focus-visible) {
+  outline: var(--look-focus-width) solid var(--look-keyboard-focus);
+  outline-offset: calc(-1 * var(--look-focus-width));
+}
+
+:root.tl-look .pane-tab-list {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root.tl-look .pane-tab-list :is(.browser-tab, .terminal-tab) { padding-inline-start: 0; }
+:root.tl-look .pane-tab-list [role="tab"] {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  padding: 3px 4px 3px 10px;
+  cursor: pointer;
+}
+:root.tl-look .pane-tab-list [role="tab"]:hover { background: var(--hover); }
+:root.tl-look .pane-tab-list [role="tab"]:active { background: var(--look-press); }
+:root.tl-look dialog:is(.overlay, .dialog-backdrop)[open] {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+}
+
+:root.tl-look .gitp .git-row { position: relative; }
+:root.tl-look .gitp .git-row-open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+:root.tl-look .gitp .git-row-open:active { background: var(--look-press); }
+:root.tl-look .gitp .git-row :is(.git-ci-chip, .git-row-x) { position: relative; }
+:root.tl-look .gitp .git-row:focus-within .git-row-x { opacity: 1; }

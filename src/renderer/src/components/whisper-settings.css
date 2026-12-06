@@ -1,0 +1,221 @@
+.whisper-settings .settings-heading {
+  margin-bottom: 16px;
+}
+
+.whisper-settings-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 48px;
+}
+
+.whisper-settings-intro-copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.whisper-settings-intro-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.whisper-settings-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  color: var(--text);
+  background: var(--bg);
+  border-radius: var(--radius-control);
+}
+
+.whisper-wave-selector {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.whisper-wave-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  height: 80px;
+  padding: 6px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.whisper-wave-choice:hover {
+  background: color-mix(in srgb, var(--text) 5%, var(--bg));
+  color: var(--text);
+}
+
+.whisper-wave-choice:active {
+  background: color-mix(in srgb, var(--text) 9%, var(--bg));
+}
+
+.whisper-wave-choice[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--text) 55%, var(--border));
+  color: var(--text);
+}
+
+.whisper-wave-choice:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+.whisper-wave-choice .whisper-wave--compact {
+  flex: none;
+  height: 40px;
+}
+
+.whisper-wave-choice-label {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.whisper-wave-choice-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  opacity: 0;
+}
+
+.whisper-wave-choice[aria-checked="true"] .whisper-wave-choice-check {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whisper-wave-choice { transition: none; }
+}
+
+.whisper-settings-notice,
+.whisper-settings-footnote {
+  margin: 14px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.whisper-settings .setting-desc {
+  line-height: 1.5;
+}
+
+.whisper-settings .setting-control .select {
+  width: 148px;
+  max-width: 100%;
+}
+
+.whisper-settings .setting-control .select-trigger {
+  width: 100%;
+}
+
+.whisper-settings-language .select-menu {
+  max-height: 220px;
+}
+
+.whisper-settings-option {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.whisper-settings-option:disabled {
+  opacity: 0.55;
+}
+
+.whisper-settings .setting-control .whisper-settings-option--wide {
+  width: 222px;
+}
+
+.whisper-settings .setting-control .whisper-settings-option--wide .select,
+.whisper-settings .setting-control .whisper-settings-option--wide input {
+  width: 100%;
+}
+
+.whisper-settings-option input::placeholder {
+  color: var(--text-secondary);
+}
+
+/* The speech model sits first, under the notice, without a label of its own:
+   its row is titled already. */
+.whisper-settings-model {
+  margin-top: 16px;
+}
+
+.whisper-settings-error {
+  color: var(--err);
+}
+
+.whisper-settings .setting-desc .whisper-download {
+  margin-top: 4px;
+}
+
+.whisper-settings-compatibility {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.whisper-settings-compatibility p {
+  margin: 0 0 8px;
+}
+
+.whisper-settings-engine {
+  color: var(--text);
+}
+
+.whisper-settings-engine-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.whisper-settings-switch:hover {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.whisper-settings-switch:active {
+  opacity: 0.8;
+}
+
+.whisper-settings-switch:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 4px;
+}
+
+@media (max-width: 640px) {
+  .whisper-settings-intro { gap: 12px; }
+  .whisper-wave-selector { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .whisper-settings .setting-row { gap: 12px; }
+  .whisper-settings .setting-control .select { width: 126px; }
+}
+
+@media (max-width: 380px) {
+  .whisper-wave-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* A word that leads a stacked control (the engine's name) takes a control's band, so it sits on the title's line. */
+.whisper-settings-engine-control > .setting-value:first-child {
+  display: flex;
+  align-items: center;
+  min-height: var(--setting-control-h, 34px);
+}

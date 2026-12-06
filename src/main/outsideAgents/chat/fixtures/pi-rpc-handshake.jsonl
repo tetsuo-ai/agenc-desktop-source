@@ -1,0 +1,9 @@
+{"dir":"out","line":"{\"id\":\"agenc-1\",\"type\":\"get_state\"}"}
+{"dir":"in","line":"{\"id\":\"agenc-1\",\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"model\":{\"id\":\"unknown\",\"name\":\"unknown\",\"api\":\"unknown\",\"provider\":\"unknown\",\"baseUrl\":\"\",\"reasoning\":false,\"input\":[],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":0,\"maxTokens\":0},\"thinkingLevel\":\"off\",\"isStreaming\":false,\"isCompacting\":false,\"steeringMode\":\"one-at-a-time\",\"followUpMode\":\"one-at-a-time\",\"sessionFile\":\"/home/user/.pi/agent/sessions/--work-project--/2026-11-17T15-31-24-250Z_01a1ea22-61d9-7253-a357-732b5df4a70b.jsonl\",\"sessionId\":\"01a1ea22-61d9-7253-a357-732b5df4a70b\",\"autoCompactionEnabled\":true,\"messageCount\":0,\"pendingMessageCount\":0}}"}
+{"dir":"out","line":"{\"id\":\"agenc-2\",\"type\":\"get_available_models\"}"}
+{"dir":"in","line":"{\"id\":\"agenc-2\",\"type\":\"response\",\"command\":\"get_available_models\",\"success\":true,\"data\":{\"models\":[]}}"}
+{"dir":"out","line":"{\"id\":\"agenc-3\",\"type\":\"get_available_thinking_levels\"}"}
+{"dir":"in","line":"{\"id\":\"agenc-3\",\"type\":\"response\",\"command\":\"get_available_thinking_levels\",\"success\":true,\"data\":{\"levels\":[\"off\"]}}"}
+{"dir":"out","line":"{\"id\":\"agenc-4\",\"type\":\"prompt\",\"message\":\"Reply with OK.\"}"}
+{"dir":"in","line":"{\"id\":\"agenc-4\",\"type\":\"response\",\"command\":\"prompt\",\"success\":false,\"error\":\"No API key found for the selected model.\\n\\nUse /login to log into a provider via OAuth or API key. See:\\n  /opt/pi/node_modules/@earendil-works/pi-coding-agent/docs/providers.md\\n  /opt/pi/node_modules/@earendil-works/pi-coding-agent/docs/models.md\"}"}
+{"dir":"exit","line":"0"}

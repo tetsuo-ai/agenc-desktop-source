@@ -1,0 +1,171 @@
+.telegram-agents-dialog {
+  --tg-border: var(--ui-border, var(--border));
+  --tg-muted: var(--ui-text-muted, var(--text-secondary));
+  box-sizing: border-box;
+  width: min(1000px, calc(100vw - 48px));
+  min-height: min(420px, calc(100dvh - 2 * var(--modal-viewport-gap, 24px)));
+  max-width: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-surface, 12px);
+  overflow: hidden;
+  background: var(--menu-surface);
+  color: var(--ui-text, var(--text));
+  box-shadow: 0 18px 64px #0005;
+  font-family: var(--sans, system-ui);
+  font-size: 12px;
+}
+.telegram-agents-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+/* modal-layout.css caps every modal at the viewport; this one wants a tighter
+   ceiling, so the override has to match that rule's specificity. */
+html:root dialog.telegram-agents-dialog:modal,
+html:root dialog.telegram-agents-dialog[open] { max-height: min(800px, calc(100dvh - 2 * var(--modal-viewport-gap, 24px))); }
+.telegram-agents-dialog::backdrop { background: #0007; }
+.telegram-agents-dialog :is(h2,h3,p) { margin: 0; }
+.telegram-agents-dialog h2 { font-size: 17px; font-weight: 500; line-height: 26px; }
+.telegram-agents-dialog h3 { font-size: 17px; font-weight: 500; line-height: 25px; overflow-wrap: anywhere; }
+.telegram-agents-dialog p, .telegram-agents-dialog small { color: var(--tg-muted); line-height: 1.5; }
+.telegram-agents-dialog small { display: block; font-size: 11px; }
+.telegram-agents-dialog button { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 5px 9px; border: 1px solid var(--tg-border); border-radius: 5px; background: var(--ui-surface-1, var(--bg)); color: inherit; font: inherit; line-height: 16px; cursor: pointer; }
+.telegram-agents-dialog button:hover:not(:disabled) { background: var(--ui-surface-2, var(--hover)); }
+.telegram-agents-dialog button:active:not(:disabled) { background: var(--ui-surface-3, var(--section)); }
+.telegram-agents-dialog button:disabled { opacity: .45; cursor: default; }
+.telegram-agents-dialog button.is-primary { background: var(--ui-text, var(--text)); border-color: var(--ui-text, var(--text)); color: var(--ui-surface-0, var(--bg)); }
+.telegram-agents-dialog button.is-primary:hover:not(:disabled) { opacity: .85; background: var(--ui-text, var(--text)); }
+.telegram-agents-dialog button.is-primary:active:not(:disabled) { opacity: .7; }
+html:root .telegram-agents-dialog :is(button,input,textarea):focus-visible { outline: 1px solid var(--tg-muted); outline-offset: 2px; box-shadow: none; }
+.telegram-agents-dialog input, .telegram-agents-dialog textarea { box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid var(--tg-border); border-radius: 5px; padding: 7px 9px; background: var(--ui-surface-1, var(--bg)); color: inherit; font: inherit; line-height: 18px; }
+.telegram-agents-dialog textarea { resize: vertical; min-height: 88px; max-height: 200px; }
+.telegram-agents-dialog :is(input,textarea):disabled { opacity: .75; }
+.telegram-agents-dialog label { display: grid; gap: 5px; min-width: 0; }
+.telegram-agents-header { display: flex; gap: 12px; align-items: center; padding: 14px 20px; box-sizing: border-box; }
+.telegram-agents-header h2 { flex: 1; min-width: 0; font-size: 15px; font-weight: 550; line-height: 21px; letter-spacing: -.01em; }
+.telegram-agents-header .telegram-close { width: 28px; height: 28px; padding: 6px; border: 0; background: transparent; }
+.telegram-close img, .telegram-mark { display: block; flex: none; }
+.telegram-manager-body { display: grid; grid-template-columns: 220px minmax(0,1fr); gap: 16px; padding: 0 20px 20px; min-height: 0; }
+.telegram-agent-sidebar, .telegram-agent-detail { box-sizing: border-box; border: 1px solid var(--tg-border); border-radius: var(--radius-surface, 12px); }
+.telegram-agent-sidebar { display: flex; flex-direction: column; gap: 16px; min-height: 0; min-width: 0; padding: 20px 16px; background: var(--ui-surface-1, var(--wrapper)); }
+.telegram-agent-sidebar .telegram-new { width: 100%; }
+.telegram-agents-dialog .telegram-eyebrow { font-size: 10px; line-height: 15px; color: var(--tg-muted); letter-spacing: .03em; text-transform: uppercase; }
+.telegram-agent-list { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow: auto; }
+.telegram-agent-list button { display: flex; flex-direction: row; gap: 10px; align-items: center; flex-shrink: 0; padding: 9px 10px; min-height: 48px; border: 0; border-radius: 9px; text-align: left; }
+.telegram-agent-list button[aria-pressed="true"] { border: 1px solid var(--tg-border); padding: 8px 9px; background: var(--ui-surface-3, var(--hover)); }
+.telegram-agent-list button > img { flex: none; width: 22px; height: 22px; }
+.telegram-agent-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.telegram-agent-copy > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.telegram-agent-copy > small { font-size: 11px; }
+/* One dot carries the state the row used to spell out twice. */
+.telegram-agent-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tg-muted); opacity: .5; }
+.telegram-agent-dot.is-running { background: var(--ok, #16a34a); opacity: 1; }
+.telegram-agent-dot.is-error { background: var(--err, #e5484d); opacity: 1; }
+.telegram-agent-dot.is-connecting, .telegram-agent-dot.is-linking, .telegram-agent-dot.is-awaiting_confirmation { background: var(--warn, #f59e0b); opacity: 1; }
+.telegram-sidebar-footer { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: auto; padding-top: 12px; flex-shrink: 0; }
+.telegram-agents-dialog .telegram-settings-link { padding: 2px 0; border: 0; background: transparent; gap: 6px; min-height: 24px; color: var(--tg-muted); }
+.telegram-agents-dialog .telegram-settings-link:hover { color: var(--ui-text, var(--text)); background: transparent; }
+.telegram-agent-sidebar .telegram-online-hint { font-size: 10px; }
+.telegram-agent-detail { display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding: 14px 24px; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--menu-surface); }
+/* Never squeeze the form into a hidden/clipped panel. Scrolling is a fallback
+   for small windows, large text, long errors or manually enlarged fields. */
+.telegram-agent-detail > * { flex-shrink: 0; }
+.telegram-agent-identity { display: flex; gap: 13px; align-items: center; box-sizing: border-box; padding: 13px 14px; border-radius: 10px; background: var(--ui-surface-0, var(--bg)); }
+.telegram-agent-identity > img { border-radius: 50%; }
+.telegram-agents-dialog .telegram-agent-state { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; }
+.telegram-agent-state > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
+.telegram-agent-state.is-running { color: var(--success, #5d9970); }
+.telegram-agent-state.is-error { color: var(--err, #e5484d); }
+.telegram-agent-state:is(.is-connecting, .is-linking, .is-awaiting_confirmation) { color: var(--warn, #f59e0b); }
+/* One switch runs the agent, the way the reference puts it on the header row. */
+.telegram-agents-dialog button.telegram-run-switch { flex: none; justify-content: flex-start; width: 40px; min-width: 40px; height: 24px; min-height: 24px; padding: 2px; border: 1px solid var(--tg-border); border-radius: 999px; background: var(--ui-surface-2, var(--hover)); transition: background-color var(--motion-fast, 140ms) var(--ease, ease); }
+.telegram-run-switch > span { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--tg-muted); transform: translateX(0); transition: transform var(--motion-fast, 140ms) var(--ease, ease), background-color var(--motion-fast, 140ms) var(--ease, ease); }
+.telegram-agents-dialog button.telegram-run-switch[aria-checked="true"] { border-color: var(--ui-text, var(--text)); background: var(--ui-text, var(--text)); }
+.telegram-run-switch[aria-checked="true"] > span { transform: translateX(16px); background: var(--ui-surface-0, var(--bg)); }
+@media (prefers-reduced-motion: reduce) { .telegram-agents-dialog :is(.telegram-run-switch, .telegram-run-switch > span) { transition: none; } }
+.telegram-agent-identity > img { flex: none; }
+.telegram-agent-identity > div:not(.telegram-manage) { flex: 1; min-width: 0; }
+.telegram-agent-identity p { font-size: 12px; overflow-wrap: anywhere; }
+.telegram-agents-dialog .is-running { color: var(--success, #5d9970); }
+.telegram-manage { position: relative; flex: none; }
+.telegram-manage-menu { position: absolute; z-index: 2; right: 0; top: calc(100% + 5px); width: 162px; padding: 4px; border: 1px solid var(--tg-border); border-radius: 6px; background: var(--menu-surface); box-shadow: 0 8px 24px #0003; }
+.telegram-manage-menu button { display: flex; justify-content: flex-start; width: 100%; border: 0; background: transparent; }
+.telegram-instructions { grid-column: 1 / -1; }
+.telegram-persona, .telegram-setup, .telegram-confirm, .telegram-account-setup { display: flex; flex-direction: column; gap: 12px; }
+.telegram-setup h3 { font-size: 20px; }
+.telegram-linked-account { display: flex; flex-direction: column; gap: 4px; }
+.telegram-linked-account > span { font-size: 11px; color: var(--tg-muted); }
+.telegram-linked-account > p { font-size: 12px; color: inherit; overflow-wrap: anywhere; }
+.telegram-agent-footer { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--tg-border); }
+.telegram-connection-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.telegram-connection-row .telegram-linked-account { min-width: 0; flex: 1; }
+.telegram-connection-row .telegram-actions { flex-shrink: 0; }
+.telegram-linked-account .telegram-account-scope { font-size: 10px; }
+.telegram-agent-footer > small { font-size: 10px; }
+.telegram-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.telegram-actions.is-end { justify-content: flex-end; }
+.telegram-pairing { display: flex; align-items: center; gap: 18px; padding: 14px; background: var(--ui-surface-0, var(--bg)); border-radius: 10px; }
+.telegram-pairing img { flex: none; border-radius: 3px; }
+.telegram-pairing > div { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.telegram-candidate { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 0; border-radius: 10px; background: var(--ui-surface-0, var(--bg)); overflow-wrap: anywhere; }
+.telegram-candidate strong { font-size: 16px; font-weight: 500; }
+.telegram-feedback { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--tg-muted); font-size: 12px; }
+.telegram-feedback p { overflow-wrap: anywhere; }
+.telegram-empty { display: grid; place-items: center; flex: 1; min-height: 0; }
+@media (max-width: 650px) {
+  .telegram-agents-dialog { width: calc(100vw - 2 * var(--modal-viewport-gap, 12px)); }
+  .telegram-manager-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr); gap: 12px; padding: 0 16px 16px; }
+  .telegram-agent-sidebar { padding: 12px 14px; gap: 8px; }
+  .telegram-agent-sidebar .telegram-new { width: auto; align-self: flex-start; }
+  .telegram-agent-sidebar .telegram-eyebrow, .telegram-online-hint { display: none; }
+  .telegram-agent-list { flex-direction: row; max-height: 74px; overflow: auto; }
+  .telegram-agent-list button { min-width: 132px; max-width: 180px; min-height: 50px; }
+  .telegram-sidebar-footer { margin-top: 0; padding-top: 0; align-self: flex-end; }
+  .telegram-agent-detail { padding: 18px 16px; gap: 16px; }
+  .telegram-agents-header { padding: 12px 16px; min-height: 54px; }
+  .telegram-connection-row { flex-wrap: wrap; }
+  .telegram-connection-row .telegram-linked-account { flex-basis: 100%; }
+  .telegram-pairing { flex-wrap: wrap; justify-content: center; }
+  .telegram-agent-identity { display: grid; grid-template-columns: 40px minmax(0, 1fr); }
+  .telegram-agent-identity .telegram-manage { justify-self: end; }
+  .telegram-agent-identity h3 { font-size: 14px; }
+}
+
+/* Setting cards: purpose on the left, control on the right, no hairline. */
+.telegram-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--ui-surface-0, var(--bg));
+}
+.telegram-card.is-stacked { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px; }
+.telegram-card-copy { min-width: 0; }
+.telegram-agents-dialog .telegram-card-copy h4 { margin: 0; font-size: 12px; font-weight: 550; line-height: 18px; }
+.telegram-agents-dialog .telegram-card-copy p { margin: 2px 0 0; font-size: 12px; line-height: 18px; }
+.telegram-card > :is(input, button) { width: 220px; max-width: 100%; justify-self: end; }
+.telegram-card-control { display: flex; gap: 8px; justify-self: end; min-width: 0; }
+.telegram-card-control > input { width: 214px; max-width: 100%; }
+.telegram-card-control > button { flex: none; }
+.telegram-card.is-stacked > textarea { width: 100%; box-sizing: border-box; }
+.telegram-card :is(input, textarea) {
+  padding: 6px 10px;
+  border: 1px solid var(--tg-border);
+  border-radius: var(--radius-control, 8px);
+  background: var(--ui-surface-1, var(--wrapper));
+  color: inherit;
+  font: inherit;
+}
+.telegram-fields { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 650px) {
+  .telegram-card { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .telegram-card > :is(input, button), .telegram-card-control { width: 100%; justify-self: stretch; }
+  .telegram-card-control > input { width: auto; flex: 1; }
+}
+
+.telegram-provider { margin: 0; min-width: 0; }
+.telegram-provider:disabled { opacity: .65; }
+.telegram-provider .select { width: 220px; min-width: 0; max-width: 100%; }
+.telegram-provider .telegram-card-control { display: grid; width: 220px; max-width: 100%; }
+.telegram-provider .telegram-card-control > input { width: 100%; }

@@ -1,0 +1,226 @@
+/* Settings search: a field under Back to app; while it holds words, the
+   settings that match take the place of the nav's sections. */
+.settings-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 2px var(--settings-nav-inset, 14px) 4px;
+  padding: 0 6px 0 12px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text-secondary);
+  /* The nav is the macOS window's drag strip: a field in it must still take clicks. */
+  -webkit-app-region: no-drag;
+  transition: background-color var(--motion-fast) var(--ease);
+}
+
+.settings-search:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.settings-search:focus-within {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+/* The field owns the focus ring; the text inside is not boxed as well. */
+.settings-search:has(input:focus-visible) {
+  outline: 1px solid var(--ui-input-focus, var(--text-secondary));
+  outline-offset: -1px;
+}
+
+.settings-search > svg {
+  flex: none;
+}
+
+html:root .settings-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1;
+}
+
+html:root .settings-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.settings-search input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+.settings-search input::-webkit-search-cancel-button,
+.settings-search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.settings-search-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.settings-search-clear:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+.settings-search-clear:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.settings-search-clear:focus-visible {
+  outline: 2px solid var(--ui-input-focus, var(--text-secondary));
+  outline-offset: 0;
+}
+
+.settings-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin-top: 4px;
+}
+
+.settings-search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px calc(var(--settings-nav-inset, 14px) + 12px);
+  border: 0;
+  border-radius: var(--radius-attached);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* As the nav's sections: hover, then the picked one like the open section. */
+.settings-search-result:hover,
+.settings-search-result.is-next {
+  background: var(--hover);
+}
+
+.settings-search-result:active,
+html:root .settings-search-result[aria-current="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.settings-search-result:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: -2px;
+}
+
+.settings-search-result-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+
+.settings-search-result-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-search-result-name,
+.settings-search-result-section {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-search-result-name {
+  font-size: 14px;
+  line-height: 18px;
+  letter-spacing: -0.084px;
+}
+
+.settings-search-result-section {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-search-empty {
+  margin: 0;
+  padding: 8px calc(var(--settings-nav-inset, 14px) + 12px);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+:root.tl-motion .settings-search-results {
+  animation: m-fade-in var(--m-quick) var(--m-ease-out) both;
+}
+
+/* A picked row lights up briefly where it stands: a light tint over it that
+   fades in, holds, and fades out on the motion clock. It sits over the row,
+   not under it, so a row that is a card of its own lights too. Without the
+   motion switch, and with reduced motion, the tint is still and goes when
+   the search takes it away. */
+[data-search-hit] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-search-hit]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  pointer-events: none;
+}
+
+/* A row inside a card lights the card's whole width. */
+:is(.settings-group, .advanced-card) > [data-search-hit]::after {
+  left: calc(-1 * var(--settings-card-inset, 0px));
+  right: calc(-1 * var(--settings-card-inset, 0px));
+}
+
+:root.tl-motion [data-search-hit]::after {
+  animation: settings-search-hit calc(var(--m-text) * 3) var(--m-ease-in-out) both;
+}
+
+@keyframes settings-search-hit {
+  0% { opacity: 0; }
+  14% { opacity: 1; }
+  64% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root.tl-motion [data-search-hit]::after {
+    animation: none;
+  }
+}

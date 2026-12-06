@@ -1,0 +1,29 @@
+.settings-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-section-heading .settings-group-label { margin: 0; }
+.settings-feedback { margin: 8px 0; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.settings-feedback.is-error { color: #b42318; }
+html.theme-dark .settings-feedback.is-error { color: #ff8585; }
+.settings-app .setting-title { font-weight: 500; }
+.settings-app .setting-text { min-width: 0; }
+.settings-app .setting-control { min-width: 0; }
+.settings-scroll .avatar-grid { flex-wrap: wrap; }
+.settings-scroll .tka-card.context-polished .tka-metrics { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+.settings-scroll .tka-card.context-polished .tka-metric strong { white-space: nowrap; }
+.settings-app .palette-swatch:disabled { opacity: .35; cursor: not-allowed; }
+.settings-app .settings-nav { --settings-nav-inset: 14px; padding-left: 0; padding-right: 0; }
+.settings-app .settings-nav .side-item { padding-inline: calc(var(--settings-nav-inset) + 12px); border-radius: var(--radius-attached); }
+html:root .settings-app .settings-nav .side-item.active { background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: none; filter: none; }
+.settings-app .settings-nav .side-item:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+@media (max-width: 700px) {
+  .settings-app .settings-nav { width: 200px; --settings-nav-inset: 12px; }
+  .settings-app .settings-scroll { padding-left: 20px; padding-right: 20px; }
+  .settings-app .setting-row { flex-wrap: wrap; gap: calc(10px + (var(--setting-control-h) - var(--setting-line)) / 2) 10px; }
+  .settings-app .setting-control { max-width: 100%; }
+  .settings-app .setting-cwd { max-width: 100%; }
+  .settings-app .app-updates-summary { flex-wrap: wrap; }
+  .settings-app .app-updates-identity { min-width: 180px; }
+}
+
+/* A bounded number field: the input row, then what happened to the typed value. */
+.settings-app .setting-number-field { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.settings-app .setting-number-field .settings-feedback { margin: 0; text-align: right; }

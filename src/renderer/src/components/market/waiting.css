@@ -1,0 +1,39 @@
+/*
+ * "Waiting for you" (WaitingForYou.tsx): one open list above Market's places.
+ * No boxes: rows sit between hairlines, the way the agents and jobs lists do,
+ * and a card that opens under its row loses its own frame.
+ */
+.market-needs.market-waiting { margin: 14px 0 22px; padding: 0; border: 0; border-radius: 0; background: transparent; min-width: 0; }
+.market-waiting > h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.market-waiting > h3 .market-count { background: var(--brand-soft, var(--section)); color: var(--text); }
+.market-wait-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.market-waiting .market-wait-row { display: block; padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; min-width: 0; }
+.market-wait-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 11px 2px; }
+.market-wait-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.market-wait-text strong { font-weight: 600; line-height: 1.35; }
+.market-wait-meta { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.market-wait-note { color: var(--text-secondary); font-size: 12px; }
+.market-wait-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; margin-left: auto; }
+.market-wait-details { padding: 2px 2px 16px; min-width: 0; overflow-wrap: anywhere; }
+.market-wait-details[hidden] { display: none; }
+/* The asking cards keep every line and button; only their frame goes. */
+.market-wait-details .market-approval,
+.market-wait-details .market-need,
+.market-wait-details .market-section { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.market-wait-details .market-need { display: block; }
+/* The row already names it: the card's own heading would say it twice. */
+.market-wait-details > .market-need > .market-need-main > strong:first-child,
+.market-wait-details > .market-section > h3:first-child { display: none; }
+.market-wait-details .market-need-main { gap: 6px; }
+.market-wait-details pre, .market-wait-details code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.market-wait-details .market-costs > div { min-width: 0; }
+.market-wait-details .market-costs dt { min-width: 0; overflow-wrap: anywhere; }
+.market-wait-all { margin-top: 8px; }
+.market-wait-details .market-request { background: transparent; border-radius: 0; padding: 2px 0 2px 12px; }
+.market-toast-row { padding: 12px 12px 4px; }
+/* The list keeps the old list's name for the checks that read it; not its grid. */
+.market-wait-list.market-approvals { display: block; gap: 0; }
+/* An agent whose Earns did not come back on: one line on what to do, and the Off that keeps them off. */
+.market-wait-earns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.market-wait-earns > p { margin: 0; flex: 1 1 240px; color: var(--text-secondary); font-size: 12px; }
+.market-wait-earns > .market-error { flex-basis: 100%; }

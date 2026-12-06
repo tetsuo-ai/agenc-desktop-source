@@ -1,0 +1,17 @@
+/* Look: header icons. Owned by the icons agent. Every rule under :root.tl-look.
+
+   The header's glyphs (components/HeaderIcons.tsx) are drawn on a 16 px grid with 1.5 px
+   strokes, to sit beside the context ring. A control that sized its old glyph itself gives
+   them their own 16 px back, so the strokes stay on that grid. */
+
+/* The title's chevron sits in a 16 px box where the old one had 11 px: pull its blank sides in
+   so it keeps its distance from the title and from the button's edge. */
+:root.tl-look .session-meta .session-title-chevron.look-icon {
+  margin-inline: -2px;
+}
+
+/* Search and Activity sized their glyphs at 18 px for the old 18 px drawings. */
+:root.tl-look .app-sidebar .side-header-actions .side-icon-button > svg.look-icon {
+  width: var(--look-icon);
+  height: var(--look-icon);
+}

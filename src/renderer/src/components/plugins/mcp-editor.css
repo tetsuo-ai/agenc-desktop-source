@@ -1,0 +1,52 @@
+/* One quiet column for both local and remote MCP settings. */
+html .plugin-polished .plugin-mcp-editor.mcp-editor-redesign { width: min(100%, 672px); margin-inline: auto; padding-bottom: 28px; color: var(--plugin-ink); container-name: plugin-mcp-editor; container-type: inline-size; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-toolbar { margin-bottom: 22px; }
+html .plugin-polished .mcp-editor-redesign .plugin-back-button { gap: 5px; min-height: 28px; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--plugin-muted); font-size: 13px; font-weight: 400; }
+html .plugin-polished .mcp-editor-redesign .plugin-back-button:hover:not(:disabled) { color: var(--plugin-ink); background: transparent; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-heading { margin-bottom: 18px; }
+.mcp-editor-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+html:root .plugin-polished .plugin-mcp-editor.mcp-editor-redesign .mcp-editor-title-row h2 { min-width: 0; margin: 0; font-size: 20px; line-height: 1.4; font-weight: 500; letter-spacing: -.02em; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-heading p { margin-top: 12px; font-size: 12px; line-height: 1.5; }
+html .plugin-polished .mcp-editor-redesign .plugin-danger-button { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; min-height: 28px; padding: 4px 9px; border: 0; border-radius: 7px; background: color-mix(in srgb, currentColor 8%, var(--plugin-surface)); font-size: 12px; font-weight: 400; }
+html .plugin-polished .mcp-editor-redesign .plugin-danger-button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 13%, var(--plugin-surface)); }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-form { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding: 11px 12px; border: 0; border-radius: 12px; background: var(--plugin-surface-raised); box-shadow: none; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-basics,
+html .plugin-polished .mcp-editor-redesign .mcp-editor-settings { overflow: hidden; border: 1px solid var(--plugin-border); border-radius: 14px; background: var(--plugin-surface-raised); }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-basics { gap: 0; padding: 0; }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-name { padding: 11px 12px; }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-type { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 9px 12px; border-top: 1px solid var(--plugin-border); color: var(--plugin-ink); font-size: 13px; }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-type:only-child { border-top: 0; }
+html .plugin-polished .mcp-editor-redesign .plugin-transport-options { align-self: auto; min-width: 0; background: transparent; }
+html:root .plugin-polished .plugin-mcp-editor.mcp-editor-redesign .plugin-transport-options button { padding: 5px 8px; color: var(--plugin-muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+html:root .plugin-polished .plugin-mcp-editor.mcp-editor-redesign .plugin-transport-options button.active { color: var(--plugin-ink); font-weight: 400; }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-settings > .plugin-editor-card + .plugin-editor-card { border-top: 1px solid var(--plugin-border); }
+html .plugin-polished .mcp-editor-redesign .plugin-field { gap: 8px; }
+html .plugin-polished .mcp-editor-redesign :is(.plugin-field > span:first-child, .mcp-editor-repeatable h3) { margin: 0; color: var(--plugin-ink); font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: normal; }
+.mcp-editor-rows { display: grid; gap: 8px; min-width: 0; }
+.mcp-editor-rows:empty { display: none; }
+.mcp-editor-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px; gap: 8px; align-items: center; min-width: 0; }
+.mcp-editor-env-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px; }
+html:root .plugin-polished .mcp-editor-redesign input { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--plugin-field-border); border-radius: 8px; outline: none; background: transparent; color: var(--plugin-ink); font: inherit; font-size: 13px; line-height: normal; box-shadow: none; }
+html:root .plugin-polished .mcp-editor-redesign input::placeholder { color: var(--plugin-muted); opacity: 1; }
+html:root .plugin-polished .mcp-editor-redesign input:hover:not(:disabled) { border-color: color-mix(in srgb, var(--plugin-muted) 40%, var(--plugin-border)); background: transparent; }
+html:root .plugin-polished .mcp-editor-redesign input:focus-visible { border-color: var(--ui-input-focus, var(--plugin-muted)); outline: 1px solid var(--ui-input-focus, var(--plugin-muted)); outline-offset: 0; box-shadow: none; background: transparent; }
+html .plugin-polished .mcp-editor-redesign :is(.mcp-editor-add, .mcp-editor-remove) { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--plugin-muted); font-size: 12px; font-weight: 400; }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-add { gap: 4px; width: 100%; min-height: 28px; background: var(--plugin-control); }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-add:hover:not(:disabled) { color: var(--plugin-ink); background: var(--plugin-control-hover); }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-remove { width: 24px; height: 28px; }
+html .plugin-polished .mcp-editor-redesign .mcp-editor-remove:hover:not(:disabled) { color: var(--plugin-ink); background: var(--plugin-control); }
+html .plugin-polished .mcp-editor-redesign svg { flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+html .plugin-polished .mcp-editor-redesign :is(input, button):disabled { opacity: .5; cursor: default; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-save { margin-top: 0; }
+html .plugin-polished .mcp-editor-redesign .plugin-editor-save button { min-height: 28px; padding: 4px 10px; font-size: 12px; font-weight: 400; }
+html .plugin-polished .mcp-editor-redesign .plugin-form-error { margin: 0; font-size: 12px; }
+@container plugin-mcp-editor (max-width: 340px) {
+  html .plugin-polished .mcp-editor-redesign .mcp-editor-type { gap: 4px; padding-inline: 10px; }
+  html:root .plugin-polished .plugin-mcp-editor.mcp-editor-redesign .plugin-transport-options button { padding-inline: 5px; font-size: 11px; }
+  .mcp-editor-env-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px; gap: 6px; }
+}
+html .mcp-editor-auth .mcp-editor-type { padding: 0; }
+html .mcp-editor-oauth-options { margin-top: 10px; }
+html .mcp-editor-oauth-options summary { color: var(--plugin-muted); cursor: pointer; font-size: 12px; }
+html .mcp-editor-oauth-options .plugin-field { margin-top: 12px; }

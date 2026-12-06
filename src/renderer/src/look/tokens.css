@@ -1,0 +1,72 @@
+/* The chat's look, on only with the timeline switch (html.tl-look). One reading column, quiet
+   neutrals, the person's words in a raised bubble, the answer as plain prose, a soft composer.
+   Every value the area files use lives here; change a value here, not in an area file. */
+:root.tl-look {
+  /* Widths */
+  --look-read: 720px;            /* the reading column: messages, answers, composer */
+  --look-gutter: 32px;           /* least space beside the column */
+  --look-breakout: 140px;        /* extra width a wide table may take on the right */
+  /* Type */
+  --look-prose: 14px;
+  --look-prose-line: 22px;
+  --look-para: 12px;             /* space between paragraphs, lists, tables */
+  --look-h1: 18px;  --look-h1-line: 26px;
+  --look-h2: 16px;  --look-h2-line: 24px;
+  --look-h3: 14px;  --look-h3-line: 22px;
+  --look-meta: 12px; --look-meta-line: 16px;
+  --look-code: 13px; --look-code-line: 20px;
+  --look-inline-code: 12.5px;
+  /* Rhythm */
+  --look-turn-gap: 40px;         /* between the person's message, the answer and the next message */
+  --look-actions-gap: 8px;       /* text to its action row */
+  /* Shapes */
+  --look-bubble-radius: 18px;
+  --look-bubble-pad-y: 10px; --look-bubble-pad-x: 16px;
+  --look-bubble-max: 70%;
+  --look-composer-radius: 20px;
+  --look-composer-pad-y: 12px; --look-composer-pad-x: 16px;
+  --look-composer-row: 44px;
+  --look-control: 28px;          /* icon button hit area */
+  --look-icon: 16px;
+  --look-send: 30px;
+  --look-radius-sm: 6px;         /* inline code, chips */
+  --look-radius-md: 10px;        /* code blocks, cards */
+  --look-radius-lg: 12px;        /* panels, menus, the content panel's corner */
+  /* Colour, light */
+  --look-frame: #f9f9f9;         /* sidebar, window header strip */
+  --look-page: #ffffff;          /* the content panel */
+  --look-raised: #f2f2f2;        /* the person's bubble, inline code, hovered controls */
+  --look-field: #ffffff;         /* the composer */
+  --look-field-line: rgba(0, 0, 0, 0.1);
+  --look-field-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
+  --look-line: rgba(0, 0, 0, 0.08);
+  --look-line-strong: rgba(0, 0, 0, 0.14);
+  --look-ink: #0d0d0d;
+  --look-ink-2: #5d5d5d;
+  --look-ink-3: #8f8f8f;
+  --look-link: #2b6cd4;
+  --look-keyboard-focus: #2354a0;
+  --look-send-bg: #0d0d0d;
+  --look-send-ink: #ffffff;
+}
+:root.tl-look.theme-dark {
+  --look-frame: #171717;
+  --look-page: #212121;
+  --look-raised: #303030;
+  --look-field: #2b2b2b;
+  --look-field-line: rgba(255, 255, 255, 0.08);
+  --look-field-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
+  --look-line: rgba(255, 255, 255, 0.08);
+  --look-line-strong: rgba(255, 255, 255, 0.14);
+  --look-ink: #ececec;
+  --look-ink-2: #b4b4b4;
+  --look-ink-3: #8f8f8f;
+  --look-link: #7cacf8;
+  --look-keyboard-focus: #a6c9ff;
+  --look-send-bg: #ececec;
+  --look-send-ink: #171717;
+}
+
+/* Surfaces that follow the reading column (notices, permission sheets, the goal line, the git rail)
+   read the app's own --content-w: give it the column's width. */
+:root.tl-look { --content-w: var(--look-read); }

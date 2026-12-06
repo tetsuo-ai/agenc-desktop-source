@@ -1,0 +1,69 @@
+// Print the PIDs whose current executable is at or below one of the paths.
+// proc_pidpath resolves the executable vnode even after its bundle is renamed.
+// No command lines, environment variables or process names are consulted.
+#define _DARWIN_C_SOURCE
+#include <errno.h>
+#include <libproc.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int inspect(pid_t pid, char **paths, int count) {
+    char executable[PROC_PIDPATHINFO_MAXSIZE];
+    if (proc_pidpath(pid, executable, sizeof(executable)) <= 0) {
+        // Exited between enumeration and inspection (including zombies).
+        if (errno == ESRCH) return 0;
+        if (errno == ENOENT && kill(pid, 0) < 0 && errno == ESRCH) return 0;
+        fprintf(stderr, "Could not inspect process %d: %s\n", pid, strerror(errno));
+        return -1;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (!paths[i]) continue;
+        size_t length = strlen(paths[i]);
+        if (strncmp(executable, paths[i], length) == 0 &&
+            (executable[length] == '\0' || executable[length] == '/')) {
+            printf("%d\n", pid);
+            break;
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    // A single APFS operation leaves a launchable bundle at the installed path
+    // even if the updater is killed during activation or rollback.
+    if (argc == 4 && strcmp(argv[1], "--exchange") == 0) {
+        if (renamex_np(argv[2], argv[3], RENAME_SWAP) == 0) return 0;
+        perror("bundle exchange");
+        return 1;
+    }
+    if (argc < 3) return 1;
+    int count = argc - 2;
+    char **paths = calloc(count, sizeof(*paths));
+    if (!paths) return 1;
+    for (int i = 0; i < count; ++i) {
+        paths[i] = realpath(argv[i + 2], NULL);
+        if (!paths[i] && errno != ENOENT) return 1;
+    }
+    if (strcmp(argv[1], "all") != 0) {
+        char *end;
+        long pid = strtol(argv[1], &end, 10);
+        if (*end || pid <= 0 || pid > INT_MAX) return 1;
+        return inspect((pid_t)pid, paths, count) < 0;
+    }
+    // Leave room for new processes. A full buffer is an incomplete scan.
+    int bytes = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
+    if (bytes <= 0 || bytes > INT_MAX / 2) return 1;
+    int capacity = bytes * 2;
+    pid_t *pids = malloc(capacity);
+    if (!pids) return 1;
+    bytes = proc_listpids(PROC_ALL_PIDS, 0, pids, capacity);
+    if (bytes <= 0 || bytes >= capacity) return 1;
+    for (size_t i = 0; i < (size_t)bytes / sizeof(pid_t); ++i) {
+        if (pids[i] > 0 && inspect(pids[i], paths, count) < 0) return 1;
+    }
+    return 0;
+}

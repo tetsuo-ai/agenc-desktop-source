@@ -1,0 +1,25 @@
+node_modules
+out/
+/.market-catalog-*/
+dist/
+dist-*/
+vendor/*.mjs
+# What the job room's program carries (scripts/build-job-room.mjs).
+vendor/agenc-job-room.json
+# The job room's virtual machine launcher on macOS (scripts/fetch-vfkit.mjs).
+vendor/vfkit
+vendor/vfkit-LICENSE.txt
+*.log
+.DS_Store
+__pycache__/
+
+# Worktrees the daemon creates for verified-change runs.
+.agenc-worktrees/
+build/private-core-artifacts/
+build/private-core-source-attestation.json
+build/whisper-engine-artifacts/
+build/whisper-engine-cache/
+# The legal files every build ships (scripts/write-legal-notices.mjs).
+build/legal/
+/_private-core-source/
+out-admin/

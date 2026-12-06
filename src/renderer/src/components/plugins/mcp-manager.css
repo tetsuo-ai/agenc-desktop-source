@@ -1,0 +1,35 @@
+/* Inherit the shared manager width, tabs and search across every section.
+   Only the server rows need MCP-specific presentation; editor fields keep
+   their own readable column in mcp-editor.css. */
+html .plugin-mcp-manager .plugin-manager-section-heading { min-height: 28px; margin-bottom: 12px; gap: 12px; }
+html .plugin-mcp-manager .plugin-manager-section-heading h2 { font-size: 13px; font-weight: 500; color: var(--plugin-ink); }
+html .plugin-mcp-manager .plugin-manager-section-heading > button { min-height: 28px; gap: 5px; padding: 4px 9px; border: 0; border-radius: 8px; background: var(--plugin-surface-raised); font-weight: 500; }
+html .plugin-mcp-manager .plugin-manager-section-heading > button svg { width: 14px; height: 14px; }
+html .plugin-mcp-manager .plugin-server-list { gap: 0; padding: 0 16px; border: 1px solid var(--plugin-border); border-radius: 14px; background: var(--plugin-surface-raised); }
+html .plugin-polished .plugin-mcp-manager .plugin-server-row { min-height: 52px; padding: 10px 0; gap: 12px; border-radius: 0; background: transparent; }
+html .plugin-mcp-manager .plugin-server-row + .plugin-server-row { border-top: 1px solid var(--plugin-border); }
+html:root .plugins-pane.plugin-polished .plugin-mcp-manager .plugin-server-row .plugin-row-name { font-size: 13px; font-weight: 400; color: var(--plugin-ink); }
+html .plugin-mcp-manager .plugin-row-controls { gap: 8px; }
+html .plugin-mcp-manager .plugin-row-controls .plugin-icon-button { width: 28px; height: 28px; }
+html .plugin-mcp-manager .plugin-row-controls .plugin-icon-button svg { width: 16px; height: 16px; }
+html .plugin-mcp-manager .plugin-auth-button { min-height: 28px; padding: 4px 9px; border: 1px solid var(--plugin-border); border-radius: 8px; background: transparent; font-weight: 400; }
+html .plugin-mcp-manager .plugin-auth-button:hover:not(:disabled) { background: var(--plugin-control); }
+html .plugin-mcp-manager .plugin-plugin-mcps-heading { margin-top: 28px; }
+html .plugin-mcp-manager .plugin-empty { padding: 22px 0; font-size: 12px; }
+/* A 32px track inside a consistent keyboard/click target. */
+html .plugin-mcp-manager .plugin-switch { position: relative; width: 36px; height: 28px; padding: 0; border-radius: 6px; background: transparent; box-shadow: none; transform: none; }
+html .plugin-mcp-manager .plugin-switch::before { content: ""; position: absolute; left: 2px; top: 4px; width: 32px; height: 20px; border-radius: 10px; background: color-mix(in srgb, var(--plugin-muted) 40%, var(--plugin-surface-raised)); transition: background-color 140ms ease; }
+html .plugin-mcp-manager .plugin-switch.on::before { background: #2f80ed; }
+html .plugin-mcp-manager .plugin-switch > span { position: absolute; left: 4px; top: 6px; width: 16px; height: 16px; background: #fff; box-shadow: none; transform: translateX(0); transition: transform 180ms ease; }
+html .plugin-mcp-manager .plugin-switch.on > span { transform: translateX(12px); }
+html .plugin-mcp-manager .plugin-switch:active:not(:disabled) > span { transform: translateX(0); }
+html .plugin-mcp-manager .plugin-switch.on:active:not(:disabled) > span { transform: translateX(12px); }
+@media (max-width: 760px) {
+  html .plugin-mcp-manager .plugin-server-list { padding-inline: 12px; }
+  html .plugin-mcp-manager .plugin-server-row { gap: 8px; }
+  html .plugin-mcp-manager .plugin-row-controls { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html .plugin-mcp-manager .plugin-switch::before,
+  html .plugin-mcp-manager .plugin-switch > span { transition: none; }
+}

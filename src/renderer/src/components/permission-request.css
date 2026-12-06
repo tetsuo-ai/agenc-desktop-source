@@ -1,0 +1,245 @@
+/* Ordinary tool consent only. Question and plan sheets keep their own layout.
+   The effect review card wears the same card in normal flow above the input:
+   it is not a .perm-sheet, so the transcript does not lift for it. */
+html:root .perm-sheet.permission-request,
+html:root .permission-request.effect-review-card {
+  padding: 12px 14px;
+  gap: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-surface);
+  background: var(--menu-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-y: auto;
+  container-type: inline-size;
+  scrollbar-width: thin;
+}
+
+.permission-request-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.permission-request-header > svg {
+  flex: none;
+  color: var(--ui-text-muted);
+}
+
+.permission-request-header h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+
+.permission-request-tool {
+  min-width: 0;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-2);
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.permission-request-summary {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  font: 12px/18px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.permission-request-reason {
+  margin: 8px 0 0;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What a Write or Edit would do to the existing file: always on screen, so
+   it is never truncated the way the one-line summary and reason are. */
+.permission-request-write-status {
+  margin: 8px 0 0;
+  color: var(--ui-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+}
+
+.permission-request-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.permission-request-actions {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-left: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-control);
+  background: var(--ui-surface-0);
+}
+
+/* A finished Goal's "Apply to my files" (GoalApply.tsx) is this button too. */
+.permission-request :is(.permission-decision, .permission-request-details),
+.goal-apply .goal-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 4px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
+}
+
+.permission-request :is(.permission-decision, .permission-request-details):hover,
+.goal-apply .goal-apply-btn:hover:not(:disabled) {
+  background: var(--ui-surface-2);
+  border-color: var(--ui-border-strong);
+}
+
+.permission-request :is(.permission-decision, .permission-request-details):active,
+.goal-apply .goal-apply-btn:active:not(:disabled) {
+  background: var(--ui-surface-1);
+}
+
+html:root .permission-request :is(.permission-decision, .permission-request-details):focus-visible,
+html:root .goal-apply .goal-apply-btn:focus-visible {
+  outline: 2px solid var(--ui-input-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.goal-apply .goal-apply-btn:disabled {
+  color: var(--ui-text-muted);
+  cursor: default;
+}
+
+.permission-request .permission-request-details {
+  padding-left: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-text-muted);
+}
+
+.permission-request .permission-request-details:hover {
+  color: var(--ui-text);
+  border-color: transparent;
+  background: var(--ui-surface-2);
+}
+
+/* One action group, not three competing button treatments. None is selected
+   in advance: all decisions remain independent, explicit user actions. */
+.permission-request .permission-decision {
+  position: relative;
+  flex: 1 0 auto;
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font-weight: 400;
+}
+
+.permission-request .permission-decision:first-child {
+  border-radius: calc(var(--radius-control) - 1px) 0 0 calc(var(--radius-control) - 1px);
+}
+
+.permission-request .permission-decision:last-child {
+  border-radius: 0 calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0;
+}
+
+.permission-request .permission-decision + .permission-decision::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 1px;
+  background: var(--ui-border);
+  pointer-events: none;
+}
+
+.permission-request .permission-decision:hover { background: var(--ui-surface-2); }
+.permission-request .permission-decision:active { background: var(--ui-surface-1); }
+html:root .permission-request .permission-decision:focus-visible { outline-offset: -3px; }
+
+.permission-request .perm-sheet-drawer.open { margin-top: 10px; }
+.permission-request .perm-sheet-drawer > div { min-height: 0; overflow: hidden; }
+html:root .permission-request .perm-sheet-input {
+  margin: 0;
+  padding: 10px;
+  max-height: 180px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  font-size: 11px;
+  line-height: 17px;
+  overflow: auto;
+}
+
+/* The content a Write or Edit would overwrite: plain text only, next to the
+   new content the request already shows below it. */
+.permission-request .perm-sheet-file-preview {
+  margin-bottom: 8px;
+}
+
+.permission-request .perm-sheet-file-preview-label {
+  margin-bottom: 4px;
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+@container (max-width: 390px) {
+  .permission-request-footer { gap: 8px; }
+  .permission-request-actions { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:root .perm-sheet.permission-request,
+  .permission-request :is(.perm-sheet-drawer, .permission-decision, .permission-request-details),
+  .goal-apply .goal-apply-btn {
+    animation: none;
+    transition: none;
+  }
+}

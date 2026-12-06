@@ -1,0 +1,2 @@
+{"id":1,"result":{"userAgent":"redacted","codexHome":"/home/person/.codex","platformFamily":"redacted","platformOs":"redacted"}}
+{"id":2,"result":{"account":{"type":"chatgpt","email":"redacted","planType":"redacted","workspaceName":null},"userId":"redacted","requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"redacted","backendOrigin":"redacted","accountRoutingOverride":"redacted"}}}

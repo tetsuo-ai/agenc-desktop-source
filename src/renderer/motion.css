@@ -1,0 +1,179 @@
+/* AgenC Desktop motion (AGENC_DESKTOP_TIMELINE=1 sets :root.tl-motion).
+   One clock for the whole app: these variables are the only durations,
+   curves and distances the rules below use, and motion.ts mirrors them.
+   Opacity and transform only, except a fold's height. Reduced motion
+   zeroes the clock, so every rule here snaps. Without the class nothing
+   in this file applies. */
+
+:root.tl-motion {
+  --m-quick: 120ms;
+  --m-short: 180ms;
+  --m-medium: 260ms;
+  --m-text: 560ms;
+  --m-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --m-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --m-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --m-rise: 6px;
+  --m-rise-small: 3px;
+  --m-scale-from: 0.97;
+  /* The older names follow the same clock. */
+  --motion-fast: var(--m-quick);
+  --motion-normal: var(--m-short);
+  --motion-slow: var(--m-medium);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root.tl-motion {
+    --m-quick: 0ms;
+    --m-short: 0ms;
+    --m-medium: 0ms;
+    --m-text: 0ms;
+    --m-rise: 0px;
+    --m-rise-small: 0px;
+    --m-scale-from: 1;
+  }
+}
+
+@keyframes m-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes m-rise-in {
+  from { opacity: 0; transform: translateY(var(--m-rise)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes m-rise-in-small {
+  from { opacity: 0; transform: translateY(var(--m-rise-small)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes m-pop-in {
+  from { opacity: 0; transform: translateY(var(--m-rise-small)) scale(var(--m-scale-from)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes m-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* ── Streaming answers ──────────────────────────────────────────────
+   The words carry the entrance, so the answer's shell does not move:
+   one entrance per thing, never a rise inside a rise. */
+:root.tl-motion .msg-assistant { animation: none; }
+
+/* Prose blocks enter through their words (.md-fresh below), not as a
+   block; code, tables and rich blocks fade in once where they stand,
+   and their lines and rows then fill in without effects. */
+:root.tl-motion .md.live > * { animation: none; }
+:root.tl-motion .md.live > :is(pre, .code-block, .md-table-wrap, table, hr, .rich-content-pending, .rich-chart, .rich-diagram, figure) {
+  /* "both", not "backwards": a fade that ends by dropping its fill costs a
+     layout per block, and these rules only hold while the answer is live. */
+  animation: m-fade-in var(--m-medium) var(--m-ease-out) both;
+}
+
+/* A burst of new words: faint to full ink in place. No movement, no
+   blur, so the line the reader is on never shifts. The opacity is set per
+   render from the burst's age (streamMotion.ts), not animated here. */
+:root.tl-motion .md-fresh { transition: none; }
+
+/* ── The user's message and other chat rows ─────────────────────────── */
+:root.tl-motion .msg-user {
+  animation: m-rise-in-small var(--m-short) var(--m-ease-out) backwards;
+}
+:root.tl-motion .msg-media {
+  animation: m-fade-in var(--m-medium) var(--m-ease-out) backwards;
+}
+
+/* ── Cards, approvals and questions ─────────────────────────────────── */
+:root.tl-motion :is(.tl-part, .tl-usage, .tl-turn-end, .tl-restore) {
+  animation: m-rise-in-small var(--m-medium) var(--m-ease-out) backwards;
+}
+:root.tl-motion .tl-ask {
+  animation: m-pop-in var(--m-medium) var(--m-ease-out) backwards;
+}
+:root.tl-motion .tl-ask-line {
+  animation: m-fade-in var(--m-short) var(--m-ease-out) backwards;
+}
+
+/* ── The live step line ─────────────────────────────────────────────
+   Old and new phrase share one cell: the old one fades out where it is
+   while the new one fades in over it. Opacity only, so the line never
+   jumps; the width follows the new phrase. */
+:root.tl-motion .ticker-activity { display: inline-grid; vertical-align: bottom; }
+:root.tl-motion .ticker-activity-line { grid-area: 1 / 1; white-space: nowrap; }
+:root.tl-motion .ticker-activity-line.in {
+  animation: m-fade-in var(--m-short) var(--m-ease-out) both;
+}
+:root.tl-motion .ticker-activity-line.out {
+  display: inline-block;
+  max-width: 0;
+  overflow: visible;
+  animation: m-fade-out var(--m-short) var(--m-ease-exit) both;
+  pointer-events: none;
+}
+/* The working state: the phrase breathes slowly between full and soft
+   ink. Opacity only, so the compositor runs it without repainting text. */
+:root.tl-motion .ticker-activity.tooling .ticker-activity-ink {
+  display: inline-block;
+  animation: m-breathe 2.4s var(--m-ease-in-out) infinite;
+}
+@keyframes m-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) {
+  :root.tl-motion .ticker-activity.tooling .ticker-activity-ink { animation: none; }
+}
+
+/* A running group's current step: the new step fades in place. */
+:root.tl-motion .tl-live { animation: m-fade-in var(--m-short) var(--m-ease-out) backwards; }
+
+/* ── Fold and unfold ────────────────────────────────────────────────
+   Height through the grid row (0fr to 1fr) and opacity, on one clock. */
+:root.tl-motion .m-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--m-medium) var(--m-ease-out), opacity var(--m-medium) var(--m-ease-out);
+}
+:root.tl-motion .m-collapse[data-state="entering"],
+:root.tl-motion .m-collapse[data-state="closed"] { grid-template-rows: 0fr; opacity: 0; }
+:root.tl-motion .m-collapse[data-state="closed"] { transition-timing-function: var(--m-ease-in-out); }
+:root.tl-motion .m-collapse-inner { min-height: 0; overflow: hidden; }
+/* The step list keeps its own entrance out: the fold is the motion. */
+:root.tl-motion .m-collapse .tl-steps { animation: none; }
+:root.tl-motion .tl-work-head svg { transition: transform var(--m-short) var(--m-ease-out); }
+
+/* ── Menus, side lists, popovers ────────────────────────────────────
+   Every menu grows a hair from its anchor and fades; closing reverses
+   faster. */
+:root.tl-motion :is(.mep-menu, .agent-menu, .session-actions-menu, .workspace-menu, .sidebar-profile-menu, .composer-add-menu, .select-menu, .session-project-popover) {
+  animation: m-pop-in var(--m-short) var(--m-ease-out) both;
+  transform-origin: bottom right;
+}
+:root.tl-motion .mep-menu.closing {
+  animation: none;
+  opacity: 0;
+  transform: translateY(var(--m-rise-small)) scale(var(--m-scale-from));
+  transition: opacity var(--m-quick) var(--m-ease-exit), transform var(--m-quick) var(--m-ease-exit);
+}
+:root.tl-motion .mep-submenu {
+  animation: m-side-in var(--m-short) var(--m-ease-out) both;
+  transform-origin: right center;
+}
+:root.tl-motion .mep-submenu[data-state="exiting"] {
+  animation: m-side-out var(--m-quick) var(--m-ease-exit) both;
+  pointer-events: none;
+}
+/* Moving from one side list to the next swaps the contents in place. */
+:root.tl-motion .mep-submenu-body { animation: m-fade-in var(--m-quick) var(--m-ease-out) both; }
+@keyframes m-side-in {
+  from { opacity: 0; transform: translateX(4px) scale(var(--m-scale-from)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes m-side-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(3px); }
+}
+:root.tl-motion .mep-row-main { transition: background-color var(--m-quick) var(--m-ease-out), color var(--m-quick) var(--m-ease-out); }
+
+/* ── Panels and the sidebar ─────────────────────────────────────────── */
+:root.tl-motion :is(.lineage-panel, .git-panel, .tl-child-view) {
+  animation: m-panel-in var(--m-medium) var(--m-ease-out) backwards;
+}
+@keyframes m-panel-in {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: none; }
+}
+:root.tl-motion .app-sidebar .session-item { transition: background-color var(--m-quick) var(--m-ease-out); }
+

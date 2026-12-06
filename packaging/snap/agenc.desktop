@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=AgenC
+Comment=AI workspace for code and projects
+Exec=agenc %U
+Icon=${SNAP}/meta/gui/icon.png
+Type=Application
+Terminal=false
+Categories=Development;
+Keywords=AI;Code;Development;Agents;
+StartupWMClass=AgenC

@@ -1,0 +1,54 @@
+.cross-provider-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.46);
+}
+html:root .cross-provider-consent {
+  box-sizing: border-box;
+  width: min(100%, 600px);
+  min-width: 0;
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-surface);
+  background: var(--menu-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow);
+  font: 13px/1.5 var(--sans);
+}
+.cross-provider-head { display: flex; flex: none; align-items: flex-start; gap: 12px; padding: 18px 18px 12px; border-bottom: 1px solid var(--ui-border); }
+.cross-provider-head h2 { flex: 1; min-width: 0; margin: 0; font: 600 17px/1.3 var(--sans); overflow-wrap: anywhere; }
+.cross-provider-count { flex: none; color: var(--ui-text-muted); }
+.cross-provider-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 18px 12px; }
+.cross-provider-source, .cross-provider-future { margin: 10px 0; }
+.cross-provider-future { font-weight: 600; }
+.cross-provider-facts, .cross-provider-keys dl { margin: 12px 0; }
+.cross-provider-facts-primary { margin-top: 4px; }
+.cross-provider-facts > div, .cross-provider-keys dl > div { display: grid; grid-template-columns: minmax(92px, 30%) minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px solid var(--ui-border); }
+.cross-provider-facts-primary > div:first-child { border-top: 0; }
+.cross-provider-facts dt, .cross-provider-keys dt { color: var(--ui-text-muted); }
+.cross-provider-facts dd, .cross-provider-keys dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.cross-provider-tools { margin-top: 4px; }
+.cross-provider-tools summary { width: fit-content; color: var(--ui-text-muted); cursor: pointer; }
+.cross-provider-tools ul { max-height: 180px; overflow: auto; margin: 6px 0; padding-left: 20px; font: 12px/1.45 var(--mono); overflow-wrap: anywhere; }
+.cross-provider-tools li + li { margin-top: 3px; }
+.cross-provider-task { padding: 8px 10px; border: 1px solid var(--ui-border); border-radius: var(--radius-compact); background: var(--ui-surface-0); }
+.cross-provider-task button { border: 0; background: transparent; color: var(--ui-text); font: inherit; cursor: pointer; }
+.cross-provider-task p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.cross-provider-task-text { max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--mono); }
+.cross-provider-task-text[hidden] { display: none; }
+.cross-provider-keys summary { color: var(--ui-text-muted); cursor: pointer; }
+.cross-provider-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0; padding: 12px 18px 18px; border-top: 1px solid var(--ui-border); background: var(--menu-surface); }
+.cross-provider-actions button { min-height: 34px; padding: 6px 10px; border: 1px solid var(--ui-border); border-radius: var(--radius-control); background: var(--ui-surface-0); color: var(--ui-text); font: inherit; cursor: pointer; }
+.cross-provider-actions button:hover { background: var(--ui-surface-2); }
+.cross-provider-actions button:active { background: var(--ui-surface-1); }
+.cross-provider-actions button:focus-visible, .cross-provider-task button:focus-visible, .cross-provider-tools summary:focus-visible, .cross-provider-keys summary:focus-visible { outline: 2px solid var(--ui-input-focus); outline-offset: 2px; }
+@media (max-width: 400px) { .cross-provider-head { padding: 12px 12px 8px; } .cross-provider-body { padding: 0 12px 8px; } .cross-provider-actions { padding: 8px 12px 12px; } .cross-provider-actions button { flex: 1 1 auto; } }
+.cross-provider-subscription-note { display: block; margin-top: 2px; color: var(--muted, var(--text-secondary)); font-size: 12px; }
+.cross-provider-response-error { margin: 0; padding: 10px 18px; color: #b52730; border-bottom: 1px solid var(--ui-border); overflow-wrap: anywhere; }
+html.theme-dark .cross-provider-response-error { color: #ff8d91; }

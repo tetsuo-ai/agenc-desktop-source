@@ -1,0 +1,354 @@
+{
+ "_about": "Codex 0.173.0 (public macOS build) with a dummy ChatGPT login, model gpt-6-luna from the plan catalog fixture, against a local capture server (2026-12-03). Shapes only: names, order, kinds; values that are ids are replaced.",
+ "route": "POST /backend-api/codex/responses",
+ "headers": {
+  "accept": "text/event-stream",
+  "accept-encoding": "zstd,gzip",
+  "chatgpt-account-id": "acct-dummy",
+  "content-encoding": "zstd",
+  "content-type": "application/json",
+  "originator": "codex_exec",
+  "session-id": "<id>",
+  "thread-id": "<id>",
+  "user-agent": "<user agent>",
+  "version": "0.173.0",
+  "x-client-request-id": "<id>",
+  "x-codex-beta-features": "remote_compaction_v2",
+  "x-codex-routing-hint": "model=gpt-6-luna",
+  "x-codex-turn-metadata": "<json>",
+  "x-codex-window-id": "<id>:0",
+  "x-openai-internal-codex-responses-lite": "true"
+ },
+ "body_keys": [
+  "model",
+  "stream",
+  "input",
+  "tool_choice",
+  "parallel_tool_calls",
+  "reasoning",
+  "store",
+  "include",
+  "prompt_cache_key",
+  "text",
+  "client_metadata"
+ ],
+ "body": {
+  "model": "gpt-6-luna",
+  "stream": true,
+  "tool_choice": "auto",
+  "parallel_tool_calls": false,
+  "reasoning": {
+   "effort": "medium",
+   "context": "all_turns"
+  },
+  "store": false,
+  "include": [
+   "reasoning.encrypted_content"
+  ],
+  "text": {
+   "verbosity": "low"
+  }
+ },
+ "first_items": [
+  {
+   "type": "additional_tools",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "tools"
+   ],
+   "role": "developer",
+   "tools": [
+    {
+     "type": "namespace",
+     "name": "functions",
+     "members": [
+      [
+       "custom",
+       "exec"
+      ],
+      [
+       "function",
+       "wait"
+      ],
+      [
+       "function",
+       "request_user_input"
+      ],
+      [
+       "function",
+       "request_user_input_async"
+      ]
+     ]
+    },
+    {
+     "type": "namespace",
+     "name": "clock",
+     "members": [
+      [
+       "function",
+       "sleep"
+      ]
+     ]
+    },
+    {
+     "type": "namespace",
+     "name": "collaboration",
+     "members": [
+      [
+       "function",
+       "followup_task"
+      ],
+      [
+       "function",
+       "interrupt_agent"
+      ],
+      [
+       "function",
+       "list_agents"
+      ],
+      [
+       "function",
+       "send_message"
+      ],
+      [
+       "function",
+       "spawn_agent"
+      ],
+      [
+       "function",
+       "wait_agent"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "role": "developer",
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>",
+    "content_item_kinds": [
+     "model.base_instructions"
+    ],
+    "content_item_metadata": [
+     {
+      "provenance": {
+       "type": "harness",
+       "hook": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "message",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "role": "developer",
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>",
+    "content_item_kinds": [
+     "host_skills.instructions",
+     "permissions.instructions"
+    ],
+    "content_item_metadata": [
+     {
+      "provenance": {
+       "type": "skills"
+      }
+     },
+     {
+      "provenance": {
+       "type": "harness",
+       "hook": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "message",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "role": "developer",
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>",
+    "content_item_kinds": [
+     "multi_agent.role_instructions"
+    ],
+    "content_item_metadata": [
+     {
+      "provenance": {
+       "type": "tool",
+       "namespace": "collaboration"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "message",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "role": "developer",
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>",
+    "content_item_kinds": [
+     "multi_agent.mode_instructions"
+    ],
+    "content_item_metadata": [
+     {
+      "provenance": {
+       "type": "tool",
+       "namespace": "collaboration"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "message",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "role": "user",
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>",
+    "content_item_kinds": [
+     "environments.environment_context"
+    ],
+    "content_item_metadata": [
+     {
+      "provenance": {
+       "type": "harness",
+       "hook": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "message",
+   "keys": [
+    "type",
+    "id",
+    "role",
+    "content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "role": "user",
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>",
+    "content_item_kinds": [
+     "user.text"
+    ],
+    "content_item_metadata": [
+     {
+      "provenance": {
+       "type": "user"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "followup_items": [
+  {
+   "type": "reasoning",
+   "keys": [
+    "type",
+    "id",
+    "summary",
+    "content",
+    "encrypted_content",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "metadata": {
+    "turn_id": "<str>"
+   }
+  },
+  {
+   "type": "function_call",
+   "keys": [
+    "type",
+    "status",
+    "id",
+    "name",
+    "namespace",
+    "arguments",
+    "call_id",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "metadata": {
+    "turn_id": "<str>"
+   }
+  },
+  {
+   "type": "function_call_output",
+   "keys": [
+    "type",
+    "id",
+    "call_id",
+    "output",
+    "internal_chat_message_metadata_passthrough"
+   ],
+   "metadata": {
+    "turn_id": "<str>",
+    "create_time": "<float>"
+   }
+  }
+ ],
+ "websocket_headers": [
+  "chatgpt-account-id",
+  "connection",
+  "openai-beta",
+  "originator",
+  "sec-websocket-extensions",
+  "sec-websocket-key",
+  "sec-websocket-version",
+  "session-id",
+  "thread-id",
+  "upgrade",
+  "user-agent",
+  "version",
+  "x-client-request-id",
+  "x-codex-beta-features",
+  "x-codex-routing-hint",
+  "x-codex-turn-metadata",
+  "x-codex-window-id"
+ ]
+}

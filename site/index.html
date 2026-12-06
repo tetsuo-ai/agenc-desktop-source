@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AgenC Desktop: serious agency, close at hand</title>
+    <meta name="description" content="A focused desktop workspace for the AgenC coding agent. Run sessions, review changes, grant permissions, and watch work unfold on your machine." />
+    <link rel="icon" href="./agenc-logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="AgenC Desktop home"><img src="./agenc-logo.svg" alt="" /><span>AgenC</span><span class="brand-edition">desktop</span></a>
+      <nav class="nav-links" aria-label="Primary navigation"><a href="#workspace">Workspace</a><a href="#principles">Why AgenC</a><a href="#start">Install</a></nav>
+      <a class="nav-cta" href="https://github.com/tetsuo-ai/agenc-desktop-source"><span>GitHub</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M6 4h6v6" /></svg></a>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="hero-copy">
+          <p class="kicker"><span></span> Your agent. Your machine. Your call.</p>
+          <h1>Serious agency,<br /><em>close at hand.</em></h1>
+          <p class="hero-lede">A focused desktop workspace for the AgenC coding agent. Run sessions, review every change, and stay in control while the work moves forward.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#start">Get AgenC Desktop <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v11M4.5 10 9 14.5 13.5 10" /></svg></a>
+            <a class="button button-quiet" href="#workspace">See the workspace</a>
+          </div>
+          <div class="hero-proof" aria-label="Project details"><span><b>01</b> Source available</span><span><b>02</b> Local daemon</span><span><b>03</b> Linux + macOS ready</span></div>
+        </div>
+
+        <div class="hero-stage" aria-label="AgenC Desktop product preview">
+          <div class="signal signal-a"></div><div class="signal signal-b"></div>
+          <div class="app-window">
+            <div class="window-topbar"><div class="window-dots"><i></i><i></i><i></i></div><span>~/work/atlas</span><span class="window-status"><i></i> connected</span></div>
+            <div class="window-grid">
+              <aside class="app-sidebar">
+                <div class="app-mark"><img src="./agenc-logo.svg" alt="" /> AgenC</div><div class="new-session">+&nbsp;&nbsp;New session</div><p>Today</p>
+                <div class="session active"><i></i><span>Polish onboarding flow</span></div><div class="session"><i></i><span>Fix sync race</span></div><p>Yesterday</p><div class="session"><i></i><span>Audit API boundaries</span></div><div class="sidebar-footer"><i></i> daemon online</div>
+              </aside>
+              <div class="conversation">
+                <div class="conversation-head"><div><strong>Polish onboarding flow</strong><span>atlas · main</span></div><span class="model-chip">gpt 5.6</span></div>
+                <div class="messages">
+                  <div class="user-message">Make the first-run experience feel clear and fast. Keep the existing API.</div>
+                  <div class="agent-message"><span class="agent-orb"></span><div><p>I’ll trace the current flow, tighten the copy and layout, then verify the full path.</p><div class="work-item"><span class="check">✓</span><div><b>Inspected onboarding state</b><small>4 files read</small></div></div><div class="work-item working"><span class="spinner"></span><div><b>Updating the welcome screen</b><small>Editing Onboarding.tsx</small></div></div></div></div>
+                </div>
+                <div class="composer"><span>Message AgenC…</span><div><kbd>auto</kbd><button tabindex="-1" aria-hidden="true">↑</button></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="permission-card"><span class="permission-icon">⌁</span><div><b>Permission requested</b><small>Run project tests</small></div><span class="permission-action">Review</span></div>
+          <p class="stage-caption">A live view of work, not a black box.</p>
+        </div>
+      </section>
+
+      <section class="marquee" aria-label="AgenC capabilities"><div class="marquee-track"><span>Plan</span><i></i><span>Build</span><i></i><span>Browse</span><i></i><span>Review</span><i></i><span>Ship</span><i></i><span aria-hidden="true">Plan</span><i aria-hidden="true"></i><span aria-hidden="true">Build</span><i aria-hidden="true"></i><span aria-hidden="true">Browse</span><i aria-hidden="true"></i><span aria-hidden="true">Review</span><i aria-hidden="true"></i><span aria-hidden="true">Ship</span><i aria-hidden="true"></i></div></section>
+
+      <section class="workspace section-shell" id="workspace">
+        <div class="section-intro reveal"><p class="section-label">The workspace</p><h2>Everything in view.<br />Nothing in the way.</h2><p>One calm surface for the whole loop, from the first prompt to the final diff.</p></div>
+        <div class="feature-grid">
+          <article class="feature feature-wide reveal"><div class="feature-copy"><span class="feature-index">01 / Sessions</span><h3>Pick up exactly<br />where you left off.</h3><p>Sessions, transcripts, model context, and usage stay visible. Move between projects without losing the thread.</p></div><div class="session-visual" aria-hidden="true"><div class="sv-row active"><span><i></i>Release readiness</span><b>now</b></div><div class="sv-row"><span><i></i>Refactor auth flow</span><b>18m</b></div><div class="sv-row"><span><i></i>Investigate flaky test</span><b>1h</b></div><div class="sv-row"><span><i></i>Document SDK</span><b>Tue</b></div></div></article>
+          <article class="feature feature-permission reveal"><span class="feature-index">02 / Control</span><div class="shield" aria-hidden="true"><span>✓</span></div><h3>You hold the keys.</h3><p>See what the agent wants to do. Allow it once, for the session, or not at all.</p></article>
+          <article class="feature feature-browser reveal"><span class="feature-index">03 / Browser</span><h3>Watch the work happen.</h3><p>A sandboxed browser pane lets AgenC navigate and interact while you follow every step.</p><div class="browser-visual" aria-hidden="true"><div class="browser-bar"><i></i><i></i><i></i><span>localhost:5173</span></div><div class="browser-page"><b>Atlas</b><span></span><span></span><span class="short"></span><button>Get started</button><i class="cursor">↖</i></div></div></article>
+          <article class="feature feature-wide feature-terminal reveal"><div class="terminal-visual" aria-hidden="true"><div class="terminal-bar"><span>terminal</span><span>zsh · atlas</span></div><pre><span class="muted">$</span> npm test
+
+<span class="blue">✓</span> onboarding.test.tsx <span class="muted">(8)</span>
+<span class="blue">✓</span> session-state.test.ts <span class="muted">(14)</span>
+
+<span class="success">Tests  22 passed</span>
+<span class="muted">Time   1.42s</span></pre></div><div class="feature-copy"><span class="feature-index">04 / Tools</span><h3>Terminal power.<br />Visual clarity.</h3><p>Run commands in a full terminal (PTY), inspect file-level diffs, and keep output close to the conversation that caused it.</p></div></article>
+        </div>
+      </section>
+
+      <section class="principles" id="principles"><div class="section-shell principles-grid"><div class="principles-sticky reveal"><p class="section-label">Built differently</p><h2>The agent works<br /><em>for you.</em></h2><div class="local-badge"><span></span> Local-first by design</div></div><div class="principle-list"><article class="reveal"><span>01</span><div><h3>Your machine is the workspace</h3><p>AgenC Desktop talks to the local daemon. Your repository remains your repository, not a copy in somebody else’s cloud.</p></div></article><article class="reveal"><span>02</span><div><h3>Agency without ambiguity</h3><p>Streaming work, explicit permissions, visible tools, and reviewable changes keep you in the loop without keeping you in the weeds.</p></div></article><article class="reveal"><span>03</span><div><h3>Bring the models you trust</h3><p>Use provider credentials already configured with AgenC and switch models as the work changes, without abandoning the session.</p></div></article><article class="reveal"><span>04</span><div><h3>Source you can read</h3><p>AgenC Core is MIT licensed. The desktop app’s source code is published with each release under the GNU Affero General Public License, so you can read it, change it and share it.</p></div></article></div></div></section>
+
+      <section class="start section-shell" id="start"><div class="start-card reveal"><div class="start-glow"></div><img src="./agenc-logo.svg" alt="" class="start-logo" /><p class="section-label">Ready when you are</p><h2>Put AgenC<br />on your desktop.</h2><p>Install the CLI, clone the desktop client, and start building with a workspace designed for the way agents actually work.</p><div class="install-block"><div class="install-tabs"><span class="active">CLI</span><span>Desktop</span></div><div class="install-command"><code>npm install -g @tetsuo-ai/agenc</code><button class="copy-button" type="button" data-copy="npm install -g @tetsuo-ai/agenc" aria-label="Copy install command">Copy</button></div></div><a class="button button-primary button-light" href="https://github.com/tetsuo-ai/agenc-desktop-source">View source on GitHub <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M6 4h6v6" /></svg></a></div></section>
+    </main>
+
+    <footer class="footer section-shell"><div class="footer-brand"><img src="./agenc-logo.svg" alt="" /><span>AgenC Desktop</span></div><p>Serious agency, close at hand.</p><div class="footer-links"><a href="https://github.com/tetsuo-ai/agenc-desktop-source">GitHub</a><a href="https://github.com/tetsuo-ai/agenc-core">AgenC Core</a><a href="https://agenc.tech">agenc.tech</a></div><span class="copyright">© 2026 Tetsuo.AI Inc.</span></footer>
+    <script src="./script.js"></script>
+  </body>
+</html>

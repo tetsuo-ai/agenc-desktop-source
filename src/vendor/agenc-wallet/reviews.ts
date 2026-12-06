@@ -1,0 +1,88 @@
+import type { Money } from "./types.js";
+
+export type ReviewAction = "change" | "reject" | "dispute";
+export interface ReviewAttachment { uri: string; hash: string }
+export interface ReviewDraft {
+  action: ReviewAction;
+  note: string;
+  attachments: ReviewAttachment[];
+  quoteId: string;
+}
+export interface ReviewConfirmation extends ReviewDraft {
+  files?: { name: string; base64: string }[];
+}
+export interface ReviewQuote {
+  id: string;
+  actions: ReviewAction[];
+  /** Per-action network fee ceiling, including the priority fee. */
+  fee: Money;
+  maximumPriorityFee?: Money;
+  rejectionTotal: Money;
+  disputeTotal: Money;
+  rejectionRent: Money;
+  disputeRent: Money;
+  bond: Money;
+  treasury?: string;
+  payer?: string;
+  dailyLimitCents?: number | null;
+  canPay: boolean;
+  /** Required file names that are absent from this delivery or could not be verified. */
+  missingRequiredFiles?: string[];
+  /** The buyer decision checks this round and hash during execution. */
+  submissionBound?: true;
+  submissionCount: number;
+  deliveryHash: string;
+  /** The task's claim generation for the reviewed claim. The decision checks it during execution. */
+  claimGeneration?: string;
+  reviewEndsAt: number;
+  reviewWindowSeconds: number;
+  estimatedResubmitBy: number | null;
+}
+export interface ReviewedDelivery { deliveryHash: string; submissionCount: number }
+export interface ReviewEntry {
+  action: ReviewAction | "approve";
+  intendedDelivery?: ReviewedDelivery | undefined;
+  appliedDelivery?: ReviewedDelivery | undefined;
+  /** From the payment receipt itself, including when the submission history was pruned. */
+  paidDeliveryHash?: string;
+  deliveryNotice?: string;
+  signature: string;
+  fee: Money | null;
+  rent: Money | null;
+  bond: Money | null;
+  evidenceUri?: string;
+  evidenceVerified?: boolean;
+  hash: string;
+  at: number;
+  deadline: number | null;
+  note: string | null;
+  attachments: ReviewAttachment[];
+}
+/** The person's last decision on a job that has not landed: its evidence fingerprints and where its send stands. */
+export interface ReviewPublication {
+  intendedDelivery?: ReviewedDelivery;
+  hashes: string[];
+  published?: string[];
+  signature?: string;
+  confirmed: boolean;
+  /** The decision. Absent from wallets before 0.1.22 round 6. */
+  action?: ReviewAction | "approve";
+  /**
+   * Known not sent: no transaction for it was handed to the network, or the one that was can no
+   * longer land, and none is being sent now. Deciding again is safe and sends it once.
+   */
+  notSent?: true;
+  /** A decision known not sent: its note and files, to send again as they are, with the same public evidence. */
+  review?: { note: string; attachments: ReviewAttachment[] };
+}
+export interface ReviewRecord {
+  entries: ReviewEntry[];
+  historyIncomplete?: boolean;
+  continuation?: string;
+  publication?: ReviewPublication;
+  historyAvailable: boolean;
+  termsAvailable: boolean;
+  resubmitBy: number | null;
+  quote: ReviewQuote | null;
+  draft: ReviewDraft | null;
+}

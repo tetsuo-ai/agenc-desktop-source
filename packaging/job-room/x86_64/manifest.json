@@ -1,0 +1,6 @@
+{
+  "version": 4,
+  "arch": "x86_64",
+  "kernel": { "file": "vmlinuz", "bytes": 17349000, "sha256": "646f7e41faa4b7c8899deee5f725c39eb46987977b5d0ab4340deb3463d9de86", "package": "linux-image-7.0.0-43-generic", "packageVersion": "7.0.0-43.43" },
+  "rootfs": { "file": "rootfs.squashfs", "bytes": 328597504, "sha256": "a17712fe738eb6c486ff52030d0d231ca4540744b948df83ccd7a21d93d858df", "base": "debian@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818", "packages": 293 }
+}

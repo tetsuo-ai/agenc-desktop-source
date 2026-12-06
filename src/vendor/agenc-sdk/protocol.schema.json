@@ -1,0 +1,7228 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:agenc:app-server:protocol",
+  "title": "AgenC Daemon JSON-RPC Protocol",
+  "description": "Initial AgenC daemon JSON-RPC method surface.",
+  "x-agenc-protocol-version": "1.39.0",
+  "x-agenc-package": {
+    "name": "@tetsuo-ai/protocol",
+    "export": "./daemon-json-rpc.schema.json"
+  },
+  "x-agenc-methods": [
+    "telegram.capabilities",
+    "telegram.status",
+    "telegram.configure",
+    "telegram.start",
+    "telegram.stop",
+    "telegram.revoke",
+    "telegram.agents.list",
+    "telegram.agents.create",
+    "telegram.agents.update",
+    "telegram.agents.start",
+    "telegram.agents.stop",
+    "telegram.agents.remove",
+    "telegram.agents.pair.begin",
+    "telegram.agents.pair.confirm",
+    "telegram.agents.pair.cancel",
+    "initialize",
+    "request.cancel",
+    "print.invoke",
+    "print.admit",
+    "print.ack",
+    "print.cancel",
+    "agent.create",
+    "agent.list",
+    "agent.attach",
+    "agent.stop",
+    "agent.logs",
+    "run.status",
+    "run.result",
+    "run.replay",
+    "run.evidence",
+    "run.cancel",
+    "run.pause",
+    "run.resume",
+    "run.start",
+    "routine.capabilities",
+    "routine.list",
+    "routine.get",
+    "routine.create",
+    "routine.update",
+    "routine.delete",
+    "routine.run",
+    "routine.runs",
+    "routine.cancel",
+    "routine.session.prepare.respond",
+    "csvJob.review.list",
+    "csvJob.review.show",
+    "csvJob.review.resolve",
+    "session.create",
+    "session.list",
+    "session.attach",
+    "session.detach",
+    "session.terminate",
+    "session.clear",
+    "session.compact",
+    "session.releaseTools",
+    "session.snapshot",
+    "session.processes.list",
+    "session.processes.stop",
+    "session.goal",
+    "session.transcript",
+    "session.transcript.v2",
+    "session.turn.diff",
+    "session.artifact.read",
+    "session.cancelTurn",
+    "session.resolveToolCall",
+    "session.mcp.status",
+    "session.mcp.addServer",
+    "plugin.settings.get",
+    "plugin.settings.set",
+    "plugin.settings.reset",
+    "message.send",
+    "message.stream",
+    "thread/realtime/start",
+    "thread/realtime/appendAudio",
+    "thread/realtime/appendText",
+    "thread/realtime/stop",
+    "thread/realtime/listVoices",
+    "tool.approve",
+    "tool.deny",
+    "tool.cancel",
+    "elicitation.respond",
+    "elicitation.pending",
+    "permission.list",
+    "project.trustStatus",
+    "project.trust",
+    "fs.fuzzy_search",
+    "commandExec.start",
+    "commandExec.write",
+    "commandExec.resize",
+    "commandExec.terminate",
+    "health.ping",
+    "health.ready",
+    "health.stats",
+    "daemon.reload",
+    "daemon.shutdown",
+    "daemon.shutdownIfIdle"
+  ],
+  "x-agenc-notifications": [
+    "print.admission",
+    "print.output",
+    "routine.updated",
+    "routine.session.prepare",
+    "commandExec.outputDelta",
+    "event.message_chunk",
+    "event.tool_request",
+    "event.permission_request",
+    "event.user_input_request",
+    "event.mcp_elicitation_request",
+    "event.mcp_status_changed",
+    "event.agent_status",
+    "event.session_event",
+    "event.event_gap",
+    "thread/realtime/started",
+    "thread/realtime/itemAdded",
+    "thread/realtime/transcript/delta",
+    "thread/realtime/transcript/done",
+    "thread/realtime/outputAudio/delta",
+    "thread/realtime/sdp",
+    "thread/realtime/error",
+    "thread/realtime/closed"
+  ],
+  "x-agenc-whisper-internal-methods": [
+    "audio.whisper.status",
+    "audio.whisper.install",
+    "audio.whisper.transcribe"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/definitions/AgenCDaemonRequest"
+    },
+    {
+      "$ref": "#/definitions/AgenCDaemonNotification"
+    },
+    {
+      "$ref": "#/definitions/AgenCDaemonSuccessResponse"
+    },
+    {
+      "$ref": "#/definitions/AgenCDaemonErrorResponse"
+    }
+  ],
+  "definitions": {
+    "PrintInvokeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "invocationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+        },
+        "argv": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "type": "string"
+          }
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "env": {
+          "type": "object",
+          "maxProperties": 4096,
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "caller": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stdinIsTTY": {
+              "type": "boolean"
+            },
+            "stdoutIsTTY": {
+              "type": "boolean"
+            },
+            "stderrIsTTY": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pid",
+            "stdinIsTTY",
+            "stdoutIsTTY",
+            "stderrIsTTY"
+          ]
+        }
+      },
+      "required": [
+        "invocationId",
+        "argv",
+        "cwd",
+        "env",
+        "caller"
+      ]
+    },
+    "PrintAdmitParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "invocationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+        },
+        "challenge": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invocationId",
+        "challenge"
+      ]
+    },
+    "PrintAckParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "invocationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "invocationId",
+        "sequence"
+      ]
+    },
+    "PrintCancelParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "invocationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+        },
+        "reason": {
+          "enum": [
+            "signal",
+            "broken_pipe"
+          ]
+        },
+        "signal": {
+          "enum": [
+            "SIGINT",
+            "SIGTERM",
+            "SIGHUP"
+          ]
+        },
+        "stream": {
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        }
+      },
+      "required": [
+        "invocationId",
+        "reason"
+      ]
+    },
+    "PrintOutputParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "invocationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stream": {
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invocationId",
+        "sequence",
+        "stream",
+        "data"
+      ]
+    },
+    "PrintInvokeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "print.invoke"
+        },
+        "params": {
+          "$ref": "#/definitions/PrintInvokeParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "PrintAdmitRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "print.admit"
+        },
+        "params": {
+          "$ref": "#/definitions/PrintAdmitParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "PrintAckRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "print.ack"
+        },
+        "params": {
+          "$ref": "#/definitions/PrintAckParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "PrintCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "print.cancel"
+        },
+        "params": {
+          "$ref": "#/definitions/PrintCancelParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "PrintAdmissionNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "print.admission"
+        },
+        "params": {
+          "$ref": "#/definitions/PrintAdmitParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "PrintOutputNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "print.output"
+        },
+        "params": {
+          "$ref": "#/definitions/PrintOutputParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "RunPauseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:#-]*$"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:#-]*$"
+        }
+      },
+      "required": [
+        "runId",
+        "requestId"
+      ]
+    },
+    "RunResumeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:#-]*$"
+        },
+        "suspensionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:#-]*$"
+        },
+        "envOverrides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "runId",
+        "suspensionId"
+      ]
+    },
+    "RunPauseRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.pause"
+        },
+        "params": {
+          "$ref": "#/definitions/RunPauseParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunResumeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.resume"
+        },
+        "params": {
+          "$ref": "#/definitions/RunResumeParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "WhisperModel": { "type": "string", "enum": ["base", "small"] },
+    "WhisperLanguage": { "type": "string", "enum": ["auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk", "zh", "ja", "ko", "ar", "hi", "tr"] },
+    "WhisperStatusParams": { "type": "object", "additionalProperties": false },
+    "WhisperInstallParams": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "model": { "$ref": "#/definitions/WhisperModel" } },
+      "required": ["model"]
+    },
+    "WhisperTranscribeParams": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "model": { "$ref": "#/definitions/WhisperModel" },
+        "language": { "$ref": "#/definitions/WhisperLanguage" },
+        "task": { "type": "string", "enum": ["transcribe", "translate"], "default": "transcribe" },
+        "compute": { "type": "string", "enum": ["auto", "cpu"], "default": "auto" },
+        "prompt": { "type": "string", "maxLength": 500, "pattern": "^[^\\u0000-\\u001f\\u007f]*$", "description": "Vocabulary hints; runtime additionally bounds UTF-16 code units to 500." },
+        "audio": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "mimeType": { "const": "audio/wav" },
+            "data": { "type": "string", "minLength": 64, "maxLength": 1280060, "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", "description": "Canonical PCM16 mono 16 kHz WAV, at most 30 seconds; runtime validates base64 padding bits and every header field." }
+          },
+          "required": ["mimeType", "data"]
+        }
+      },
+      "required": ["model", "language", "audio"]
+    },
+    "WhisperStatus": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "engine": { "const": "whisper.cpp" },
+        "optionsVersion": { "const": 1 },
+        "available": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "models": {
+          "type": "array", "maxItems": 2,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "properties": { "id": { "$ref": "#/definitions/WhisperModel" }, "installed": { "type": "boolean" }, "bytes": { "type": "integer", "enum": [147951465, 487601967] } },
+            "required": ["id", "installed", "bytes"]
+          }
+        }
+      },
+      "required": ["engine", "available", "models"]
+    },
+    "WhisperTranscription": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "text": { "type": "string", "maxLength": 16000 }, "model": { "$ref": "#/definitions/WhisperModel" }, "provider": { "const": "local" } },
+      "required": ["text", "model", "provider"]
+    },
+    "WhisperStatusRequest": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "jsonrpc": { "const": "2.0" }, "id": { "$ref": "#/definitions/RequestId" }, "method": { "const": "audio.whisper.status" }, "params": { "$ref": "#/definitions/WhisperStatusParams" } },
+      "required": ["jsonrpc", "id", "method", "params"]
+    },
+    "WhisperInstallRequest": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "jsonrpc": { "const": "2.0" }, "id": { "$ref": "#/definitions/RequestId" }, "method": { "const": "audio.whisper.install" }, "params": { "$ref": "#/definitions/WhisperInstallParams" } },
+      "required": ["jsonrpc", "id", "method", "params"]
+    },
+    "WhisperTranscribeRequest": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "jsonrpc": { "const": "2.0" }, "id": { "$ref": "#/definitions/RequestId" }, "method": { "const": "audio.whisper.transcribe" }, "params": { "$ref": "#/definitions/WhisperTranscribeParams" } },
+      "required": ["jsonrpc", "id", "method", "params"]
+    },
+    "WhisperInternalRequest": {
+      "description": "Opt-in local authenticated client extension; not part of the public request union or remote browser grant surface.",
+      "oneOf": [{ "$ref": "#/definitions/WhisperStatusRequest" }, { "$ref": "#/definitions/WhisperInstallRequest" }, { "$ref": "#/definitions/WhisperTranscribeRequest" }]
+    },
+    "TelegramCapabilitiesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "telegram.capabilities" },
+        "params": { "$ref": "#/definitions/JsonObject" }
+      },
+      "required": ["jsonrpc", "id", "method"]
+    },
+    "TelegramStatusRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "telegram.status" },
+        "params": { "$ref": "#/definitions/JsonObject" }
+      },
+      "required": ["jsonrpc", "id", "method"]
+    },
+    "TelegramConfigureRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "telegram.configure" },
+        "params": { "$ref": "#/definitions/JsonObject" }
+      },
+      "required": ["jsonrpc", "id", "method"]
+    },
+    "TelegramStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "telegram.start" },
+        "params": { "$ref": "#/definitions/JsonObject" }
+      },
+      "required": ["jsonrpc", "id", "method"]
+    },
+    "TelegramStopRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "telegram.stop" },
+        "params": { "$ref": "#/definitions/JsonObject" }
+      },
+      "required": ["jsonrpc", "id", "method"]
+    },
+    "TelegramRevokeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "telegram.revoke" },
+        "params": { "$ref": "#/definitions/JsonObject" }
+      },
+      "required": ["jsonrpc", "id", "method"]
+    },
+    "TelegramAgentsListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.list"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.create"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsUpdateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.update"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.start"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsStopRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.stop"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsRemoveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.remove"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsPairBeginRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.pair.begin"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsPairConfirmRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.pair.confirm"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "TelegramAgentsPairCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "telegram.agents.pair.cancel"
+        },
+        "params": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "RoutineSchedule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "manual"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "cron"
+            },
+            "expression": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "kind",
+            "expression"
+          ]
+        }
+      ]
+    },
+    "RoutineWorkspaceExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "dev": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[0-9]{1,32}(?![\\s\\S])"
+        },
+        "ino": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[0-9]{1,32}(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "cwd",
+        "dev",
+        "ino"
+      ]
+    },
+    "RoutinePermissionAuthority": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "session"
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[\\x21-\\x7e]{1,256}(?![\\s\\S])"
+            },
+            "toolCallId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "kind",
+            "sessionId"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "operator"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "RoutineCreateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "schedule": {
+          "$ref": "#/definitions/RoutineSchedule"
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        },
+        "model": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        },
+        "permissionMode": {
+          "enum": [
+            "default",
+            "plan",
+            "acceptEdits",
+            "bypassPermissions"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "notifyOnCompletion": {
+          "type": "boolean"
+        },
+        "expectedWorkspace": {
+          "$ref": "#/definitions/RoutineWorkspaceExpectation"
+        },
+        "permissionAuthority": {
+          "$ref": "#/definitions/RoutinePermissionAuthority"
+        }
+      },
+      "required": [
+        "name",
+        "instructions",
+        "cwd",
+        "schedule"
+      ]
+    },
+    "RoutineIdParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "RoutineUpdateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "patch": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "instructions": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384
+            },
+            "cwd": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "schedule": {
+              "$ref": "#/definitions/RoutineSchedule"
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            },
+            "model": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            },
+            "permissionMode": {
+              "enum": [
+                "default",
+                "plan",
+                "acceptEdits",
+                "bypassPermissions"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "notifyOnCompletion": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "minProperties": 1
+        },
+        "expectedUpdatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "expectedWorkspace": {
+          "$ref": "#/definitions/RoutineWorkspaceExpectation"
+        },
+        "permissionAuthority": {
+          "$ref": "#/definitions/RoutinePermissionAuthority"
+        }
+      },
+      "required": [
+        "id",
+        "patch"
+      ],
+      "dependencies": {
+        "expectedWorkspace": {
+          "properties": {
+            "patch": {
+              "required": [
+                "cwd"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "RoutineDeleteParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "expectedUpdatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "RoutineRunParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "expectedUpdatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "RoutineRunsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "RoutineCancelParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "RoutineRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "routineId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "enum": [
+            "starting",
+            "running",
+            "waiting_permission",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted"
+          ]
+        },
+        "trigger": {
+          "enum": [
+            "manual",
+            "schedule"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "finishedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agentId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sessionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coreRunId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "desktopTools": { "$ref": "#/definitions/RoutineDesktopTools" },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "routineId",
+        "status",
+        "trigger",
+        "startedAt",
+        "finishedAt",
+        "agentId",
+        "sessionId",
+        "coreRunId",
+        "error"
+      ]
+    },
+    "Routine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "schedule": {
+          "$ref": "#/definitions/RoutineSchedule"
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        },
+        "model": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        },
+        "permissionMode": {
+          "enum": [
+            "default",
+            "plan",
+            "acceptEdits",
+            "bypassPermissions"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "notifyOnCompletion": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "nextRunAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastRun": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RoutineRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "instructions",
+        "cwd",
+        "schedule",
+        "permissionMode",
+        "enabled",
+        "notifyOnCompletion",
+        "id",
+        "createdAt",
+        "updatedAt",
+        "nextRunAt",
+        "lastRun"
+      ]
+    },
+    "RoutineCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "available": {
+          "const": true
+        },
+        "scheduleKinds": {
+          "const": [
+            "manual",
+            "cron"
+          ]
+        },
+        "permissionModes": {
+          "description": "All four modes for a connection that negotiated routine.permissionModes.v2; default and plan otherwise.",
+          "oneOf": [
+            {
+              "const": [
+                "default",
+                "plan",
+                "acceptEdits",
+                "bypassPermissions"
+              ]
+            },
+            {
+              "const": [
+                "default",
+                "plan"
+              ]
+            }
+          ]
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "executionMode": {
+          "const": "local"
+        },
+        "maxRoutines": {
+          "const": 100
+        },
+        "maxRunsPerRoutine": {
+          "const": 50
+        }
+      },
+      "required": [
+        "version",
+        "available",
+        "scheduleKinds",
+        "permissionModes",
+        "timezone",
+        "executionMode",
+        "maxRoutines",
+        "maxRunsPerRoutine"
+      ]
+    },
+    "RoutineDesktopTools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "attached",
+            "declined",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ]
+    },
+    "RoutineSessionPrepareEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "routineId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "requestId",
+        "sessionId",
+        "routineId",
+        "runId",
+        "cwd"
+      ]
+    },
+    "RoutineSessionPrepareResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "enum": [
+            "attached",
+            "declined"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "requestId",
+        "status"
+      ]
+    },
+    "RoutineSessionPrepareResponseRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.session.prepare.respond"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineSessionPrepareResponse"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineSessionPrepareNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "routine.session.prepare"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineSessionPrepareEvent"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineUpdatedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "reason": {
+          "enum": [
+            "created",
+            "updated",
+            "deleted",
+            "run"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "reason"
+      ]
+    },
+    "RoutineUpdatedNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "routine.updated"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineUpdatedEvent"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineCapabilitiesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.capabilities"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {},
+          "required": []
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "RoutineListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.list"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {},
+          "required": []
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "RoutineGetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.get"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineIdParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.create"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineCreateParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineUpdateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.update"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineUpdateParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineDeleteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.delete"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineDeleteParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.run"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineRunParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineRunsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.runs"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineRunsParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RoutineCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "routine.cancel"
+        },
+        "params": {
+          "$ref": "#/definitions/RoutineCancelParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RequestId": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "JsonObject": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "DaemonProtocolInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "AgentStatus": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "running",
+        "stopping",
+        "stopped",
+        "error"
+      ]
+    },
+    "SessionStatus": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "running",
+        "waiting",
+        "closed",
+        "error"
+      ]
+    },
+    "MessageContent": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/MessageContentBlock"
+          }
+        }
+      ]
+    },
+    "MessageContentBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ]
+    },
+    "InitializeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "protocolVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "protocol": {
+          "$ref": "#/definitions/DaemonProtocolInfo"
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "authCookie": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capabilities": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "protocol"
+          ]
+        },
+        {
+          "required": [
+            "protocolVersion"
+          ]
+        }
+      ]
+    },
+    "RequestCancelParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId"
+      ]
+    },
+    "AgentToolPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabledTools": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          }
+        },
+        "frozenPermissionMode": {
+          "type": "boolean"
+        },
+        "deferMcpTools": {
+          "type": "boolean"
+        },
+        "noFsWriteTools": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^mcp\\.[A-Za-z0-9_:-]+\\.[A-Za-z0-9._:-]+$"
+          }
+        }
+      },
+      "required": [
+        "enabledTools"
+      ],
+      "allOf": [
+        {
+          "$comment": "MCP tools are deferred when deferMcpTools is true, or when it is omitted and enabledTools names an MCP tool. Deferred MCP tools are reached only through system.searchTools.",
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "deferMcpTools"
+                ],
+                "properties": {
+                  "deferMcpTools": {
+                    "const": true
+                  }
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "deferMcpTools"
+                  ]
+                },
+                "properties": {
+                  "enabledTools": {
+                    "contains": {
+                      "pattern": "^mcp\\."
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "enabledTools": {
+                "contains": {
+                  "const": "system.searchTools"
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "Skill:<name> enables one bundled skill and needs the Skill tool. The kit installer can never be enabled.",
+          "if": {
+            "properties": {
+              "enabledTools": {
+                "contains": {
+                  "pattern": "^Skill:"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "enabledTools": {
+                "contains": {
+                  "const": "Skill"
+                },
+                "not": {
+                  "contains": {
+                    "enum": [
+                      "Skill:",
+                      "Skill:agenc-marketplace-kit-installer"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AgentCreateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "objective": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "string"
+        },
+        "addDirs": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "unattendedAllow": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "unattendedDeny": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "toolPolicy": {
+          "$ref": "#/definitions/AgentToolPolicy"
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "envOverrides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AgentListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "AgentAttachParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "agentId"
+      ]
+    },
+    "AgentStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agentId"
+      ]
+    },
+    "AgentLogsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "agentId"
+      ]
+    },
+    "RunStatusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "RunResultParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "RunReplayParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "afterSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "RunEvidenceParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "afterSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "RunCancelParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ]
+    },
+    "RunStartVerificationCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "script": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "label",
+        "script"
+      ]
+    },
+    "RunStartParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "allOf": [{ "if": { "required": ["continuation"] }, "then": { "required": ["maxCostUsd", "deadlineAt"] } }],
+      "properties": {
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sourceRunId", "requestId"],
+          "properties": {
+            "sourceRunId": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "requestId": { "type": "string", "pattern": "^[a-zA-Z0-9._:-]{1,128}$" }
+          }
+        },
+        "envOverrides": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "reviewerModel": {
+          "type": "string"
+        },
+        "maxCostUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deadlineAt": {
+          "type": "string"
+        },
+        "permissionMode": {
+          "type": "string",
+          "enum": [
+            "default",
+            "plan",
+            "acceptEdits",
+            "bypassPermissions"
+          ]
+        },
+        "unattendedAllow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unattendedDeny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requiredVerification": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunStartVerificationCommand"
+          }
+        },
+        "maxImplementAttempts": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "goal"
+      ]
+    },
+    "CsvJobReviewDisposition": {
+      "type": "string",
+      "enum": [
+        "confirmed_committed",
+        "confirmed_no_effect",
+        "remains_unknown"
+      ]
+    },
+    "CsvJobReviewListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "cwd",
+        "jobId"
+      ]
+    },
+    "CsvJobReviewShowParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "cwd",
+        "jobId",
+        "itemId"
+      ]
+    },
+    "CsvJobReviewResolveParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "disposition": {
+          "$ref": "#/definitions/CsvJobReviewDisposition"
+        },
+        "evidenceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "evidenceSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "result": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "cwd",
+        "jobId",
+        "itemId",
+        "disposition",
+        "evidenceRef",
+        "evidenceSha256",
+        "reviewer",
+        "reason"
+      ]
+    },
+    "SessionCreateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "initialPrompt": {
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      }
+    },
+    "SessionListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "SessionAttachParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionDetachParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attachmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "attachmentId"
+          ]
+        },
+        {
+          "required": [
+            "clientId"
+          ]
+        }
+      ]
+    },
+    "SessionTerminateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionClearParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionCompactParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionReleaseToolsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientMessageId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId",
+        "clientMessageId"
+      ]
+    },
+    "SessionSnapshotParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionProcessesListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionProcessesStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "sessionId",
+        "taskId"
+      ]
+    },
+    "SessionGoalSetRequest": {
+      "type": "object",
+      "properties": {
+        "objective": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 4000
+        },
+        "verify": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "script": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "label",
+              "script"
+            ]
+          }
+        },
+        "noVerify": {
+          "type": "boolean"
+        },
+        "maxRounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "maxCostUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "objective",
+        "verify",
+        "noVerify"
+      ]
+    },
+    "SessionGoalParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "action": {
+          "enum": [
+            "get",
+            "set",
+            "clear",
+            "pause",
+            "resume"
+          ]
+        },
+        "request": {
+          "$ref": "#/definitions/SessionGoalSetRequest"
+        }
+      },
+      "required": [
+        "sessionId",
+        "action"
+      ],
+      "if": {
+        "properties": {
+          "action": {
+            "const": "set"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "request"
+          ]
+        }
+      }
+    },
+    "SessionTranscriptParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionTranscriptV2Params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schemaVersion": {
+          "enum": [
+            2,
+            3
+          ]
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionTurnDiffParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "sessionId",
+        "turnId",
+        "path"
+      ]
+    },
+    "SessionArtifactReadParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 33554432 },
+        "length": { "type": "integer", "minimum": 1, "maximum": 524288 }
+      },
+      "required": ["sessionId", "id"]
+    },
+    "SessionCancelTurnParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionResolveToolCallLegacyParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effectSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolCallId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "SessionResolveToolCallEvidenceParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effectSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolCallId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "confirmed_committed",
+            "confirmed_no_effect",
+            "remains_unknown"
+          ]
+        },
+        "evidenceRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidenceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attempt": {
+          "$ref": "#/definitions/SessionResolveToolCallAttempt"
+        }
+      },
+      "required": [
+        "sessionId",
+        "toolCallId",
+        "disposition",
+        "evidenceRef",
+        "evidenceSha256"
+      ]
+    },
+    "SessionResolveToolCallAttestationParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effectSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolCallId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "confirmed_committed",
+            "confirmed_no_effect",
+            "remains_unknown"
+          ]
+        },
+        "attestation": {
+          "type": "string",
+          "const": "operator"
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attempt": {
+          "$ref": "#/definitions/SessionResolveToolCallAttempt"
+        }
+      },
+      "required": [
+        "sessionId",
+        "toolCallId",
+        "disposition",
+        "attestation"
+      ]
+    },
+    "SessionResolveToolCallAttempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stepId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unknownEventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unknownSequence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "runId",
+        "stepId",
+        "unknownEventId",
+        "unknownSequence"
+      ]
+    },
+    "SessionResolveToolCallParams": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/SessionResolveToolCallLegacyParams"
+        },
+        {
+          "$ref": "#/definitions/SessionResolveToolCallEvidenceParams"
+        },
+        {
+          "$ref": "#/definitions/SessionResolveToolCallAttestationParams"
+        }
+      ]
+    },
+    "SessionMcpStatusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "includeStoppedState": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "PluginSettingsParams": { "type": "object", "additionalProperties": false, "properties": { "pluginId": { "type": "string", "minLength": 1 } }, "required": ["pluginId"] },
+    "PluginSettingsSetParams": { "type": "object", "additionalProperties": false, "properties": { "pluginId": { "type": "string", "minLength": 1 }, "values": { "type": "object", "additionalProperties": { "oneOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }, { "type": "array", "items": { "type": "string" } }] } } }, "required": ["pluginId", "values"] },
+    "PluginSettingsResult": { "type": "object", "additionalProperties": false, "properties": { "pluginId": { "type": "string" }, "schema": { "type": "object" }, "values": { "type": "object" }, "sensitiveSet": { "type": "object", "additionalProperties": { "type": "boolean" } }, "needsSetup": { "type": "array", "items": { "type": "string" } } }, "required": ["pluginId", "schema", "values", "sensitiveSet", "needsSetup"] },
+    "SessionMcpStatusServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9:_-]+$"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "stdio",
+            "sse",
+            "http",
+            "websocket"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "connected",
+            "pending",
+            "failed",
+            "disabled",
+            "needs-auth",
+            "stopped",
+            "disconnected"
+          ]
+        },
+        "displayTarget": {
+          "type": "string",
+          "minLength": 1,
+          "oneOf": [
+            {
+              "maxLength": 512,
+              "pattern": "^(?:https?|wss?)://[^/?#@\\s]+$"
+            },
+            {
+              "maxLength": 256,
+              "pattern": "^[^/\\\\\\r\\n\\u0000]+$"
+            }
+          ]
+        },
+        "toolCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "transport",
+        "enabled",
+        "required",
+        "state",
+        "toolCount"
+      ]
+    },
+    "SessionMcpStatusTool": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "serverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9:_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+        }
+      },
+      "required": [
+        "serverName",
+        "name"
+      ]
+    },
+    "SessionMcpStatusResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SessionMcpStatusServer"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SessionMcpStatusTool"
+          }
+        }
+      },
+      "required": [
+        "sessionId",
+        "revision",
+        "servers",
+        "tools"
+      ]
+    },
+    "SessionMcpServerConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "stdio",
+            "sse",
+            "http",
+            "websocket",
+            "ws"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "localOnly": {
+          "type": "boolean"
+        },
+        "desktopAuthority": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "signature": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "signature"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "SessionMcpAddServerParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config": {
+          "$ref": "#/definitions/SessionMcpServerConfig"
+        },
+        "replace": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sessionId",
+        "config"
+      ]
+    },
+    "MessageSendParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content": {
+          "$ref": "#/definitions/MessageContent"
+        },
+        "clientMessageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "includeToolProgress": {
+          "type": "boolean"
+        },
+        "holdToolsUntilReleased": {
+          "type": "boolean"
+        },
+        "turnChanges": {
+          "$ref": "#/definitions/MessageTurnChanges"
+        }
+      },
+      "required": [
+        "sessionId",
+        "content"
+      ]
+    },
+    "MessageStreamParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content": {
+          "$ref": "#/definitions/MessageContent"
+        },
+        "clientMessageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "skillInvocation": {
+          "$ref": "#/definitions/MessageSkillInvocation"
+        },
+        "includeToolProgress": {
+          "type": "boolean"
+        },
+        "turnChanges": {
+          "$ref": "#/definitions/MessageTurnChanges"
+        }
+      },
+      "required": [
+        "sessionId",
+        "content"
+      ]
+    },
+    "MessageTurnChanges": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "includeDiff": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MessageSkillInvocation": {
+      "description": "Protocol 1.35: settings of a skill the user invoked by name, for that turn only. Sent only to a daemon advertising the message.stream.skillInvocation capability.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "userSettings",
+            "projectSettings",
+            "localSettings",
+            "policySettings",
+            "flagSettings",
+            "plugin",
+            "bundled",
+            "mcp"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "none"
+          ]
+        },
+        "allowedTools": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "ThreadRealtimeVersion": {
+      "type": "string",
+      "enum": [
+        "v1",
+        "v2"
+      ]
+    },
+    "ThreadRealtimeSessionMode": {
+      "type": "string",
+      "enum": [
+        "conversational",
+        "transcription"
+      ]
+    },
+    "ThreadRealtimeOutputModality": {
+      "type": "string",
+      "enum": [
+        "audio",
+        "text"
+      ]
+    },
+    "ThreadRealtimeVoice": {
+      "type": "string",
+      "enum": [
+        "alloy",
+        "arbor",
+        "ash",
+        "ballad",
+        "breeze",
+        "cedar",
+        "coral",
+        "cove",
+        "echo",
+        "ember",
+        "juniper",
+        "maple",
+        "marin",
+        "sage",
+        "shimmer",
+        "sol",
+        "spruce",
+        "vale",
+        "verse"
+      ]
+    },
+    "ThreadRealtimeWebsocketTransport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "websocket"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "ThreadRealtimeWebrtcTransport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "webrtc"
+        },
+        "sdp": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "sdp"
+      ]
+    },
+    "ThreadRealtimeStartTransport": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/ThreadRealtimeWebsocketTransport"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeWebrtcTransport"
+        }
+      ]
+    },
+    "ThreadRealtimeStartParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadRealtimeStartTransport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "realtimeSessionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outputModality": {
+          "$ref": "#/definitions/ThreadRealtimeOutputModality"
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadRealtimeVoice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "threadId",
+        "outputModality"
+      ]
+    },
+    "ThreadRealtimeAudioChunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sampleRate": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "numChannels": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "samplesPerChannel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "itemId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "required": [
+        "data",
+        "sampleRate",
+        "numChannels"
+      ]
+    },
+    "ThreadRealtimeAppendAudioParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audio": {
+          "$ref": "#/definitions/ThreadRealtimeAudioChunk"
+        }
+      },
+      "required": [
+        "threadId",
+        "audio"
+      ]
+    },
+    "ThreadRealtimeAppendTextParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "threadId",
+        "text"
+      ]
+    },
+    "ThreadRealtimeStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "threadId"
+      ]
+    },
+    "ThreadRealtimeListVoicesParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "ThreadRealtimeBaseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "threadId"
+      ]
+    },
+    "ThreadRealtimeStartedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "realtimeSessionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "$ref": "#/definitions/ThreadRealtimeVersion"
+        }
+      },
+      "required": [
+        "threadId",
+        "version"
+      ]
+    },
+    "ThreadRealtimeItemAddedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": true
+      },
+      "required": [
+        "threadId",
+        "item"
+      ]
+    },
+    "ThreadRealtimeTranscriptDeltaParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId",
+        "role",
+        "delta"
+      ]
+    },
+    "ThreadRealtimeTranscriptDoneParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId",
+        "role",
+        "text"
+      ]
+    },
+    "ThreadRealtimeOutputAudioDeltaParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audio": {
+          "$ref": "#/definitions/ThreadRealtimeAudioChunk"
+        }
+      },
+      "required": [
+        "threadId",
+        "audio"
+      ]
+    },
+    "ThreadRealtimeSdpParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sdp": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "threadId",
+        "sdp"
+      ]
+    },
+    "ThreadRealtimeErrorParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "threadId",
+        "message"
+      ]
+    },
+    "ThreadRealtimeClosedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "threadId"
+      ]
+    },
+    "ToolApproveParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "once",
+            "session",
+            "agent"
+          ]
+        },
+        "approvalKind": {
+          "const": "cross_provider_spawn"
+        }
+      },
+      "required": [
+        "sessionId",
+        "requestId"
+      ]
+    },
+    "ToolDenyParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "requestId"
+      ]
+    },
+    "ToolCancelParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "requestId"
+      ]
+    },
+    "ElicitationRespondParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestEventId": { "type": "string", "minLength": 1 },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requestId": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "request_user_input",
+            "mcp"
+          ]
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "response": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "sessionId",
+        "requestId",
+        "kind",
+        "response"
+      ]
+    },
+    "ElicitationPendingParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "ElicitationPendingEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "request_user_input",
+            "mcp"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "eventId",
+        "kind",
+        "requestId",
+        "turnId"
+      ]
+    },
+    "ElicitationPendingResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "asOfSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ElicitationPendingEntry"
+          }
+        }
+      },
+      "required": [
+        "sessionId",
+        "asOfSequence",
+        "pending"
+      ]
+    },
+    "PermissionListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ProjectTrustStatusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "cwd"
+      ]
+    },
+    "ProjectTrustParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "cwd"
+      ]
+    },
+    "FuzzyFileSearchParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cancellationToken": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "query",
+        "roots"
+      ]
+    },
+    "CommandExecTerminalSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "rows",
+        "cols"
+      ]
+    },
+    "CommandExecEnv": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "CommandExecStartParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": [
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "additionalItems": {
+            "type": "string",
+            "minLength": 0
+          }
+        },
+        "processId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tty": {
+          "type": "boolean"
+        },
+        "streamStdin": {
+          "type": "boolean"
+        },
+        "streamStdoutStderr": {
+          "type": "boolean"
+        },
+        "outputBytesCap": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disableOutputCap": {
+          "type": "boolean"
+        },
+        "disableTimeout": {
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cwd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "env": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CommandExecEnv"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CommandExecTerminalSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sandboxPolicy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/JsonObject"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "permissionProfile": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/JsonObject"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "CommandExecWriteParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "processId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deltaBase64": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closeStdin": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "CommandExecTerminateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "processId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "CommandExecResizeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "processId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "$ref": "#/definitions/CommandExecTerminalSize"
+        }
+      },
+      "required": [
+        "processId",
+        "size"
+      ]
+    },
+    "CommandExecOutputDeltaParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "processId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "deltaBase64": {
+          "type": "string"
+        },
+        "capReached": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "processId",
+        "stream",
+        "deltaBase64",
+        "capReached"
+      ]
+    },
+    "AgenCEventBaseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId"
+      ]
+    },
+    "EventMessageChunkParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "messageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "delta": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "delta"
+      ]
+    },
+    "EventToolRequestParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {}
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "requestId",
+        "toolName"
+      ]
+    },
+    "CrossProviderSpawnDisclosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "cross_provider_spawn" },
+        "provider": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "endpoint": { "type": "string" },
+        "billingSource": { "enum": ["byok", "sign_in", "managed", "local"] },
+        "taskId": { "type": "string", "minLength": 1 },
+        "taskText": { "type": "string" },
+        "attachments": { "type": "array", "items": { "type": "string" } },
+        "workspace": { "type": "string" },
+        "sandboxMode": { "type": "string" },
+        "fileReadAllowlist": { "type": "array", "items": { "type": "string" } },
+        "fileReadDenylist": { "type": "array", "items": { "type": "string" } },
+        "dataScope": { "enum": ["task_only", "forked_history"] },
+        "tools": { "oneOf": [{ "const": "parent_filtered" }, { "type": "array", "items": { "type": "string" } }] },
+        "network": { "type": "boolean" },
+        "search": { "type": "boolean" },
+        "price": { "oneOf": [{ "const": "price unknown" }, { "type": "object", "additionalProperties": false, "properties": { "inputUsdPer1K": { "type": "number" }, "outputUsdPer1K": { "type": "number" } }, "required": ["inputUsdPer1K", "outputUsdPer1K"] }] },
+        "maxModelCalls": { "type": ["integer", "null"], "minimum": 1 },
+        "futureToolResultsGoToProvider": { "const": true },
+        "scopeKey": { "type": "string" },
+        "payloadKey": { "type": "string" },
+        "denialKey": { "type": "string" }
+      },
+      "required": ["kind", "provider", "model", "endpoint", "billingSource", "taskId", "taskText", "attachments", "workspace", "sandboxMode", "fileReadAllowlist", "fileReadDenylist", "dataScope", "tools", "network", "search", "price", "maxModelCalls", "futureToolResultsGoToProvider", "scopeKey", "payloadKey", "denialKey"]
+    },
+    "EventPermissionRequestParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "cross_provider_spawn"
+        },
+        "crossProvider": {
+          "$ref": "#/definitions/CrossProviderSpawnDisclosure"
+        },
+        "callId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceConversationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceAgentNickname": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceAgentPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "input": {},
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "requestId",
+        "permissions"
+      ]
+    },
+    "EventUserInputRequestParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/definitions/JsonObject"
+          }
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "requestId",
+        "callId",
+        "turnId",
+        "questions"
+      ]
+    },
+    "EventMcpElicitationRequestParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "requestId": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "requestId",
+        "serverName",
+        "turnId",
+        "request"
+      ]
+    },
+    "EventMcpStatusChangedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "sessionId",
+        "revision"
+      ]
+    },
+    "EventAgentStatusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "status": {
+          "$ref": "#/definitions/AgentStatus"
+        },
+        "runStatus": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "working",
+            "paused",
+            "blocked",
+            "suspended",
+            "completed",
+            "errored",
+            "stopped"
+          ]
+        },
+        "turnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        },
+        "turnEvent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "turn_started",
+                "turn_complete",
+                "turn_aborted",
+                "run_terminal"
+              ]
+            },
+            "payload": {
+              "$ref": "#/definitions/JsonObject"
+            }
+          },
+          "required": [
+            "type",
+            "payload"
+          ]
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "agentId",
+        "status"
+      ]
+    },
+    "EventSessionEventParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acceptedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/definitions/JsonObject"
+        },
+        "event": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "sessionId",
+        "eventId",
+        "event"
+      ]
+    },
+    "HealthPingParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "HealthReadyParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "HealthStatsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "DaemonReloadParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "DaemonShutdownParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "instanceId"
+      ]
+    },
+    "DaemonShutdownIfIdleParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exemptAttachmentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "requesterAgentId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "instanceId"
+      ]
+    },
+    "AgenCDaemonRequest": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/TelegramCapabilitiesRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramStatusRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramConfigureRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramStartRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramStopRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramRevokeRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsListRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsCreateRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsUpdateRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsStartRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsStopRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsRemoveRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsPairBeginRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsPairConfirmRequest"
+        },
+        {
+          "$ref": "#/definitions/TelegramAgentsPairCancelRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineCapabilitiesRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineListRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineGetRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineCreateRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineUpdateRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineDeleteRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineRunRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineRunsRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineCancelRequest"
+        },
+        {
+          "$ref": "#/definitions/RoutineSessionPrepareResponseRequest"
+        },
+        {
+          "$ref": "#/definitions/InitializeRequest"
+        },
+        {
+          "$ref": "#/definitions/RequestCancelRequest"
+        },
+        {
+          "$ref": "#/definitions/AgentCreateRequest"
+        },
+        {
+          "$ref": "#/definitions/AgentListRequest"
+        },
+        {
+          "$ref": "#/definitions/AgentAttachRequest"
+        },
+        {
+          "$ref": "#/definitions/AgentStopRequest"
+        },
+        {
+          "$ref": "#/definitions/AgentLogsRequest"
+        },
+        {
+          "$ref": "#/definitions/RunStatusRequest"
+        },
+        {
+          "$ref": "#/definitions/RunResultRequest"
+        },
+        {
+          "$ref": "#/definitions/RunReplayRequest"
+        },
+        {
+          "$ref": "#/definitions/RunEvidenceRequest"
+        },
+        {
+          "$ref": "#/definitions/RunCancelRequest"
+        },
+        {
+          "$ref": "#/definitions/RunPauseRequest"
+        },
+        {
+          "$ref": "#/definitions/RunResumeRequest"
+        },
+        {
+          "$ref": "#/definitions/RunStartRequest"
+        },
+        {
+          "$ref": "#/definitions/CsvJobReviewListRequest"
+        },
+        {
+          "$ref": "#/definitions/CsvJobReviewShowRequest"
+        },
+        {
+          "$ref": "#/definitions/CsvJobReviewResolveRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionCreateRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionListRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionAttachRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionDetachRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionTerminateRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionClearRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionCompactRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionReleaseToolsRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionSnapshotRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionProcessesListRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionProcessesStopRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionGoalRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionTranscriptRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionTranscriptV2Request"
+        },
+        {
+          "$ref": "#/definitions/SessionTurnDiffRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionArtifactReadRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionCancelTurnRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionResolveToolCallRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionMcpStatusRequest"
+        },
+        {
+          "$ref": "#/definitions/SessionMcpAddServerRequest"
+        },
+        {
+          "$ref": "#/definitions/PluginSettingsGetRequest"
+        },
+        {
+          "$ref": "#/definitions/PluginSettingsSetRequest"
+        },
+        {
+          "$ref": "#/definitions/PluginSettingsResetRequest"
+        },
+        {
+          "$ref": "#/definitions/MessageSendRequest"
+        },
+        {
+          "$ref": "#/definitions/MessageStreamRequest"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeStartRequest"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeAppendAudioRequest"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeAppendTextRequest"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeStopRequest"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeListVoicesRequest"
+        },
+        {
+          "$ref": "#/definitions/ToolApproveRequest"
+        },
+        {
+          "$ref": "#/definitions/ToolDenyRequest"
+        },
+        {
+          "$ref": "#/definitions/ToolCancelRequest"
+        },
+        {
+          "$ref": "#/definitions/ElicitationRespondRequest"
+        },
+        {
+          "$ref": "#/definitions/ElicitationPendingRequest"
+        },
+        {
+          "$ref": "#/definitions/PermissionListRequest"
+        },
+        {
+          "$ref": "#/definitions/ProjectTrustStatusRequest"
+        },
+        {
+          "$ref": "#/definitions/ProjectTrustRequest"
+        },
+        {
+          "$ref": "#/definitions/FuzzyFileSearchRequest"
+        },
+        {
+          "$ref": "#/definitions/CommandExecStartRequest"
+        },
+        {
+          "$ref": "#/definitions/CommandExecWriteRequest"
+        },
+        {
+          "$ref": "#/definitions/CommandExecResizeRequest"
+        },
+        {
+          "$ref": "#/definitions/CommandExecTerminateRequest"
+        },
+        {
+          "$ref": "#/definitions/HealthPingRequest"
+        },
+        {
+          "$ref": "#/definitions/HealthReadyRequest"
+        },
+        {
+          "$ref": "#/definitions/HealthStatsRequest"
+        },
+        {
+          "$ref": "#/definitions/DaemonReloadRequest"
+        },
+        {
+          "$ref": "#/definitions/DaemonShutdownRequest"
+        },
+        {
+          "$ref": "#/definitions/DaemonShutdownIfIdleRequest"
+        },
+        {
+          "$ref": "#/definitions/PrintInvokeRequest"
+        },
+        {
+          "$ref": "#/definitions/PrintAdmitRequest"
+        },
+        {
+          "$ref": "#/definitions/PrintAckRequest"
+        },
+        {
+          "$ref": "#/definitions/PrintCancelRequest"
+        }
+      ]
+    },
+    "AgenCDaemonNotification": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/RoutineUpdatedNotification"
+        },
+        {
+          "$ref": "#/definitions/RoutineSessionPrepareNotification"
+        },
+        {
+          "$ref": "#/definitions/CommandExecOutputDeltaNotification"
+        },
+        {
+          "$ref": "#/definitions/EventMessageChunkNotification"
+        },
+        {
+          "$ref": "#/definitions/EventToolRequestNotification"
+        },
+        {
+          "$ref": "#/definitions/EventPermissionRequestNotification"
+        },
+        {
+          "$ref": "#/definitions/EventUserInputRequestNotification"
+        },
+        {
+          "$ref": "#/definitions/EventMcpElicitationRequestNotification"
+        },
+        {
+          "$ref": "#/definitions/EventMcpStatusChangedNotification"
+        },
+        {
+          "$ref": "#/definitions/EventAgentStatusNotification"
+        },
+        {
+          "$ref": "#/definitions/EventSessionEventNotification"
+        },
+        {
+          "$ref": "#/definitions/EventGapNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeStartedNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeItemAddedNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeTranscriptDeltaNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeTranscriptDoneNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeOutputAudioDeltaNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeSdpNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeErrorNotification"
+        },
+        {
+          "$ref": "#/definitions/ThreadRealtimeClosedNotification"
+        },
+        {
+          "$ref": "#/definitions/PrintAdmissionNotification"
+        },
+        {
+          "$ref": "#/definitions/PrintOutputNotification"
+        }
+      ]
+    },
+    "CommandExecOutputDeltaNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "commandExec.outputDelta"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandExecOutputDeltaParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventMessageChunkNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.message_chunk"
+        },
+        "params": {
+          "$ref": "#/definitions/EventMessageChunkParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventToolRequestNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.tool_request"
+        },
+        "params": {
+          "$ref": "#/definitions/EventToolRequestParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventPermissionRequestNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.permission_request"
+        },
+        "params": {
+          "$ref": "#/definitions/EventPermissionRequestParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventUserInputRequestNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.user_input_request"
+        },
+        "params": {
+          "$ref": "#/definitions/EventUserInputRequestParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventMcpElicitationRequestNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.mcp_elicitation_request"
+        },
+        "params": {
+          "$ref": "#/definitions/EventMcpElicitationRequestParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventMcpStatusChangedNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.mcp_status_changed"
+        },
+        "params": {
+          "$ref": "#/definitions/EventMcpStatusChangedParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventAgentStatusNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.agent_status"
+        },
+        "params": {
+          "$ref": "#/definitions/EventAgentStatusParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventSessionEventNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.session_event"
+        },
+        "params": {
+          "$ref": "#/definitions/EventSessionEventParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventGapNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "event.event_gap"
+        },
+        "params": {
+          "$ref": "#/definitions/EventGapParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "EventGapParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "event_gap"
+        },
+        "kind": {
+          "const": "event_gap"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "const": "retention"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "background_runner_retention",
+            "multiplexer_retention"
+          ]
+        },
+        "retiredCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coordinatesAvailable": {
+          "type": "boolean"
+        },
+        "afterSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "firstAvailableSequence": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "kind",
+        "sessionId",
+        "runId",
+        "reason",
+        "source",
+        "retiredCount"
+      ]
+    },
+    "ThreadRealtimeStartedNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/started"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeStartedParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeItemAddedNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/itemAdded"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeItemAddedParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeTranscriptDeltaNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/transcript/delta"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeTranscriptDeltaParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeTranscriptDoneNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/transcript/done"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeTranscriptDoneParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeOutputAudioDeltaNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/outputAudio/delta"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeOutputAudioDeltaParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeSdpNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/sdp"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeSdpParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeErrorNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/error"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeErrorParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeClosedNotification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "thread/realtime/closed"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeClosedParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ]
+    },
+    "InitializeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "initialize"
+        },
+        "params": {
+          "$ref": "#/definitions/InitializeParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RequestCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "request.cancel"
+        },
+        "params": {
+          "$ref": "#/definitions/RequestCancelParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "AgentCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "agent.create"
+        },
+        "params": {
+          "$ref": "#/definitions/AgentCreateParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "AgentListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "agent.list"
+        },
+        "params": {
+          "$ref": "#/definitions/AgentListParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "AgentAttachRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "agent.attach"
+        },
+        "params": {
+          "$ref": "#/definitions/AgentAttachParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "AgentStopRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "agent.stop"
+        },
+        "params": {
+          "$ref": "#/definitions/AgentStopParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "AgentLogsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "agent.logs"
+        },
+        "params": {
+          "$ref": "#/definitions/AgentLogsParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunStatusRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.status"
+        },
+        "params": {
+          "$ref": "#/definitions/RunStatusParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunResultRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.result"
+        },
+        "params": {
+          "$ref": "#/definitions/RunResultParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunReplayRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.replay"
+        },
+        "params": {
+          "$ref": "#/definitions/RunReplayParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunEvidenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.evidence"
+        },
+        "params": {
+          "$ref": "#/definitions/RunEvidenceParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.cancel"
+        },
+        "params": {
+          "$ref": "#/definitions/RunCancelParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "RunStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "run.start"
+        },
+        "params": {
+          "$ref": "#/definitions/RunStartParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CsvJobReviewListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "csvJob.review.list"
+        },
+        "params": {
+          "$ref": "#/definitions/CsvJobReviewListParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CsvJobReviewShowRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "csvJob.review.show"
+        },
+        "params": {
+          "$ref": "#/definitions/CsvJobReviewShowParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CsvJobReviewResolveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "csvJob.review.resolve"
+        },
+        "params": {
+          "$ref": "#/definitions/CsvJobReviewResolveParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionCreateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.create"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionCreateParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.list"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionListParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionAttachRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.attach"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionAttachParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionDetachRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.detach"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionDetachParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionTerminateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.terminate"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionTerminateParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionClearRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.clear"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionClearParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionCompactRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.compact"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionCompactParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionReleaseToolsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.releaseTools"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionReleaseToolsParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionSnapshotRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.snapshot"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionSnapshotParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionProcessesListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.processes.list"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionProcessesListParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionProcessesStopRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.processes.stop"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionProcessesStopParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionGoalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.goal"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionGoalParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionTranscriptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.transcript"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionTranscriptParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionTranscriptV2Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.transcript.v2"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionTranscriptV2Params"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionTurnDiffRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.turn.diff"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionTurnDiffParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionArtifactReadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/definitions/RequestId" },
+        "method": { "const": "session.artifact.read" },
+        "params": { "$ref": "#/definitions/SessionArtifactReadParams" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"]
+    },
+    "SessionCancelTurnRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.cancelTurn"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionCancelTurnParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionResolveToolCallRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.resolveToolCall"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionResolveToolCallParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "SessionMcpStatusRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.mcp.status"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionMcpStatusParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "PluginSettingsGetRequest": { "type": "object", "additionalProperties": false, "properties": { "jsonrpc": { "const": "2.0" }, "id": { "$ref": "#/definitions/RequestId" }, "method": { "const": "plugin.settings.get" }, "params": { "$ref": "#/definitions/PluginSettingsParams" } }, "required": ["jsonrpc", "id", "method", "params"] },
+    "PluginSettingsSetRequest": { "type": "object", "additionalProperties": false, "properties": { "jsonrpc": { "const": "2.0" }, "id": { "$ref": "#/definitions/RequestId" }, "method": { "const": "plugin.settings.set" }, "params": { "$ref": "#/definitions/PluginSettingsSetParams" } }, "required": ["jsonrpc", "id", "method", "params"] },
+    "PluginSettingsResetRequest": { "type": "object", "additionalProperties": false, "properties": { "jsonrpc": { "const": "2.0" }, "id": { "$ref": "#/definitions/RequestId" }, "method": { "const": "plugin.settings.reset" }, "params": { "$ref": "#/definitions/PluginSettingsParams" } }, "required": ["jsonrpc", "id", "method", "params"] },
+    "SessionMcpAddServerRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "session.mcp.addServer"
+        },
+        "params": {
+          "$ref": "#/definitions/SessionMcpAddServerParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "MessageSendRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "message.send"
+        },
+        "params": {
+          "$ref": "#/definitions/MessageSendParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "MessageStreamRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "message.stream"
+        },
+        "params": {
+          "$ref": "#/definitions/MessageStreamParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "thread/realtime/start"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeStartParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeAppendAudioRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "thread/realtime/appendAudio"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeAppendAudioParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeAppendTextRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "thread/realtime/appendText"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeAppendTextParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeStopRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "thread/realtime/stop"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeStopParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ThreadRealtimeListVoicesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "thread/realtime/listVoices"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadRealtimeListVoicesParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "ToolApproveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "tool.approve"
+        },
+        "params": {
+          "$ref": "#/definitions/ToolApproveParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ToolDenyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "tool.deny"
+        },
+        "params": {
+          "$ref": "#/definitions/ToolDenyParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ToolCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "tool.cancel"
+        },
+        "params": {
+          "$ref": "#/definitions/ToolCancelParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ElicitationRespondRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "elicitation.respond"
+        },
+        "params": {
+          "$ref": "#/definitions/ElicitationRespondParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ElicitationPendingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "elicitation.pending"
+        },
+        "params": {
+          "$ref": "#/definitions/ElicitationPendingParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "PermissionListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "permission.list"
+        },
+        "params": {
+          "$ref": "#/definitions/PermissionListParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ProjectTrustStatusRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "project.trustStatus"
+        },
+        "params": {
+          "$ref": "#/definitions/ProjectTrustStatusParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "ProjectTrustRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "project.trust"
+        },
+        "params": {
+          "$ref": "#/definitions/ProjectTrustParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "FuzzyFileSearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "fs.fuzzy_search"
+        },
+        "params": {
+          "$ref": "#/definitions/FuzzyFileSearchParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CommandExecStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "commandExec.start"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandExecStartParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CommandExecWriteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "commandExec.write"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandExecWriteParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CommandExecResizeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "commandExec.resize"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandExecResizeParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "CommandExecTerminateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "commandExec.terminate"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandExecTerminateParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "HealthPingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "health.ping"
+        },
+        "params": {
+          "$ref": "#/definitions/HealthPingParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "HealthReadyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "health.ready"
+        },
+        "params": {
+          "$ref": "#/definitions/HealthReadyParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "HealthStatsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "health.stats"
+        },
+        "params": {
+          "$ref": "#/definitions/HealthStatsParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "DaemonReloadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "daemon.reload"
+        },
+        "params": {
+          "$ref": "#/definitions/DaemonReloadParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ]
+    },
+    "DaemonShutdownRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "daemon.shutdown"
+        },
+        "params": {
+          "$ref": "#/definitions/DaemonShutdownParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "DaemonShutdownIfIdleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "const": "daemon.shutdownIfIdle"
+        },
+        "params": {
+          "$ref": "#/definitions/DaemonShutdownIfIdleParams"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ]
+    },
+    "AgenCDaemonSuccessResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "result": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ]
+    },
+    "AgenCDaemonErrorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/RequestId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "$ref": "#/definitions/AgenCDaemonErrorObject"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ]
+    },
+    "AgenCDaemonErrorObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "integer",
+          "enum": [
+            -32700,
+            -32600,
+            -32601,
+            -32602,
+            -32603,
+            -32000
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": true
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    }
+  }
+}

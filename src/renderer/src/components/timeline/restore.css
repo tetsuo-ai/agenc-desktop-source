@@ -1,0 +1,35 @@
+/* Rollback (timeline switch): the restore control under a message, its popup and the undo chip. */
+.tl-restore { display: flex; justify-content: flex-end; font-family: var(--sans); font-size: 12px; color: var(--ui-text); }
+.tl-restore-button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 3px 9px; color: var(--ui-text-muted); font: inherit; background: transparent; border: 1px solid transparent; border-radius: var(--radius-compact); cursor: pointer; opacity: .7; transition: opacity 120ms var(--ease), background 120ms var(--ease); }
+.msg-user-wrap:hover .tl-restore-button, .msg-user-wrap:focus-within .tl-restore-button, .tl-restore-button:focus-visible, .tl-restore-button[aria-expanded="true"] { opacity: 1; }
+.tl-restore-button:hover { color: var(--ui-text); background: var(--ui-surface-2); border-color: var(--ui-border); }
+.tl-restore-button:active { background: var(--ui-accent-soft); }
+.tl-restore-button:focus-visible, .tl-restore-pop button:focus-visible, .tl-restore-undo button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.tl-restore-pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; width: min(420px, 80vw); padding: 6px; color: var(--ui-text); background: var(--ui-surface-0); border: 1px solid var(--ui-border-strong); border-radius: var(--radius-control); box-shadow: var(--shadow-lift); }
+.tl-restore-scroll { max-height: min(240px, 35vh); overflow: auto; }
+.tl-restore-files { margin: 0; padding: 0; overflow: auto; list-style: none; }
+.tl-restore-files li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; padding: 3px 8px; border-radius: var(--radius-compact); }
+.tl-restore-files li:hover { background: var(--ui-surface-1); }
+.tl-restore-path { min-width: 0; overflow: hidden; font-family: var(--mono); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.tl-restore-chip { flex: none; padding: 1px 7px; color: var(--ui-text-muted); font-size: 11px; line-height: 16px; background: var(--ui-surface-2); border-radius: var(--radius-pill); }
+.tl-restore-chip.remove { color: #8f1d24; background: #fbe4e5; }
+.tl-restore-chip.add, .tl-restore-chip.done { color: #135f33; background: #dcf3e4; }
+html.theme-dark .tl-restore-chip.remove { color: #ffb3b8; background: #3a1d20; }
+html.theme-dark :is(.tl-restore-chip.add, .tl-restore-chip.done) { color: #9be8b3; background: #173022; }
+.tl-restore-empty { margin: 0; padding: 6px 8px; color: var(--ui-text-muted); }
+.tl-restore-failure { margin: 4px 8px 0; color: var(--err); }
+.tl-restore-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 6px 2px 0; margin-top: 4px; border-top: 1px solid var(--ui-border); }
+.tl-restore-actions button, .tl-restore-undo button { min-height: 28px; padding: 3px 12px; color: var(--ui-text); font: inherit; background: var(--ui-surface-1); border: 1px solid var(--ui-border); border-radius: var(--radius-compact); cursor: pointer; }
+.tl-restore-actions button:hover:not(:disabled), .tl-restore-undo button:hover:not(:disabled) { background: var(--ui-surface-2); border-color: var(--ui-border-strong); }
+.tl-restore-actions button:active:not(:disabled), .tl-restore-undo button:active:not(:disabled) { background: var(--ui-accent-soft); }
+.tl-restore-actions .tl-restore-go { color: var(--ui-surface-0); background: var(--ui-text); border-color: var(--ui-text); }
+.tl-restore-actions .tl-restore-go:hover:not(:disabled) { color: var(--ui-surface-0); background: var(--ui-text-muted); border-color: var(--ui-text-muted); }
+.tl-restore-actions button:disabled, .tl-restore-undo button:disabled { opacity: .5; cursor: default; }
+.tl-restore-undo { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px auto; font-family: var(--sans); font-size: 12px; color: var(--ui-text); }
+
+.tl-restore-warning { margin: 6px 8px 2px; font-weight: 600; }
+.tl-restore-other { margin: 6px 0 0; padding: 4px 8px; border: 0; border-top: 1px solid var(--ui-border); }
+.tl-restore-other legend { color: var(--ui-text-muted); }
+.tl-restore-other label { display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
+.tl-restore-other input { accent-color: var(--ui-accent); }
+.tl-restore-other .tl-restore-chip { margin-left: auto; }

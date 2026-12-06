@@ -1,0 +1,14 @@
+{
+  "x86_64": {
+    "agy": "7c96ad8c944c1a8d195ca34d2041a3d74d5166c96662b52183b748a3c455d52f",
+    "grok": "a3dface51d9bdc71fd121e0481dd02d9b46a721f7a6b892f756480e9666eba1f",
+    "hermes.tar": "dfa14b12eafc1a7fcbb3a27c6cb3936d41011d8b2a3a7c9c799bf9b57c921a43",
+    "opencode": "aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173"
+  },
+  "aarch64": {
+    "agy": "a0d0c7e6ee545e0d8ef0e3490de4626e2e86e169de1a5a5133b232b771345a67",
+    "grok": "641b3e500d6420d3b07117a2c857cceeb82b33f4b53d23a95895bd76a4773f96",
+    "hermes.tar": "26daeba50efb33c4caa96c2361ebc4f41770c92866e5e6df3a373449c3c89380",
+    "opencode": "0dc19cfbfaa07fbde5a8b574aab2319e898e2215a138618d7a7bd41ae7dee567"
+  }
+}

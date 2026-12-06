@@ -1,0 +1,16 @@
+: A ChatGPT plan Responses Lite answer, as the public Codex 0.173.0 reads one (codex-rs at rust-v0.173.0, fcff6f63):
+: codex-api/src/endpoint/responses.rs:187 asks for text/event-stream; codex-api/src/sse/responses.rs:614 reads any body
+: as an event stream whatever its content type, takes each data object by its own type field (:655, :400), each whole
+: item from response.output_item.done (:409), and ends at response.completed (:474, :695), with usage and end_turn.
+: Built from that source for AgenC's tests, not captured from ChatGPT: ids, encrypted content and figures are stand-ins.
+: This one: the least Codex reads, as its own tests send it (core/tests/common/responses.rs:799):
+: no sequence numbers, output indexes, statuses or model field, and the model named only in the response's headers.
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_fixture_bare","headers":{"OpenAI-Model":"gpt-6-luna"}}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant","id":"msg_fixture_3","content":[{"type":"output_text","text":"ready"}]}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_fixture_bare","usage":{"input_tokens":1210,"input_tokens_details":null,"output_tokens":18,"output_tokens_details":null,"total_tokens":1228}}}
+
