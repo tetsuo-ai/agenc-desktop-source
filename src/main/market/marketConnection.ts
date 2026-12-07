@@ -266,7 +266,7 @@ function nextUtcMidnight(now: number): number {
  */
 export async function agencLimitReached(
   url: string,
-  options: { readonly fetch?: typeof fetch; readonly timeoutMs?: number; readonly now?: () => number } = {},
+  options: { readonly fetch?: typeof fetch; readonly timeoutMs?: number; readonly now?: () => number; readonly onResponse?: (headers: Headers) => void } = {},
 ): Promise<{ readonly until: number } | false | null> {
   const send = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
@@ -279,6 +279,8 @@ export async function agencLimitReached(
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
       signal: controller.signal,
     });
+    // The answer's headers carry the server's refresh rates and what is left of today's allowance.
+    try { options.onResponse?.(response.headers); } catch { /* a listener never changes the answer */ }
     if (response.ok) return false;
     if (response.status !== 429) return null;
     type Refusal = { error?: { code?: unknown; resetAt?: unknown } } | null;

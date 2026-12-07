@@ -1866,9 +1866,10 @@ export function SettingsView({
                       href="https://github.com/tetsuo-ai/agenc-core"
                       target="_blank"
                       rel="noreferrer noopener"
+                      aria-label="Open the AgenC Core repository on GitHub"
                       style={{ textDecoration: "none" }}
                     >
-                      Open GitHub
+                      Open Core
                     </a>
                   </Row>
                   <Row setting={ABOUT_ROWS.source}>
@@ -1877,9 +1878,10 @@ export function SettingsView({
                       href="https://github.com/tetsuo-ai/agenc-desktop-source"
                       target="_blank"
                       rel="noreferrer noopener"
+                      aria-label="Open the AgenC Desktop source repository on GitHub"
                       style={{ textDecoration: "none" }}
                     >
-                      Open GitHub
+                      Open source
                     </a>
                   </Row>
                   <Row setting={ABOUT_ROWS.license}>

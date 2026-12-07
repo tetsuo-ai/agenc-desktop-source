@@ -6,11 +6,11 @@
   "ship": true,
   "source": {
     "repository": "tetsuo-ai/agenc-protocol",
-    "commit": "2f9bbe655903e4b065d3a0e1c832f9896614848f"
+    "commit": "3c054fd015872d5b319d5d94904b9eedb83325f9"
   },
   "bundle": {
-    "sha256": "229f469f5ac428fd30cfdbe76dde671e4df1131e8e6e5e538ea8c809aa04d6f2",
-    "bytes": 6596740
+    "sha256": "622a9f44f16153433b4f25dcf50e9df4bd922a21c063fd8819791e07b78a9bb3",
+    "bytes": 6601938
   },
   "client": {
     "business-manifest.ts": "73121e99854e841c5d593e2f18048f360ae0e2df2e7eac4632bb8979293c8117",
@@ -30,7 +30,7 @@
     "listing-exchange.ts": "46b943ddbee556088c3608aa93595c0f64bfdbe34940f7a856cf6dbe2da162a2",
     "listing-methods.ts": "5f2a4f4410f641d864b66dba406cbc8daf7addf2c63b65757acdae72b95ee126",
     "money-operations.ts": "7d657d3335ffe8f55e5796af233f206f7fa725c6ad383980aa9a9cf4bc6a2ec7",
-    "protocol.ts": "fd33830ae7e7fae6f1b234f72ca23208ccbfed28a58b658e25b94aad0ca58050",
+    "protocol.ts": "68275dd208bcfa6c7e53042a811ec8aebf2722c0808697eaf348eb0d3ebfa671",
     "provider-heartbeat.ts": "fbe492c64dd9dec7b950544c69f22896a0a990e22b71360cb4b366db78371b3b",
     "purchase-input.ts": "658994b2e0e4b352cd96f73fada02e63b0f82d1885864cc8169184f0848d71b5",
     "reviews.ts": "65453be56470fbe632dcacf2de714f93ed471c5ba7f794ea673330b9438948ea",

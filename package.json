@@ -1,7 +1,7 @@
 {
   "name": "agenc-desktop",
   "productName": "AgenC",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "description": "AI workspace for code and projects",
   "homepage": "https://agenc.ag",
   "license": "AGPL-3.0-only",
@@ -62,7 +62,7 @@
     "whisper-engine:ensure": "node scripts/build-whisper-engine.mjs --reuse",
     "whisper-engine:ensure:win": "node scripts/build-whisper-engine.mjs --reuse --platform win32 --arch x64",
     "test:whisper-packaging": "node --test scripts/fetch-private-core-runtime.test.mjs scripts/build-whisper-engine.test.mjs scripts/stage-whisper-engine.test.mjs scripts/whisper-packaging-contract.test.mjs scripts/check-whisper-packaged.test.mjs",
-    "test:packaging": "node --test scripts/desktop-update-signing.test.mjs scripts/serve-update-feed.test.mjs scripts/write-macos-update-channel.test.mjs scripts/stage-private-core-runtime.test.mjs scripts/package-and-relaunch-macos.test.mjs scripts/desktop-update-source.test.mjs scripts/build-whisper-engine.test.mjs scripts/stage-whisper-engine.test.mjs scripts/whisper-packaging-contract.test.mjs scripts/check-whisper-packaged.test.mjs scripts/snap-payload.test.mjs scripts/build-macos-installer.test.mjs scripts/preload-sandbox-contract.test.mjs scripts/assert-release-source.test.mjs scripts/agent-room-pins-gate.test.mjs scripts/stage-wallet-service.test.mjs scripts/stage-job-room.test.mjs scripts/plan-paid-jobs.test.mjs scripts/fetch-vfkit.test.mjs scripts/build-job-room.test.mjs scripts/write-legal-notices.test.mjs",
+    "test:packaging": "node --test scripts/desktop-update-signing.test.mjs scripts/serve-update-feed.test.mjs scripts/write-macos-update-channel.test.mjs scripts/stage-private-core-runtime.test.mjs scripts/package-and-relaunch-macos.test.mjs scripts/desktop-update-source.test.mjs scripts/build-whisper-engine.test.mjs scripts/stage-whisper-engine.test.mjs scripts/whisper-packaging-contract.test.mjs scripts/check-whisper-packaged.test.mjs scripts/snap-payload.test.mjs scripts/build-macos-installer.test.mjs scripts/preload-sandbox-contract.test.mjs scripts/assert-release-source.test.mjs scripts/agent-room-pins-gate.test.mjs scripts/stage-wallet-service.test.mjs scripts/stage-job-room.test.mjs scripts/plan-paid-jobs.test.mjs scripts/fetch-vfkit.test.mjs scripts/build-job-room.test.mjs scripts/write-legal-notices.test.mjs scripts/mac-bundle-processes.test.mjs",
     "verify:whisper:mac": "node scripts/check-whisper-packaged.mjs",
     "package:run:mac": "node scripts/package-and-relaunch-macos.mjs",
     "verify:dist:mac": "node scripts/verify-macos-distribution.mjs",

@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { tabListKeys } from "../../chatKeyboard.js";
 import { timelineEnabled } from "../../timeline.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
-import { AGENC_LIMIT_LINE, type MarketPlaceUse } from "../../../../shared/market.js";
+import { AGENC_LIMIT_LINE, REFRESH_SLOWER_LINE, type MarketPlaceUse } from "../../../../shared/market.js";
 import { decideOfferAsk, marketCall, marketMessage, useMarketPanel, type MarketData } from "../../market.js";
 import { MarketHire, useServices } from "./MarketHire.js";
 import { MarketHome, type MarketProject } from "./MarketHome.js";
@@ -249,6 +249,7 @@ export function MarketPane({ projects = [] }: { readonly projects?: readonly Mar
         <p className="market-subtitle market-subtitle-limit" role="status">{AGENC_LIMIT_LINE}</p>
       ) : (
         <p className="market-subtitle">
+          {host.refreshesSlower === true && !practice ? `${REFRESH_SLOWER_LINE} ` : ""}
           {data?.overview.offline
             ? "The network cannot be reached."
             : offline

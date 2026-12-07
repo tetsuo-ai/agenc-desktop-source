@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AgentView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { TransferDecision } from "./ConnectedJobPanels.js";
 import { marketCall, marketDollars } from "../../market.js";
+import { isWindowVisible, onWindowShown } from "../../windowVisibility.js";
 
 /**
  * A live service that cannot take the hire it was given because its agent's
@@ -108,27 +109,61 @@ export function ServiceNeedsMoney({ overview, refresh }: {
   })}</>;
 }
 
-/** The same note in Settings > Market, which reads the wallet itself every few seconds. */
+/** The least time between two reads that events ask for: a busy agent sends many. */
+export const NEEDS_MONEY_EVENT_GAP_MS = 10_000;
+
+/** The gap the server asks for (host state), never shorter than the built-in one. */
+export function needsMoneyGapMs(asked: number | undefined): number {
+  return typeof asked === "number" && Number.isFinite(asked) && asked * 1000 > NEEDS_MONEY_EVENT_GAP_MS ? asked * 1000 : NEEDS_MONEY_EVENT_GAP_MS;
+}
+
+/** The same note in Settings > Market. It reads when the view opens, when the window is shown or focused, on Refresh and on wallet events, never on a timer. */
 export function ServiceNeedsMoneyLive() {
   const [overview, setOverview] = useState<Pick<WalletOverview, "agents"> | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
+    let lastStart = Number.NEGATIVE_INFINITY;
+    let gap = NEEDS_MONEY_EVENT_GAP_MS;
+    let later: ReturnType<typeof setTimeout> | null = null;
     // Only a wallet that already runs is read: Settings never starts Market.
-    const read = (): void => {
+    const read = (fresh: boolean): void => {
       // A host without Market (a test page, an older preload) shows nothing.
       if (typeof window.agenc?.marketState !== "function") return;
+      lastStart = Date.now();
       void window.agenc.marketState(false).then((state) => {
         if (state.status !== "ready") throw new Error("Market is not running.");
-        return marketCall("overview", {});
+        gap = needsMoneyGapMs(state.refreshSeconds?.settingsOverview);
+        return marketCall("overview", fresh ? { fresh: true } : {});
       }).then(
         (next) => { if (live) setOverview(next); },
         () => { if (live) setOverview(null); },
       );
     };
-    read();
-    const timer = setInterval(read, 10_000);
-    return () => { live = false; clearInterval(timer); };
+    // A wallet event reads at most once in the gap; a hidden window reads when it is shown again.
+    let stale = false;
+    const onEvent = (): void => {
+      if (!isWindowVisible()) { stale = true; return; }
+      if (later !== null) return;
+      const wait = lastStart + gap - Date.now();
+      if (wait <= 0) { read(false); return; }
+      later = setTimeout(() => {
+        later = null;
+        if (!live) return;
+        if (isWindowVisible()) read(false); else stale = true;
+      }, wait);
+    };
+    const offShown = onWindowShown(() => {
+      if (stale || Date.now() - lastStart >= gap) { stale = false; read(true); }
+    });
+    const offEvent = typeof window.agenc?.onMarketEvent === "function" ? window.agenc.onMarketEvent(onEvent) : undefined;
+    read(true);
+    return () => {
+      live = false;
+      if (later !== null) clearTimeout(later);
+      offShown();
+      offEvent?.();
+    };
   }, [tick]);
   if (overview === null) return null;
   return <ServiceNeedsMoney overview={overview} refresh={() => setTick((n) => n + 1)} />;

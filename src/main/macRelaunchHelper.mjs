@@ -36,6 +36,20 @@ async function waitForExit(pid, timeoutMs) {
   return true;
 }
 
+/**
+ * Polls `quiet` until it is true or the wait is over. Returns whether it was true. One more check follows the
+ * wait, so a launch that ended just at the deadline is not counted as busy.
+ */
+export async function waitUntilQuiet(quiet, { waitMs = 20_000, everyMs = 500, pause = sleep } = {}) {
+  let waited = 0;
+  while (!quiet()) {
+    if (waited >= waitMs) return quiet();
+    await pause(everyMs);
+    waited += everyMs;
+  }
+  return true;
+}
+
 function exists(target) {
   try { fs.lstatSync(target); return true; }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
@@ -354,7 +368,10 @@ async function main() {
       '-R=' + params.requirement, candidate], { timeout: 10 * 60_000 });
     fs.mkdirSync(path.dirname(params.previous), { recursive: true });
     const watched = [params.bundle, params.staged, candidate];
-    if (processes(watched).length || lockOwner(params.profile) !== 0) throw new Error('a second launch is in progress');
+    // A second launch that starts during the swap is waited for, then checked once more, before giving up.
+    if (!(await waitUntilQuiet(() => processes(watched).length === 0 && lockOwner(params.profile) === 0))) {
+      throw new Error('a second launch is in progress');
+    }
     if (identity(candidate) !== incomingIdentity || identity(params.staged) !== stagedIdentity ||
         identity(params.bundle) !== previousIdentity) throw new Error('the bundles changed');
     // Launch Services can open the installed copy immediately after the exchange.

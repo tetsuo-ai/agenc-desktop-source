@@ -26,9 +26,18 @@ import { APPROVAL_REQUIRED, fundingApprovalText, STILL_SAVING, type MarketEarnsN
 import { listAllJobs } from "../../shared/marketJobs.js";
 import { noteMarketAnswer } from "./components/market/chatCardRecords.js";
 import { rereadMs } from "./components/market/readPace.js";
+import { isWindowVisible, onWindowShown } from "./windowVisibility.js";
 
 /** How often the open panel reads its figures again while reads succeed. */
 export const PANEL_READ_MS = 20_000;
+/** A window that comes back (or gets focus) reads again only when the last read is older than this. */
+const SHOWN_READ_GAP_MS = 5_000;
+
+/** The panel's read pace in ms: the server's ask (kept to its safe range by the main process), else 20 s. */
+export function panelReadMs(host: Pick<MarketHostState, "refreshSeconds">): number {
+  const asked = host.refreshSeconds?.marketPanel;
+  return typeof asked === "number" && Number.isFinite(asked) && asked >= PANEL_READ_MS / 1000 ? asked * 1000 : PANEL_READ_MS;
+}
 
 export class MarketError extends Error {
   readonly code: string;
@@ -236,9 +245,13 @@ function legacyBusiness(error: unknown): undefined {
   throw error;
 }
 
-async function readAll(): Promise<MarketData> {
+/**
+ * `fresh` asks the wallet to read balances now: on view open, window shown, Refresh and after the person's own
+ * action. The timer's reads leave it out, so the wallet may answer from its 60 s cache (0.1.28).
+ */
+async function readAll(fresh = false): Promise<MarketData> {
   const [overview, approvals, buying, working, activity] = await Promise.all([
-    marketCall("overview", {}),
+    marketCall("overview", fresh ? { fresh: true } : {}),
     readApprovalQueue(),
     listJobs("buying"),
     listJobs("working"),
@@ -333,8 +346,13 @@ export function useMarketPanel(): MarketPanelState {
   const reschedule = useRef<(() => void) | null>(null);
   const network = useRef<MarketNetwork>(host.network);
   const ready = useRef(host.status === "ready");
+  /** How often the panel reads again, as AgenC's server asks (host state), and whether a window without focus reads. */
+  const panelMs = useRef(panelReadMs(host));
+  const backgroundOff = useRef(host.backgroundPolling === false);
   const setHost = useCallback((state: MarketHostState) => {
     shownHost = state;
+    panelMs.current = panelReadMs(state);
+    backgroundOff.current = state.backgroundPolling === false;
     if (network.current !== state.network) setRead(unread);
     network.current = state.network;
     ready.current = state.status === "ready";
@@ -369,16 +387,19 @@ export function useMarketPanel(): MarketPanelState {
     });
   }, []);
 
-  const refresh = useCallback(() => {
+  const againFresh = useRef(false);
+  /** One panel read; `fresh` only when the person (or the window coming back) asks for figures right now. */
+  const refreshWith = useCallback((fresh: boolean) => {
     if (reading.current) {
       again.current = true;
+      if (fresh) againFresh.current = true;
       return;
     }
     reading.current = true;
     lastRead.current = Date.now();
     const requestedNetwork = network.current;
     const stillCurrent = () => alive.current && ready.current && network.current === requestedNetwork;
-    void readAll()
+    void readAll(fresh)
       .then(
         (next) => {
           // The wallet answers offline when the network did not answer it: the same back-off as a failure.
@@ -404,12 +425,16 @@ export function useMarketPanel(): MarketPanelState {
         lastRead.current = Date.now();
         if (again.current && alive.current) {
           again.current = false;
-          refresh();
+          const wanted = againFresh.current;
+          againFresh.current = false;
+          refreshWith(wanted);
           return;
         }
         reschedule.current?.();
       });
   }, []);
+  /** What a screen calls: the person's own action or the Refresh button, so the figures are never 60 s old. */
+  const refresh = useCallback(() => refreshWith(true), [refreshWith]);
 
   useEffect(() => {
     alive.current = true;
@@ -435,21 +460,45 @@ export function useMarketPanel(): MarketPanelState {
       tick = setTimeout(() => {
         tick = null;
         due = Number.POSITIVE_INFINITY;
-        if (ready.current) refresh();
+        // A hidden or minimized window reads nothing and arms nothing: the window coming back reads once
+        // (0.1.28; the main window keeps its timers running, so the browser does not slow this one).
+        if (resting()) {
+          sleeping = true;
+          return;
+        }
+        if (ready.current) refreshWith(false);
         else next();
       }, ms);
     };
-    const next = (): void => arm(rereadMs(PANEL_READ_MS, failures.current));
+    let sleeping = false;
+    const resting = (): boolean => !isWindowVisible() || (backgroundOff.current && !document.hasFocus());
+    const offShown = onWindowShown(() => {
+      if (!alive.current) return;
+      // Back on screen: one read when the timer slept or the last read is old, then the usual pace.
+      if (!sleeping && Date.now() - lastRead.current < SHOWN_READ_GAP_MS) return;
+      sleeping = false;
+      readOffers();
+      if (ready.current) refreshWith(true);
+      else next();
+    });
+    const next = (): void => arm(rereadMs(panelMs.current, failures.current));
     // The wallet says something changed: the same timer reads sooner, never a second one (review 30, MAJOR 4). An
     // earning agent's job events came every few seconds, each a whole panel read 150 ms later, failures or not.
     // Now a read waits at least `READ_GAP_MS` from when the last one began, and while reads fail as long as the
     // timer would (its back-off). Events meanwhile join that one read.
     const offEvent = window.agenc.onMarketEvent(() => {
+      // Hidden: the change is read when the window comes back.
+      if (resting()) {
+        sleeping = true;
+        return;
+      }
       readOffers();
       // A read under way takes the change in with its end, which sets the next timed read (review 32, MAJOR 1):
       // arming now, once a slow read has run past the pace, started a second read straight after it.
       if (reading.current) return;
-      const pace = failures.current > 0 ? rereadMs(PANEL_READ_MS, failures.current) : rereadMs(0, 0);
+      // The server's slower pace holds back the timer, not wallet events: an event costs no read by itself and the
+      // 0.1.28 wallet answers the overview behind it from its cache (review D3).
+      const pace = failures.current > 0 ? rereadMs(panelMs.current, failures.current) : rereadMs(0, 0);
       const at = Math.max(Date.now() + 150, lastRead.current + pace);
       if (at < due) arm(at - Date.now());
     });
@@ -460,9 +509,10 @@ export function useMarketPanel(): MarketPanelState {
       alive.current = false;
       offState();
       offEvent();
+      offShown();
       if (tick !== null) clearTimeout(tick);
     };
-  }, [refresh, setHost, readOffers]);
+  }, [refreshWith, setHost, readOffers]);
 
   useEffect(() => {
     if (host.status === "ready") refresh();
@@ -770,6 +820,7 @@ export function useMarketApprovals(enabled: boolean): {
   useEffect(() => {
     if (!enabled || waitingCards === 0) return;
     const timer = setInterval(() => {
+      if (!isWindowVisible()) return;
       void Promise.resolve(window.agenc.marketChatCards?.()).then((map) => {
         if (alive.current && map && typeof map === "object") setChats((before) => JSON.stringify(before) === JSON.stringify(map) ? before : map);
       }, () => {});

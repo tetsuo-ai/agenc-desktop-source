@@ -44,7 +44,19 @@ export interface MarketHostState {
    * the next 00:00 UTC (its daily limit). Absent otherwise.
    */
   readonly agencLimitReached?: boolean;
+  /**
+   * How often the screens read again, as AgenC's server asks (`clientPolicy.ts`), in seconds. Absent: the built-in
+   * defaults (20 s for the panel, 10 s at the least between two reads of Settings > Market).
+   */
+  readonly refreshSeconds?: { readonly marketPanel: number; readonly settingsOverview: number };
+  /** The server turned background polling off: a window without focus reads nothing. Absent: on. */
+  readonly backgroundPolling?: false;
+  /** Today's read allowance is used up: the screens read less often until it comes back. */
+  readonly refreshesSlower?: boolean;
 }
+
+/** One short line while today's read allowance is used up (actions the person starts still go ahead). */
+export const REFRESH_SLOWER_LINE = "Market refreshes slower today.";
 
 /** What Market says while AgenC's connection refuses this install for the rest of the day. */
 export const AGENC_LIMIT_LINE = "AgenC's connection reached today's limit. Add your own key in Settings, or try again after 00:00 UTC.";

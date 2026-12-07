@@ -67,6 +67,7 @@ import {
 } from "./marketHost.js";
 import { personServiceManager, type BackgroundServiceManager } from "./marketBackground.js";
 import { earnReadiness, reclaimAbandonedChecks } from "./earnReadiness.js";
+import { ClientPolicy, agencPolicyUrl } from "./clientPolicy.js";
 import {
   agencConnectionUrl,
   agencLimitReached,
@@ -886,6 +887,14 @@ export function createMarketHost(options: {
   const connectionStore = (): ConnectionStoreOptions => ({ userDataPath, sealer: walletSealer(), ...connectionKeychain() });
   // AgenC's connection, the default, with this profile's anonymous install id.
   const agencUrl = (): string => agencConnectionUrl(readOrCreateInstallId(userDataPath));
+  // The refresh rates AgenC's server asks for (GET /api/client-policy), read only on AgenC's own connection.
+  const clientPolicy = new ClientPolicy({
+    url: () => agencPolicyUrl(readOrCreateInstallId(userDataPath)),
+    enabled: () => {
+      const connection = host.connectionState();
+      return host.state.network === "mainnet" && connection.environment === null && connection.saved === null;
+    },
+  });
   reclaimAbandonedChecks(marketJobRoomsDir(userDataPath));
   const logins = hostLogins(marketJobRoomsDir(userDataPath), app.isPackaged, spawnPathEnv);
   // The variables of the seller's login shell that move an agent's key, read once in the background (never blocks start).
@@ -1157,8 +1166,9 @@ export function createMarketHost(options: {
       save: (url) => saveConnection(connectionStore(), url),
       remove: () => removeSavedConnection(connectionStore()),
       check: (url) => checkSolanaConnection(url),
-      agencLimitReached: () => agencLimitReached(agencUrl()),
+      agencLimitReached: () => agencLimitReached(agencUrl(), { onResponse: (headers) => clientPolicy.observe(headers) }),
     },
+    clientPolicy,
     deliveryStore: () => marketDeliveryStore(),
     // While an agent takes jobs the wallet keeps running after the app
     // closes, under the person's own service manager.

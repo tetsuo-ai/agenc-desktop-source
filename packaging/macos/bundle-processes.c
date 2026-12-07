@@ -14,9 +14,11 @@
 static int inspect(pid_t pid, char **paths, int count) {
     char executable[PROC_PIDPATHINFO_MAXSIZE];
     if (proc_pidpath(pid, executable, sizeof(executable)) <= 0) {
-        // Exited between enumeration and inspection (including zombies).
-        if (errno == ESRCH) return 0;
-        if (errno == ENOENT && kill(pid, 0) < 0 && errno == ESRCH) return 0;
+        // A process that cannot be inspected is skipped, never an error: it exited between enumeration and
+        // inspection (ESRCH, zombies), its program file is gone (ENOENT, an app replaced while it runs), or it
+        // belongs to another user or the system (EPERM, EACCES). Only a process whose path is inside one of the
+        // given bundles matters, and such a process always has a readable path.
+        if (errno == ESRCH || errno == ENOENT || errno == EPERM || errno == EACCES) return 0;
         fprintf(stderr, "Could not inspect process %d: %s\n", pid, strerror(errno));
         return -1;
     }

@@ -30,12 +30,18 @@ export function followEarning(deps: {
   /** The first read failed and nothing came instead. */
   readonly unreadable: () => void;
   readonly everyMs?: number;
+  /** False while the window is hidden or minimized: the timer reads nothing then. */
+  readonly visible?: () => boolean;
+  /** Calls back when the window is shown again; the follower reads once. */
+  readonly onShown?: (listener: () => void) => () => void;
 }): EarningFollower {
   let stopped = false;
   // How many states were shown: a read answers only when none came meanwhile.
   let shown = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   const readAgain = (): void => {
+    // A hidden window reads nothing; the window shown again reads once.
+    if (!(deps.visible?.() ?? true)) return;
     const asked = shown;
     void Promise.resolve()
       .then(() => deps.read())
@@ -74,11 +80,13 @@ export function followEarning(deps: {
         if (!stopped && shown === 0) deps.unreadable();
       },
     );
+  const offShown = deps.onShown?.(() => { if (!stopped && timer !== null) readAgain(); });
   return {
     seen: show,
     stop: () => {
       stopped = true;
       unsubscribe?.();
+      offShown?.();
       if (timer !== null) clearInterval(timer);
       timer = null;
     },

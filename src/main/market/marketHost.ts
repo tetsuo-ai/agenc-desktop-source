@@ -108,6 +108,7 @@ import { earningFile, EARNING_WORDS, type EarningChoice } from "./marketEarning.
 import { PAID_JOB_KEY_MISSING } from "./paidJobModel.js";
 import { marketJobRoomsDir } from "./marketRooms.js";
 import { MarketCallBook } from "./marketCalls.js";
+import type { PolicyView } from "./clientPolicy.js";
 import { heldBriefs } from "./heldBriefs.js";
 import { MarketOffers, type WalletInstance } from "./marketOffers.js";
 
@@ -408,6 +409,8 @@ export interface MarketHostDeps {
    * checked before it is kept. Absent: Settings has none to show or keep.
    */
   readonly ownConnection?: OwnConnectionStore;
+  /** The refresh rates AgenC's server asks for. Absent: the built-in defaults. */
+  readonly clientPolicy?: ClientPolicyPort;
   /**
    * The person's service manager, which keeps the wallet running while an
    * agent takes jobs and the app is closed. Null or absent: earning stops
@@ -452,6 +455,15 @@ export interface OwnConnectionStore {
    * tell. Never throws.
    */
   readonly agencLimitReached?: () => Promise<{ readonly until: number } | false | null>;
+}
+
+/** The refresh rates AgenC's server asks for (`ClientPolicy`, clientPolicy.ts). */
+export interface ClientPolicyPort {
+  view(): PolicyView;
+  start(): void;
+  stop(): void;
+  subscribe(listener: (view: PolicyView) => void): () => void;
+  noteLimited(retryAfter?: number, daily?: boolean): void;
 }
 
 /** While a paid job finishes before whose jobs change, the wallet is asked again this often. */
@@ -1212,6 +1224,7 @@ export class MarketHost {
   /** When AgenC's connection was last asked about its limit, and the question under way. */
   #agencAskedAt = 0;
   #agencAsking: Promise<void> | null = null;
+  #unsubscribePolicy: (() => void) | undefined;
 
   /** The job room's download while it runs, with how far it is. */
   #roomDownload: { readonly controller: AbortController; progress: MarketJobRoomDownload } | null = null;
@@ -1299,6 +1312,7 @@ export class MarketHost {
     this.#places = readPlaces(deps.userDataPath);
     this.#paused = readPaused(deps.userDataPath);
     this.#notBack = readNotBack(deps.userDataPath);
+    this.#unsubscribePolicy = deps.clientPolicy?.subscribe(() => this.#deps.onState(this.state));
     this.calls = new MarketCallBook(join(deps.userDataPath, "market-calls.json"), (line) => this.#deps.log(line));
     heldBriefs.useFile(join(deps.userDataPath, "market-held-briefs.json"));
     const ownerCall = async <M extends WalletMethod>(method:M,params:import("../../vendor/agenc-wallet/protocol.js").MethodParams<M>) => {
@@ -1414,6 +1428,19 @@ export class MarketHost {
       agentId: this.#running?.agentId ?? null,
       places: this.#places[this.#network] ?? {},
       ...(this.#agencLimited() ? { agencLimitReached: true } : {}),
+      ...this.#policyState(),
+    };
+  }
+
+  /** The refresh rates AgenC's server asks for, as the screens read them; nothing off AgenC's connection. */
+  #policyState(): Pick<MarketHostState, "refreshSeconds" | "backgroundPolling" | "refreshesSlower"> {
+    const policy = this.#deps.clientPolicy;
+    if (policy === undefined || !this.#onAgencConnection()) return {};
+    const view = policy.view();
+    return {
+      refreshSeconds: { marketPanel: view.seconds.marketPanel, settingsOverview: view.seconds.settingsOverview },
+      ...(view.backgroundPolling ? {} : { backgroundPolling: false as const }),
+      ...(view.slower ? { refreshesSlower: true } : {}),
     };
   }
 
@@ -1440,9 +1467,12 @@ export class MarketHost {
     if (ask === undefined || this.#agencAsking !== null || !this.#onAgencConnection()) return;
     if (Date.now() - this.#agencAskedAt < AGENC_LIMIT_ASK_GAP_MS) return;
     this.#agencAskedAt = Date.now();
+    // A read that failed may be a 429: read the server's policy again soon.
+    this.#deps.clientPolicy?.noteLimited();
     this.#agencAsking = ask()
       .then((answer) => {
         if (answer === null) return;
+        if (answer !== false) this.#deps.clientPolicy?.noteLimited((answer.until - Date.now()) / 1000, true);
         this.#setAgencLimit(answer === false ? 0 : answer.until);
       })
       .catch(() => undefined)
@@ -1587,6 +1617,7 @@ export class MarketHost {
       return;
     }
     this.#set("starting");
+    this.#deps.clientPolicy?.start();
     // On AgenC's connection, learn now whether today's limit is reached: the
     // wallet would only say so after minutes of waiting.
     this.#askAgencLimit();
@@ -2625,7 +2656,8 @@ export class MarketHost {
   async displaySolUsd(signal: AbortSignal): Promise<number | null> {
     if (this.callScope() !== "mainnet") return null;
     const price = this.#displayPrice;
-    if (price && Date.now() - price.at < 5 * 60_000) return price.usd;
+    const ttl = (this.#deps.clientPolicy?.view().seconds.priceTtl ?? 300) * 1000;
+    if (price && Date.now() - price.at < ttl) return price.usd;
     const usd = await fetchDisplaySolUsd(signal);
     if (usd !== null) this.#displayPrice = { usd, at: Date.now() };
     return usd;
@@ -5508,6 +5540,8 @@ export class MarketHost {
     this.#walletUpdate.timer = null;
     if (this.#agencLimitTimer !== null) clearTimeout(this.#agencLimitTimer);
     this.#agencLimitTimer = null;
+    this.#unsubscribePolicy?.();
+    this.#deps.clientPolicy?.stop();
     if (this.#restoreTimer !== null) clearTimeout(this.#restoreTimer);
     this.#restoreTimer = null;
     await this.#starting?.catch(() => undefined);

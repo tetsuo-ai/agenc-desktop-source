@@ -6,6 +6,7 @@ import { settingAttrs, settingRows } from "../../settingsSearch.js";
 import { Select } from "../Select.js";
 import { followEarning, type EarningFollower } from "./earningFollow.js";
 import { MarketTicker } from "./MarketTicker.js";
+import { isWindowVisible, onWindowShown } from "../../windowVisibility.js";
 import { ServiceNeedsMoneyLive } from "./ServiceNeedsMoney.js";
 import "./market-settings.css";
 
@@ -268,6 +269,8 @@ export function MarketSettings(): ReactNode {
     const follow = followEarning({
       read: () => window.agenc.marketEarning(),
       subscribe: window.agenc.onMarketEarning,
+      visible: isWindowVisible,
+      onShown: onWindowShown,
       show: (next) => { if (mounted.current) setEarning(next); },
       unreadable: () => { if (mounted.current) setEarningUnreadable(true); },
     });
