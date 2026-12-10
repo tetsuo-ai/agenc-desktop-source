@@ -104,6 +104,8 @@ export class AppUpdateController {
     downloadPageFallback?: boolean;
     /** Why this copy installs from its download page, when it does. */
     installNote?: string | null;
+    /** Why the last update did not install, shown where updates are shown. */
+    lastAttemptNote?: string | null;
     /** Opens the page a download-page install gets the new version from. */
     openDownloadPage?: () => Promise<void>;
     /** Diagnostics sink; every failure is recorded with its underlying error. */
@@ -128,6 +130,7 @@ export class AppUpdateController {
       installMode: options.installMode ?? "in-app",
       downloadsAutomatically: false,
       ...(options.installNote === undefined ? {} : { installNote: options.installNote }),
+      ...(options.lastAttemptNote == null ? {} : { lastAttemptNote: options.lastAttemptNote }),
     };
     this.#state = { ...this.#state, downloadsAutomatically: this.#downloadsAutomatically(this.#state) };
     const driver = options.driver;

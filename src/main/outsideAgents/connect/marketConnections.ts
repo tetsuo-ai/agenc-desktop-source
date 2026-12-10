@@ -18,6 +18,8 @@ import {
 } from "./connectCommands.js";
 import { removeEntryFromJsonFile, undoFileChange, type FileChange } from "./configFileEdit.js";
 
+import { clearLeaving } from "./leaving.js";
+
 export const CONNECT_DIR = "market-connect";
 export const NOT_CONNECTED_MESSAGE = "Connect this agent in AgenC Desktop's Market first.";
 /** Said for a connection an earlier AgenC Desktop made, before it gave each connected agent its own key. */
@@ -180,6 +182,7 @@ export class MarketConnections {
   /** Where the running Desktop's socket is, for the bridges. Not secret. */
   publishSocket(socketPath: string): void {
     ensurePrivateDir(this.#dir);
+    clearLeaving(this.#dir);
     writePrivate(join(this.#dir, "desktop.json"), `${JSON.stringify({ version: 1, socket: socketPath, pid: process.pid, startedAt: this.#now() })}\n`);
   }
 

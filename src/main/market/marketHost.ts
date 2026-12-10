@@ -295,6 +295,8 @@ export interface DeliveryStoreConfig {
   readonly artifactBaseUrl: string;
   /** Where an earning agent publishes its work, signed with its own wallet. */
   readonly artifactUploadUrl: string;
+  /** The marketplace registry the AgenC kit publishes to; deliveries are read from it only, as `<base>/<h>`. */
+  readonly artifactRegistryUrl?: string;
 }
 
 export interface MarketHostDeps {

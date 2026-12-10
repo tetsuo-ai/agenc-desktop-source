@@ -321,6 +321,9 @@ export const MAC_SYSTEM_TOOLS: MacBundleTools = {
 /** Reads a small JSON record the updater or its helper left in the staging folder. */
 export async function readRecord<T>(file: string): Promise<T | null> {
   try {
+    // A FIFO or device would block the read, and a large file is not ours.
+    const info = await lstat(file);
+    if (!info.isFile() || info.size > 64 * 1024) return null;
     const text = await readFile(file, "utf8");
     if (text.length > 64 * 1024) return null;
     const value: unknown = JSON.parse(text);

@@ -45,4 +45,9 @@ export interface AppUpdateState {
    * an administrator password prompt. Absent: the generic explanation.
    */
   readonly installNote?: string | null;
+  /**
+   * One plain line shown when the last update stayed staged because a program still ran from the app (macOS).
+   * Absent or null when nothing held it.
+   */
+  readonly lastAttemptNote?: string | null;
 }

@@ -139,8 +139,129 @@ export function bundleProcesses(inspector, paths, pid = 'all') {
   });
 }
 
+// Waits until no process runs from either bundle and the profile lock is free. The bound is a monotonic clock, not
+// the number of rounds or the wall clock. A scan that fails is tried once more before the wait gives up.
+async function settleBundles() {
+  const deadline = performance.now() + settleMs();
+  const busy = () => processes([params.bundle, params.staged]).length > 0 || lockOwner(params.profile) !== 0;
+  let announced = false;
+  for (;;) {
+    let held;
+    try { held = busy(); }
+    catch (first) {
+      await sleep(200);
+      try { held = busy(); } catch (error) { return { quiet: false, error }; }
+    }
+    if (!held) return { quiet: true };
+    if (!announced) {
+      announced = true;
+      const first = describeHolders();
+      log('info', 'waiting up to ' + Math.round(settleMs() / 1000) + ' s for ' + first.holders.length + ' program(s) to quit: ' + holderText(first));
+    }
+    if (performance.now() >= deadline) return { quiet: false };
+    await sleep(250);
+  }
+}
+
+function settleMs() { return params.busyWaitMs ?? 30_000; }
+
+function holderText({ holders, more }) {
+  if (holders.length === 0) return 'nothing found';
+  return holders.map(holder => 'pid ' + holder.pid + ' parent ' + holder.ppid + ' (' + holder.parent + ') runs ' + holder.executable).join('; ') +
+    (more > 0 ? ' and ' + more + ' more' : '');
+}
+
 function processes(paths, pid) {
   return bundleProcesses(params.inspector, paths, pid);
+}
+
+const SAFE_TEXT = /[^A-Za-z0-9 ._()/-]/g;
+
+// Only plain characters and a short length reach the log or held.json, whatever a program calls itself.
+export function safeText(value, max = 64) {
+  return String(value).replace(SAFE_TEXT, '').slice(0, max);
+}
+
+const DESCRIBE_HOLDERS = 5;
+const DESCRIBE_MS = 4000;
+
+// Each lookup gets what is left of the description's time, and none starts after it is spent.
+function leftMs(until) { return Math.floor(until - performance.now()); }
+
+// The kernel's own path for one process (the inspector's --path mode), or null. Never a command line or title.
+function pathOf(pid, until) {
+  if (leftMs(until) < 50) return null;
+  try {
+    const out = execFileSync(params.inspector, ['--path', String(pid)], { encoding: 'utf8', timeout: Math.min(2000, leftMs(until)) }).trim();
+    return out.startsWith('/') ? out : null;
+  } catch (error) { return null; }
+}
+
+function psField(field, pid, until) {
+  if (leftMs(until) < 50) return null;
+  try {
+    return execFileSync(params.ps ?? '/bin/ps', ['-o', field + '=', '-p', String(pid)], { encoding: 'utf8', timeout: Math.min(2000, leftMs(until)) }).trim();
+  } catch (error) { return null; }
+}
+
+// The parent's pid of a process.
+function ppidOf(pid, until) {
+  const out = psField('ppid', pid, until);
+  return out !== null && /^\d+$/.test(out) ? Number(out) : 0;
+}
+
+// A process's kernel accounting name (ucomm: at most 16 characters, no arguments, never argv[0]).
+function nameOf(pid, until) {
+  const out = psField('ucomm', pid, until);
+  return out === null ? null : safeText(out) || null;
+}
+
+function bundleRoots() {
+  const roots = [];
+  for (const dir of [params.bundle, params.staged]) {
+    roots.push(dir);
+    try { roots.push(fs.realpathSync(dir)); } catch (error) { /* gone */ }
+  }
+  return roots;
+}
+
+function relativeToBundle(file) {
+  for (const root of bundleRoots()) if (file.startsWith(root + '/')) return file.slice(root.length + 1);
+  return null;
+}
+
+function describeHolder(pid, until) {
+  const file = pathOf(pid, until);
+  const relative = file === null ? null : relativeToBundle(file);
+  const ppid = ppidOf(pid, until);
+  // The parent's own name, asked for the parent's pid (the holder's name is not the parent's).
+  const parentName = ppid > 0 ? nameOf(ppid, until) ?? 'unknown' : 'unknown';
+  const parentFile = ppid > 1 ? pathOf(ppid, until) : null;
+  // An agent: the bundle's own executable (the Market bridge) whose parent is neither launchd nor a program of the bundle.
+  const agent = relative === params.executable && ppid > 1 && parentFile !== null && relativeToBundle(parentFile) === null;
+  return { pid, ppid, executable: safeText(relative ?? (file === null ? 'unknown' : path.basename(file))) || 'unknown',
+    parent: parentName, kind: agent ? 'agent' : 'other' };
+}
+
+// At most 5 holders are described, within about 4 s in all. The rest are counted. Never throws.
+function describeHolders() {
+  const until = performance.now() + DESCRIBE_MS;
+  const holders = [];
+  let more = 0;
+  const add = (pid) => {
+    if (holders.length < DESCRIBE_HOLDERS && leftMs(until) >= 50) holders.push(describeHolder(pid, until));
+    else more += 1;
+  };
+  try { for (const pid of processes([params.bundle, params.staged])) add(pid); }
+  catch (error) { log('warn', 'could not list the programs that held the update: ' + error.message); }
+  try {
+    const owner = lockOwner(params.profile);
+    if (owner !== 0 && !holders.some(holder => holder.pid === owner)) {
+      if (owner > 0) add(owner);
+      else holders.push({ pid: 0, ppid: 0, executable: 'profile lock', parent: 'unknown', kind: 'other' });
+    }
+  } catch (error) { /* the lock is read again by the swap checks */ }
+  return { holders, more };
 }
 
 function exchangeBundles(left, right) {
@@ -329,6 +450,10 @@ async function readParameters() {
   for (const key of ['waitExitMs', 'confirmMs', 'graceMs']) {
     if (!Number.isSafeInteger(value[key]) || value[key] < 0) throw new Error('invalid timeout ' + key);
   }
+  if (value.busyWaitMs !== undefined && (!Number.isSafeInteger(value.busyWaitMs) || value.busyWaitMs < 0)) throw new Error('invalid timeout busyWaitMs');
+  for (const key of ['ps', 'heldFile']) {
+    if (value[key] !== undefined && (typeof value[key] !== 'string' || value[key].length === 0)) throw new Error('invalid parameter ' + key);
+  }
   if (!Array.isArray(value.cleanup)) throw new Error('missing parameter cleanup');
   return value;
 }
@@ -355,8 +480,21 @@ async function main() {
     const stagedIdentity = identity(params.staged);
     previousIdentity = identity(params.bundle);
     if (!stagedIdentity || !previousIdentity || exists(params.previous)) throw new Error('the bundle slots changed');
-    if (processes([params.bundle, params.staged]).length || lockOwner(params.profile) !== 0) {
-      log('warn', 'a bundle or the profile is in use; the update stays staged');
+    // A program from the bundle can still be exiting when the app is gone (the wallet, Core, an agent's bridge).
+    // Wait for it before giving up. The checks after this wait stay as they were.
+    const settled = await settleBundles();
+    if (!settled.quiet) {
+      const described = describeHolders();
+      const kinds = settled.error ? ['unknown'] : [...new Set(described.holders.map(holder => holder.kind))];
+      if (settled.error) {
+        log('warn', 'could not check which programs still use AgenC (' + safeText(settled.error.message, 120) + '); the update stays staged. Known: ' + holderText(described));
+      } else {
+        log('warn', 'a bundle or the profile is still in use after ' + Math.round(settleMs() / 1000) + ' s; the update stays staged. Held by: ' + holderText(described));
+      }
+      try {
+        writeRecord(params.heldFile ?? path.join(path.dirname(params.swapFile), 'held.json'),
+          { version: params.toVersion, from: params.fromVersion, kinds, holders: described.holders, more: described.more, at: new Date().toISOString() });
+      } catch (error) { log('warn', 'could not write the held record: ' + error.message); }
       return relaunchPrevious();
     }
     // Copy first so a writer in staging cannot replace a checked pathname

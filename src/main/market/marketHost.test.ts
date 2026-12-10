@@ -740,6 +740,7 @@ describe("wallet host", () => {
     const store = marketDeliveryStore({});
     expect(store?.artifactBaseUrl).toMatch(/^https:\/\//);
     expect(store?.artifactUploadUrl).toBe("https://agenc.ag/api/artifacts");
+    expect(store?.artifactRegistryUrl).toBe("https://marketplace.agenc.tech/api/artifacts");
     expect(marketDeliveryStore({ AGENC_WALLET_DELIVERY_STORE: "off" })).toBeNull();
   });
 

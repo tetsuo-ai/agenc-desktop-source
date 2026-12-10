@@ -16,6 +16,7 @@ import { buttonNamed, installMiniDom, type MiniDom } from "./helpers/mini-dom.js
 import type { MarketHostState, MarketOfferAsk } from "../src/shared/market.js";
 
 let dom: MiniDom;
+const roots: Array<{ unmount: () => void }> = [];
 const settle = (ms = 50) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
 const ask = (extra: Partial<MarketOfferAsk> = {}): MarketOfferAsk => ({
@@ -72,6 +73,7 @@ async function render(node: () => ReactNode) {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
+  roots.push(root);
   await act(async () => { root.render(createElement(node)); });
   return { text: () => container.textContent ?? "" };
 }
@@ -80,7 +82,13 @@ beforeEach(() => {
   vi.resetModules();
   dom = installMiniDom();
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+// Every card's clock (useNow) keeps an interval while it is mounted: unmount while the minimal DOM still stands,
+// so no tick fires into a test that has ended.
+afterEach(async () => {
+  const mounted = roots.splice(0);
+  await act(async () => { for (const root of mounted) root.unmount(); });
+  vi.unstubAllGlobals();
+});
 
 describe("the service card after a slow publish (0.1.19 D2)", () => {
   it("(a) the chat's card ends with what the change came to while a wallet read does not answer", async () => {

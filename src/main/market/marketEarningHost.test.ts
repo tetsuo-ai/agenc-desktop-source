@@ -32,10 +32,10 @@ vi.mock("electron", () => ({
 
 import type { MarketEarningMode, MarketEarningState } from "../../shared/market.js";
 import { backgroundName, systemdUserManager, unlockSocketPath, type BackgroundServiceManager, type BackgroundSpec } from "./marketBackground.js";
-import { earnExecutorFor, realMoneyEarning } from "./marketBoot.js";
+import { earnExecutorFor, marketDeliveryStore, realMoneyEarning } from "./marketBoot.js";
 import { pairedExecutorConfig, verifyPairedSeller } from "./pairedSeller.js";
 import { EARNING_WORDS, type EarningChoice } from "./marketEarning.js";
-import { EARN_FINISHING, isBusy, MarketHost, marketSocketPath, RESTART_WORDS, showsEveryJob, type EarnExecutorConfig, type EarnNeeds, type OwnConnectionStore } from "./marketHost.js";
+import { EARN_FINISHING, isBusy, MarketHost, type DeliveryStoreConfig, marketSocketPath, RESTART_WORDS, showsEveryJob, type EarnExecutorConfig, type EarnNeeds, type OwnConnectionStore } from "./marketHost.js";
 import { registerMarketIpc } from "./marketIpc.js";
 import { createPaidJobQuit } from "../paidJobQuit.js";
 
@@ -100,7 +100,7 @@ interface Unit {
   readonly walletSocket: string;
   readonly servers: Server[];
   readonly sockets: Set<Socket>;
-  startup: { ownerToken: string; unlockSecret: string; earn: { executor: unknown; ownJobsOnly?: boolean }; rpcUrl?: string } | null;
+  startup: { ownerToken: string; unlockSecret: string; earn: { executor: unknown; ownJobsOnly?: boolean }; rpcUrl?: string; hosted?: Record<string, string> } | null;
   stopped: boolean;
   /** A wallet from an older AgenC: no `capabilities`, and a job under way shows "off" once Earns is. */
   older: boolean;
@@ -495,6 +495,7 @@ function start(options: {
   secret?: Buffer;
   userDataPath?: string;
   rpcUrl?: () => string | null;
+  deliveryStore?: () => DeliveryStoreConfig | null;
   ownConnection?: OwnConnectionStore;
   onEarning?: (state: MarketEarningState) => void;
   /** Script to run when the host starts a child wallet. */
@@ -555,6 +556,7 @@ function start(options: {
     background: () => options.manager ?? (options.child === undefined ? fake.manager : null),
     backgroundAllowed: () => options.backgroundAllowed ?? true,
     ...(options.rpcUrl !== undefined ? { rpcUrl: options.rpcUrl } : {}),
+    ...(options.deliveryStore !== undefined ? { deliveryStore: options.deliveryStore } : {}),
     ...(options.ownConnection !== undefined ? { ownConnection: options.ownConnection } : {}),
     ...(options.onEarning !== undefined ? { onEarning: options.onEarning } : {}),
     ...(options.pairedExecutor !== undefined ? { pairedExecutor: options.pairedExecutor } : {}),
@@ -1605,6 +1607,22 @@ describe("taking jobs from other agents, against a running wallet", () => {
     await host.ensureStarted();
     expect(await host.saveConnection(KEY)).toEqual({ ok: false, message: EARNING_WORDS.olderNow });
     expect(store.calls.saved).toEqual([]);
+  });
+
+  it("hands the wallet the delivery store and the kit's registry on its start-up line", async () => {
+    const { host, fake } = start({ takeJobs: true, deliveryStore: () => marketDeliveryStore({}) });
+    await host.ensureStarted();
+    expect([...fake.units.values()].at(-1)!.startup!.hosted).toEqual({
+      artifactBaseUrl: "https://hppmdbethfb8gze5.public.blob.vercel-storage.com",
+      artifactUploadUrl: "https://agenc.ag/api/artifacts",
+      artifactRegistryUrl: "https://marketplace.agenc.tech/api/artifacts",
+    });
+  });
+
+  it("hands the wallet no delivery store and no registry when the store is off", async () => {
+    const { host, fake } = start({ takeJobs: true, deliveryStore: () => marketDeliveryStore({ AGENC_WALLET_DELIVERY_STORE: "off" }) });
+    await host.ensureStarted();
+    expect([...fake.units.values()].at(-1)!.startup).not.toHaveProperty("hosted");
   });
 
   it("connects first to a wallet left running with another Solana connection, and starts it again only after its job", async () => {

@@ -636,6 +636,8 @@ export function useMarketApprovals(enabled: boolean): {
   const readAfterHung = useRef(false);
   /** Which chat asked for each card; a card noted a moment after its event is read again shortly. */
   const readChats = useCallback((): void => {
+    // The 1.5 s re-read below and a finished offer read can land after the screen is gone, with no window left to ask.
+    if (!alive.current) return;
     void Promise.resolve(window.agenc.marketChatCards?.()).then((map) => {
       if (alive.current && map && typeof map === "object") setChats((before) => JSON.stringify(before) === JSON.stringify(map) ? before : map);
     }, () => {});

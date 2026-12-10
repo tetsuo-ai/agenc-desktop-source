@@ -96,6 +96,8 @@ export interface MacBundleUpdaterOptions {
   readonly quit: () => void;
   /** Set when the last update could not start and the previous version was restored. */
   readonly rollback?: RollbackRecord | null;
+  /** Called once the helper runs, just before the app quits for the update (Market bridges leave then). */
+  readonly leaving?: () => void;
   readonly startHelper?: typeof startRelaunchHelper;
 }
 
@@ -206,7 +208,7 @@ export class MacBundleUpdater extends DownloadPageUpdater {
     const root = this.#root;
     const files = relaunchFiles(root);
     if (await pendingSwap(root)) throw new Error("The previous update still needs its backup.");
-    await Promise.all([files.startedFile, files.rollbackFile].map(target => rm(target, { force: true })));
+    await Promise.all([files.startedFile, files.rollbackFile, files.heldFile].map(target => rm(target, { force: true })));
     const parameters: RelaunchParameters = {
       pid: this.mac.pid, bundle: install.bundle, staged: staged.path, requirement: staged.requirement,
       previous: join(files.previous, basename(install.bundle)), failed: join(files.failed, basename(install.bundle)),
@@ -215,13 +217,14 @@ export class MacBundleUpdater extends DownloadPageUpdater {
       swapFile: files.swapFile, startedFile: files.startedFile, rollbackFile: files.rollbackFile,
       cleanup: [join(root, "staged.json"), files.script],
       profile: this.mac.profile, inspector: this.mac.inspector,
-      log: this.mac.logFile, waitExitMs: 120_000, confirmMs: 120_000, graceMs: 15_000,
+      log: this.mac.logFile, waitExitMs: 120_000, confirmMs: 120_000, graceMs: 15_000, busyWaitMs: 30_000,
     };
     const helper = await (this.mac.startHelper ?? startRelaunchHelper)({ runtime: this.mac.helperRuntime(), parameters });
     this.mac.log?.info(`relaunching into ${staged.version}: helper ${helper} waits for pid ${this.mac.pid} to quit, ` +
       `then starts ${join(install.bundle, install.executable)} with the same ${parameters.argv.length} argument(s) and ` +
       `${Object.keys(parameters.env).length} environment variable(s)`);
     this.#readyToQuit = true;
+    try { this.mac.leaving?.(); } catch (error) { this.mac.log?.warn(`could not tell Market bridges to leave: ${describe(error)}`); }
     this.mac.quit();
   }
 }

@@ -9,6 +9,7 @@ import { buttonNamed, installMiniDom, type MiniDom } from "./helpers/mini-dom.js
 import type { MarketOfferAsk } from "../src/shared/market.js";
 
 let dom: MiniDom;
+const roots: Array<{ unmount: () => void }> = [];
 const ask = (extra: Partial<MarketOfferAsk> = {}): MarketOfferAsk => ({
   id: "offer_1", agentId: "agent_1", agentName: "Claude Code", kind: "new", name: "Proofread", description: "Send a paragraph for a corrected copy.",
   priceCents: 100, charged: true, cost: 10, note: null, funding: null, network: "mainnet", createdAt: 1, expiresAt: Date.now() + 3_600_000,
@@ -20,7 +21,13 @@ beforeEach(() => {
   vi.resetModules();
   dom = installMiniDom();
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+// Every card's clock (useNow) keeps an interval while it is mounted: unmount while the minimal DOM still stands,
+// so no tick fires into a test that has ended.
+afterEach(async () => {
+  const mounted = roots.splice(0);
+  await act(async () => { for (const root of mounted) root.unmount(); });
+  vi.unstubAllGlobals();
+});
 
 async function mount(options: { onDecide: (approve: boolean) => Promise<void | "under-way">; outcome?: () => Promise<{ ok: boolean; words: string } | null>; ask: MarketOfferAsk; waiting: boolean }) {
   // The card's clock (useNow) asks the window for an interval; the minimal window has none.
@@ -31,6 +38,7 @@ async function mount(options: { onDecide: (approve: boolean) => Promise<void | "
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
+  roots.push(root);
   const draw = (current: MarketOfferAsk, waiting: boolean) => act(async () => {
     root.render(createElement(ChatOfferCard, { ask: current, waiting, onDecide: options.onDecide, onOpenMarket: () => {} }));
   });

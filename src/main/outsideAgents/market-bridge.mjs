@@ -152,7 +152,8 @@ function localEndpoint(path) {
   return typeof path === "string" && (process.platform === "win32" ? /^\\\\\.\\pipe\\(?:LOCAL\\)?agenc-market-[a-f0-9]{32}$/.test(path)
     : path.startsWith("/") && Buffer.byteLength(path) <= 103);
 }
-function findDesktop(desktopData) {
+function findDesktop(desktopData) { return findDesktopRecord(desktopData)?.socket ?? null; }
+function findDesktopRecord(desktopData) {
   if (typeof desktopData !== "string" || !isAbsolute(desktopData)) return null;
   const uid = typeof process.getuid === "function" ? process.getuid() : -1;
   const owned = (path, kind) => {
@@ -167,7 +168,7 @@ function findDesktop(desktopData) {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     const socket = parsed?.socket;
     if (!localEndpoint(socket)) return null;
-    return socket;
+    return { socket, pid: parsed?.pid };
   } catch {
     return null;
   }
@@ -187,6 +188,8 @@ function runExternal(agent, desktopData, paired = null) {
   let pending = 0;
   let inputEnded = false;
   let closing = false;
+  /** Set once the bridge starts leaving for an update. */
+  let leaving = false;
 
   /** One HTTP request to Desktop's socket. Resolves with the status, headers and every JSON-RPC message in the answer. */
   function call(socket, method, path, { token = null, session = null, version = null, body = undefined } = {}) {
@@ -319,6 +322,7 @@ function runExternal(agent, desktopData, paired = null) {
     if (method === "ping") { write({ jsonrpc: "2.0", id, result: {} }); return; }
     if (method === "tools/list") { write({ jsonrpc: "2.0", id, result: { tools: paired ? [...OFFLINE.tools,connectionTool] : OFFLINE.tools } }); return; }
     if (method === "tools/call") {
+      if (leaving) { toolError(id, UPDATING); return; }
       pending += 1;
       try {
         const tool = message.params?.name;
@@ -357,6 +361,47 @@ function runExternal(agent, desktopData, paired = null) {
   });
   process.on("SIGTERM", () => void shutdown());
   process.on("SIGINT", () => void shutdown());
+  watchForUpdate(desktopData, () => pending === 0 && !closing, () => {
+    leaving = true;
+    // The agent may have closed stderr: that must not end the bridge before it tells Desktop it is leaving.
+    process.stderr.on("error", () => {});
+    try { process.stderr.write(`agenc-market-bridge: ${UPDATING}\n`); } catch { /* same */ }
+    void shutdown();
+  });
+}
+
+/** What an agent hears once its bridge starts leaving for an update. */
+const UPDATING = "AgenC is updating. Start the Market tools again when it is back.";
+
+/**
+ * This bridge runs from the app's own binary, so while it stays open it holds an update's bundle swap. When the
+ * Desktop that wrote `leaving.json` (it is quitting for an update) is gone and no newer Desktop has published a
+ * socket, the bridge leaves once no call is under way. The agent then sees its Market server end and starts it again
+ * (Claude Code: /mcp; Codex: a new session); the next start answers from the updated app. The announcement counts
+ * only when it is fresh (150 s), not from the future, and not older than this bridge.
+ */
+function watchForUpdate(desktopData, idle, leave, { everyMs = 1000, maxAgeMs = 150_000, skewMs = 5_000, now = Date.now, startedAt = Date.now() } = {}) {
+  if (typeof desktopData !== "string" || !isAbsolute(desktopData)) return;
+  const file = join(desktopData, "market-connect", "leaving.json");
+  const uid = typeof process.getuid === "function" ? process.getuid() : -1;
+  const check = () => {
+    try {
+      const stat = lstatSync(file);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 4096 || (process.platform !== "win32" && (stat.uid !== uid || (stat.mode & 0o077) !== 0))) return;
+      const record = JSON.parse(readFileSync(file, "utf8"));
+      if (!Number.isSafeInteger(record?.pid) || record.pid <= 0 || typeof record?.at !== "number" || !Number.isFinite(record.at)) return;
+      const age = now() - record.at;
+      if (age > maxAgeMs || age < -skewMs || record.at < startedAt) return;
+      try { process.kill(record.pid, 0); return; } catch (error) { if (error.code !== "ESRCH") return; }
+      // A desktop.json left by the Desktop that announced the update (it died before it unpublished) is not a new Desktop.
+      const published = findDesktopRecord(desktopData);
+      if (published !== null && published.pid !== record.pid) return;
+      if (!idle()) return;
+      leave();
+    } catch { /* no file, or one that is not ours: stay */ }
+  };
+  const timer = setInterval(check, everyMs);
+  timer.unref();
 }
 
 /** Inside Desktop's own terminal tab or chat: the socket and bearer come from the environment. */

@@ -85,8 +85,10 @@ function run(inspector, table, args) {
 }
 
 const compiler = spawnSync("cc", ["--version"]).status === 0;
+// On macOS the libproc stand-in cannot replace the real library, so these two run on Linux only; the Mac lab covers real libproc.
+const standIn = compiler && process.platform !== "darwin" ? false : process.platform === "darwin" ? "libproc cannot be replaced on macOS; the lab run covers the real one" : !compiler;
 
-test("bundle-processes skips processes it cannot inspect and still lists the ones in the bundle", { skip: !compiler }, () => {
+test("bundle-processes skips processes it cannot inspect and still lists the ones in the bundle", { skip: standIn }, () => {
   const dir = mkdtempSync(join(tmpdir(), "bp-build-"));
   try {
     const inspector = build(dir);
@@ -111,6 +113,30 @@ test("bundle-processes skips processes it cannot inspect and still lists the one
     // An error that is not one of those still fails the scan: an incomplete list must not pass as empty.
     const broken = run(inspector, table + "62314 !EIO\n", ["all", bundle]);
     assert.notEqual(broken.status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bundle-processes --path prints the kernel path of one process and leaves the other modes alone", { skip: standIn }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-build-"));
+  try {
+    const inspector = build(dir);
+    const bundle = join(dir, "AgenC.app");
+    mkdirSync(bundle);
+    const table = `101 ${bundle}/Contents/MacOS/AgenC\n62310 !ESRCH\n`;
+    const path = run(inspector, table, ["--path", "101"]);
+    assert.equal(path.status, 0, path.stderr);
+    assert.equal(path.stdout, `${bundle}/Contents/MacOS/AgenC\n`);
+    for (const args of [["--path", "62310"], ["--path", "999"], ["--path", "0"], ["--path", "1x"]]) {
+      const missing = run(inspector, table, args);
+      assert.equal(missing.status, 1, args.join(" "));
+      assert.equal(missing.stdout, "");
+    }
+    // The existing selector and listing still print only pids.
+    const listed = run(inspector, table, ["all", bundle]);
+    assert.equal(listed.stdout, "101\n");
+    assert.equal(run(inspector, table, ["101", bundle]).stdout, "101\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

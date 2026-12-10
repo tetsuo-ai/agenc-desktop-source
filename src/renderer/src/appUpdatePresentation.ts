@@ -75,8 +75,9 @@ export function sidebarUpdateCard(
   if (options.hasActiveWork === true) {
     return { kind: "relaunch", title: "Relaunch to update", detail: "Finish active tasks first", busy: false, blocked: true };
   }
-  // A refused or failed relaunch leaves its reason in the message.
-  return { kind: "relaunch", title: "Relaunch to update", detail: message.length > 0 ? message : label, busy: false, blocked: false };
+  // A refused or failed relaunch leaves its reason in the message. After an update that stayed staged, the card says why.
+  const held = state.lastAttemptNote?.trim() ?? "";
+  return { kind: "relaunch", title: "Relaunch to update", detail: message.length > 0 ? message : held.length > 0 ? held : label, busy: false, blocked: false };
 }
 
 /**

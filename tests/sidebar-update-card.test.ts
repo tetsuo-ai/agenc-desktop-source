@@ -35,6 +35,13 @@ describe("sidebar update card", () => {
     expect(sidebarUpdateCard({ ...downloaded, message: refused })).toMatchObject({ detail: refused, blocked: false });
   });
 
+  it("says why the last update stayed staged, unless a refusal has its own reason", () => {
+    const held = "The update did not install because a program was still using AgenC. Relaunch to try again.";
+    const downloaded = { ...base, status: "downloaded" as const, availableVersion: "0.1.7", canInstall: true, lastAttemptNote: held };
+    expect(sidebarUpdateCard(downloaded)).toMatchObject({ detail: held, blocked: false });
+    expect(sidebarUpdateCard({ ...downloaded, message: "Close terminal tabs first." })).toMatchObject({ detail: "Close terminal tabs first." });
+  });
+
   it("opens the download page for a copy that installs by hand", () => {
     const page = { ...base, status: "available" as const, availableVersion: "0.1.7", canDownload: true, installMode: "download-page" as const };
     expect(sidebarUpdateCard(page)).toEqual({ kind: "download-page", title: "Update available", detail: "v0.1.7", busy: false, blocked: false });

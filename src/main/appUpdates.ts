@@ -35,7 +35,8 @@ import { UpdateVersionStore } from "./updateVersionStore.js";
 import { inspectMacBundle, MAC_SYSTEM_TOOLS, stagingRoot, type MacBundleInstall } from "./macBundleInstall.js";
 import { MacBundleUpdater, tidyStaging } from "./macBundleUpdater.js";
 import { resolvePrivateCoreRuntime } from "./privateCoreRuntime.js";
-import { settleRelaunch } from "./macRelaunch.js";
+import { heldMessage, settleRelaunch } from "./macRelaunch.js";
+import { announceLeaving, clearLeaving } from "./outsideAgents/connect/leaving.js";
 import { LAUNCH_SNAPSHOT, type LaunchSnapshot } from "./launchSnapshot.js";
 import type { DownloadResponse } from "./updateDownload.js";
 import {
@@ -446,6 +447,7 @@ export async function createAppUpdater(options: CreateAppUpdaterOptions): Promis
   let openDownloadPage: (() => Promise<void>) | undefined;
   let downloadPageFallback = false;
   let installNote: string | undefined;
+  let lastAttemptNote: string | undefined;
   const log = options.log ?? createUpdaterLog(join(app.getPath("userData"), "updates.log"));
   const versionStore = new UpdateVersionStore(options.versionFile ?? join(app.getPath("userData"), "update-highest-version.json"), log);
   const linux = options.linuxInstall ?? { packageType: readPackageType, verifyDebInstall, debInstallerMissing: () => debInstallerMissing() };
@@ -499,8 +501,16 @@ export async function createAppUpdater(options: CreateAppUpdaterOptions): Promis
       const root = stagingRoot(macBundle.bundle);
       const profile = app.getPath("userData");
       const inspector = join(process.resourcesPath, "bundle-processes");
-      const { rollback } = await settleRelaunch({ root, version: app.getVersion(), log, install: { ...macBundle, profile, inspector } });
+      const { rollback, held } = await settleRelaunch({ root, version: app.getVersion(), log, install: { ...macBundle, profile, inspector } });
       if (rollback !== null) log.warn(`the update to ${rollback.failedVersion} was undone and ${rollback.restoredVersion} restored: ${rollback.reason}`);
+      if (held !== null) {
+        lastAttemptNote = heldMessage(held);
+        try {
+          log.warn(`the update to ${held.version} stayed staged because a program still ran from the app: ${held.holders.map(h => `pid ${h.pid} (${h.kind}, ${h.executable}, parent ${h.parent})`).join("; ") || "unknown"}`);
+        } catch { /* a log line never stops the updater */ }
+      }
+      // An announcement from the Desktop that just quit is over. Bridges started now must stay.
+      try { clearLeaving(join(profile, "market-connect")); } catch { /* the new Desktop clears it again when it publishes */ }
       await tidyStaging(root, app.getVersion());
       driver = new MacBundleUpdater({
         channel, currentVersion: app.getVersion(), install: macBundle, arch: process.arch === "x64" ? "x64" : "arm64",
@@ -513,6 +523,7 @@ export async function createAppUpdater(options: CreateAppUpdaterOptions): Promis
           return runtime.nodeCommand;
         },
         logFile: join(profile, "updates.log"), quit: () => app.quit(), rollback,
+        leaving: () => announceLeaving(app.getPath("userData")),
       });
       log.info(`updater armed: ${target}, ${channel.kind} channel ${channel.channel} at ${channel.url}, installs in the app over ` +
         `${macBundle.bundle} (falls back to ${page}), app ${app.getVersion()}`);
@@ -596,9 +607,16 @@ export async function createAppUpdater(options: CreateAppUpdaterOptions): Promis
   const preferencesFile = options.preferencesFile ?? join(app.getPath("userData"), "update-preferences.json");
   const { automaticChecks } = await readUpdatePreferences(preferencesFile);
   if (driver !== null && !automaticChecks) log.info("automatic checks are off; checking only when asked");
-  return new AppUpdateController({ ...options, driver, currentVersion: app.getVersion(), unavailableReason, channelKind, log,
+  const recoverInstall = options.recoverInstall;
+  return new AppUpdateController({ ...options, driver,
+    // An update quit that is called off ends the announcement to Market bridges.
+    recoverInstall: async () => {
+      try { clearLeaving(join(app.getPath("userData"), "market-connect")); } catch { /* the next start clears it */ }
+      await recoverInstall();
+    }, currentVersion: app.getVersion(), unavailableReason, channelKind, log,
     installMode, openDownloadPage, backgroundDownloads: true, downloadPageFallback,
     ...(installNote === undefined ? {} : { installNote }),
+    ...(lastAttemptNote === undefined ? {} : { lastAttemptNote }),
     automaticChecks, saveAutomaticChecks: enabled => writeUpdatePreferences(preferencesFile, { automaticChecks: enabled }),
     emit: (state: AppUpdateState) => {
       for (const window of BrowserWindow.getAllWindows()) {

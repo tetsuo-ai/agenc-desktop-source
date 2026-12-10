@@ -1,6 +1,6 @@
 // Print the PIDs whose current executable is at or below one of the paths.
 // proc_pidpath resolves the executable vnode even after its bundle is renamed.
-// No command lines, environment variables or process names are consulted.
+// No command lines, environment variables or process names are consulted. `--path <pid>` prints one process's path.
 #define _DARWIN_C_SOURCE
 #include <errno.h>
 #include <libproc.h>
@@ -41,6 +41,17 @@ int main(int argc, char **argv) {
         if (renamex_np(argv[2], argv[3], RENAME_SWAP) == 0) return 0;
         perror("bundle exchange");
         return 1;
+    }
+    // `--path <pid>` prints the kernel's executable path for one process. It names what a process is without
+    // reading its command line, environment or title. No output and status 1 when it cannot be read.
+    if (argc == 3 && strcmp(argv[1], "--path") == 0) {
+        char *end;
+        long pid = strtol(argv[2], &end, 10);
+        if (*end || pid <= 0 || pid > INT_MAX) return 1;
+        char executable[PROC_PIDPATHINFO_MAXSIZE];
+        if (proc_pidpath((pid_t)pid, executable, sizeof(executable)) <= 0) return 1;
+        printf("%s\n", executable);
+        return 0;
     }
     if (argc < 3) return 1;
     int count = argc - 2;

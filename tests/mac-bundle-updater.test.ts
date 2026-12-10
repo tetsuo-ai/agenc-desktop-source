@@ -79,7 +79,7 @@ function signedManifest(files: readonly { url: string; bytes: Buffer; size?: num
 
 async function lab(options: {
   image?: { identifier?: string; version?: string; signature?: "bad"; quarantine?: boolean; twoApps?: boolean };
-  served?: Buffer; manifestFiles?: readonly { url: string; bytes: Buffer }[]; rollback?: boolean;
+  served?: Buffer; manifestFiles?: readonly { url: string; bytes: Buffer }[]; rollback?: boolean; leaving?: () => void;
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), "agenc-mac-updater-"));
   roots.push(root);
@@ -113,6 +113,7 @@ async function lab(options: {
     fetcher, download, tools, log, launch, pid: 4242, helperRuntime: () => process.execPath,
     inspector: join(root, "bundle-processes"), profile: join(root, "profile"),
     logFile: join(root, "updates.log"), quit, startHelper: startHelper as never,
+    ...(options.leaving === undefined ? {} : { leaving: options.leaving }),
     rollback: options.rollback === true ? { failedVersion: "0.2.0", restoredVersion: "0.1.0", reason: "quit before it finished starting", at: "" } : null,
   });
   const updater = make();
@@ -302,6 +303,32 @@ describe("macOS bundle updater", () => {
     });
     expect(f.quit).toHaveBeenCalledTimes(1);
     expect(f.startHelper.mock.invocationCallOrder[0]!).toBeLessThan(f.quit.mock.invocationCallOrder[0]!);
+    // The helper waits for programs that leave late, up to 30 seconds.
+    expect(f.started[0]!.busyWaitMs).toBe(30_000);
+  });
+
+  it("tells Market bridges to leave after the helper runs and before the app quits, and clears an old held record", async () => {
+    const leaving = vi.fn();
+    const f = await lab({ leaving });
+    await f.updater.checkForUpdates();
+    await f.updater.downloadUpdate();
+    await mkdir(f.staging, { recursive: true });
+    await writeFile(join(f.staging, "held.json"), "{}");
+    await f.updater.quitAndInstall();
+    await expect(stat(join(f.staging, "held.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(leaving).toHaveBeenCalledTimes(1);
+    expect(f.startHelper.mock.invocationCallOrder[0]!).toBeLessThan(leaving.mock.invocationCallOrder[0]!);
+    expect(leaving.mock.invocationCallOrder[0]!).toBeLessThan(f.quit.mock.invocationCallOrder[0]!);
+  });
+
+  it("does not tell them when the helper cannot start", async () => {
+    const leaving = vi.fn();
+    const f = await lab({ leaving });
+    await f.updater.checkForUpdates();
+    await f.updater.downloadUpdate();
+    f.startHelper.mockRejectedValueOnce(new Error("The relaunch helper did not start"));
+    await expect(f.updater.quitAndInstall()).rejects.toThrow();
+    expect(leaving).not.toHaveBeenCalled();
   });
 
   it("does not quit when the helper cannot start", async () => {

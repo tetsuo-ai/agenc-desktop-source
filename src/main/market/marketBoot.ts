@@ -158,7 +158,7 @@ export function walletServiceEnv(
  *
  * The first is the public store agenc.ag serves deliveries and listing
  * descriptions from; the second is agenc.ag's signed upload route for a
- * worker's result. `AGENC_WALLET_DELIVERY_STORE=off` goes without both.
+ * worker's result. The third is the marketplace registry the AgenC kit publishes to, read only. `AGENC_WALLET_DELIVERY_STORE=off` goes without all three.
  */
 // The address lives in src/shared/deliveryStore.ts, which the ruling app reads too.
 

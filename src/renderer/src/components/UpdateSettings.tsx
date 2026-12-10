@@ -80,6 +80,10 @@ export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
           <p className="app-updates-message" aria-live="polite">{explanation}</p>
         )}
 
+        {downloaded && state?.lastAttemptNote != null && state.lastAttemptNote.trim().length > 0 && (
+          <p className="app-updates-message" aria-live="polite" data-update-held>{state.lastAttemptNote}</p>
+        )}
+
         {state?.channelKind === "test" && (
           <p className="app-updates-message is-error">
             Test update channel: this build follows a local lab feed, not the public release channel.

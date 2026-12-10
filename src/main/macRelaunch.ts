@@ -41,6 +41,12 @@ export interface RelaunchParameters {
    * Grace after a crash and between TERM and KILL. Clean exits get the full confirmation deadline.
    */
   readonly graceMs: number;
+  /** How long to wait for programs of either bundle to quit after the app did. Default 30 seconds. */
+  readonly busyWaitMs?: number;
+  /** Where the helper writes what held the update. Default: held.json in the staging folder. */
+  readonly heldFile?: string;
+  /** Reads a process's parent and executable. Default /bin/ps; a lab can name a fake. */
+  readonly ps?: string;
   readonly profile: string;
   /** Reads kernel executable paths. It runs from outside both bundles during the swap. */
   readonly inspector: string;
@@ -52,6 +58,67 @@ export interface RollbackRecord {
   readonly restoredVersion: string;
   readonly reason: string;
   readonly at: string;
+}
+
+/** One program that still ran from a bundle when the helper gave up. Never arguments or environment. */
+export interface HeldProgram {
+  readonly pid: number;
+  readonly ppid: number;
+  /** The executable's path relative to its bundle. */
+  readonly executable: string;
+  /** The parent's kernel program name. */
+  readonly parent: string;
+  readonly kind: "agent" | "other";
+}
+
+/** Written when the update stayed staged because a program still ran from the bundle. */
+export interface HeldRecord {
+  readonly version: string;
+  readonly from: string;
+  readonly kinds: readonly ("agent" | "other" | "unknown")[];
+  readonly holders: readonly HeldProgram[];
+  readonly at: string;
+}
+
+const HELD_KINDS = ["agent", "other", "unknown"] as const;
+const MAX_HOLDERS = 20;
+
+function safeText(value: unknown, max = 64): string {
+  return typeof value === "string" ? value.replace(/[^A-Za-z0-9 ._()/-]/g, "").slice(0, max) : "";
+}
+
+function pidField(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 0x7fffffff ? value : 0;
+}
+
+/** Reads what the helper left, whatever is in the file: known kinds, at most 20 short holders, plain strings. */
+export function cleanHeldRecord(value: unknown): HeldRecord | null {
+  if (value === null || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.version !== "string" || !isValidVersion(raw.version)) return null;
+  const kinds = Array.isArray(raw.kinds) ? HELD_KINDS.filter(kind => (raw.kinds as unknown[]).includes(kind)) : [];
+  const holders = (Array.isArray(raw.holders) ? raw.holders.slice(0, MAX_HOLDERS) : []).flatMap((entry: unknown): HeldProgram[] => {
+    if (entry === null || typeof entry !== "object") return [];
+    const item = entry as Record<string, unknown>;
+    const pid = pidField(item.pid);
+    if (pid === 0 && item.pid !== 0) return [];
+    return [{ pid, ppid: pidField(item.ppid), executable: safeText(item.executable) || "unknown", parent: safeText(item.parent) || "unknown",
+      kind: item.kind === "agent" ? "agent" : "other" }];
+  });
+  return { version: raw.version, from: typeof raw.from === "string" && isValidVersion(raw.from) ? raw.from : "", kinds, holders,
+    at: typeof raw.at === "string" ? raw.at.replace(/[^0-9TZ:.-]/g, "").slice(0, 40) : "" };
+}
+
+/** The one plain line the app shows after an update stayed staged. */
+export function heldMessage(held: Pick<HeldRecord, "kinds">): string {
+  if (held.kinds.length === 1 && held.kinds[0] === "agent") {
+    return "The update did not install because an agent connected to Market was still using AgenC. " +
+      "Close that agent's session, then relaunch to try again.";
+  }
+  if (held.kinds.length === 1 && held.kinds[0] === "unknown") {
+    return "The update did not install because AgenC could not check which programs were still using it. Relaunch to try again.";
+  }
+  return "The update did not install because a program was still using AgenC. Relaunch to try again.";
 }
 
 /** Written by the helper just before it starts the new version. */
@@ -66,13 +133,14 @@ export interface SwapRecord {
 
 /** Files the updater and its helper keep in the staging folder. */
 export function relaunchFiles(root: string): {
-  readonly swapFile: string; readonly startedFile: string; readonly rollbackFile: string;
+  readonly swapFile: string; readonly startedFile: string; readonly rollbackFile: string; readonly heldFile: string;
   readonly previous: string; readonly failed: string; readonly script: string;
 } {
   return {
     swapFile: join(root, "swap.json"),
     startedFile: join(root, "started.json"),
     rollbackFile: join(root, "rollback.json"),
+    heldFile: join(root, "held.json"),
     previous: join(root, "previous"),
     failed: join(root, "failed"),
     script: join(root, "relaunch-helper.mjs"), // Only cleaned up for older updaters.
@@ -145,9 +213,14 @@ export async function settleRelaunch(options: {
   readonly version: string;
   readonly install?: { readonly bundle: string; readonly executable: string; readonly profile: string; readonly inspector: string };
   readonly log?: { warn(message: string): void };
-}): Promise<{ readonly rollback: RollbackRecord | null }> {
-  if (!(await lstat(resolve(options.root)).catch(() => null))?.isDirectory()) return { rollback: null };
+}): Promise<{ readonly rollback: RollbackRecord | null; readonly held: HeldRecord | null }> {
+  if (!(await lstat(resolve(options.root)).catch(() => null))?.isDirectory()) return { rollback: null, held: null };
   const files = relaunchFiles(options.root);
+  // Read once, then removed: the line shows for this launch, and a later install starts clean.
+  const heldRecord = await readRecord<HeldRecord>(files.heldFile);
+  await rm(files.heldFile, { force: true }).catch(() => undefined);
+  const cleaned = cleanHeldRecord(heldRecord);
+  const held = cleaned !== null && isValidVersion(options.version) && compareVersions(cleaned.version, options.version) > 0 ? cleaned : null;
   const swap = await readRecord<SwapRecord>(files.swapFile);
   const install = options.install;
   // A slow winner may report after its outgoing helper timed out. A live
@@ -173,5 +246,5 @@ export async function settleRelaunch(options: {
     rollback = null;
   }
   await removeEmptyStagingRoot(options.root).catch(() => undefined);
-  return { rollback };
+  return { rollback, held };
 }
