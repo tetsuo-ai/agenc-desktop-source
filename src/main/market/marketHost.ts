@@ -97,6 +97,7 @@ import {
   type BackgroundServiceManager,
   type BackgroundSpec,
 } from "./marketBackground.js";
+import { withAutoTurnedDownWords } from "../../shared/deliveryUnread.js";
 import { plainJobFailure, stoppedJobLine, withFailureReasons } from "./jobFailure.js";
 import { providerName } from "./jobKeys.js";
 import { practiceOfferRefusal, presentRoomStates, roomCheckText, roomPassedSince, RoomNotReadyLines, roomNotReadyText, roomTakeRefusal, withTakeWords } from "./roomNotReady.js";
@@ -108,7 +109,8 @@ import { earningFile, EARNING_WORDS, type EarningChoice } from "./marketEarning.
 import { PAID_JOB_KEY_MISSING } from "./paidJobModel.js";
 import { marketJobRoomsDir } from "./marketRooms.js";
 import { MarketCallBook } from "./marketCalls.js";
-import type { PolicyView } from "./clientPolicy.js";
+import { walletPolls, type PolicyView } from "./clientPolicy.js";
+import type { SharedReadsLink, SharedReadsState } from "./sharedReadsLink.js";
 import { heldBriefs } from "./heldBriefs.js";
 import { MarketOffers, type WalletInstance } from "./marketOffers.js";
 
@@ -411,6 +413,8 @@ export interface MarketHostDeps {
   readonly ownConnection?: OwnConnectionStore;
   /** The refresh rates AgenC's server asks for. Absent: the built-in defaults. */
   readonly clientPolicy?: ClientPolicyPort;
+  /** Shared Market reads: the person's switch and what the wallet is told (sharedReadsLink.ts). */
+  readonly sharedReads?: SharedReadsLink;
   /**
    * The person's service manager, which keeps the wallet running while an
    * agent takes jobs and the app is closed. Null or absent: earning stops
@@ -1312,7 +1316,10 @@ export class MarketHost {
     this.#places = readPlaces(deps.userDataPath);
     this.#paused = readPaused(deps.userDataPath);
     this.#notBack = readNotBack(deps.userDataPath);
-    this.#unsubscribePolicy = deps.clientPolicy?.subscribe(() => this.#deps.onState(this.state));
+    this.#unsubscribePolicy = deps.clientPolicy?.subscribe(() => {
+      this.#deps.onState(this.state);
+      this.#pushPolls();
+    });
     this.calls = new MarketCallBook(join(deps.userDataPath, "market-calls.json"), (line) => this.#deps.log(line));
     heldBriefs.useFile(join(deps.userDataPath, "market-held-briefs.json"));
     const ownerCall = async <M extends WalletMethod>(method:M,params:import("../../vendor/agenc-wallet/protocol.js").MethodParams<M>) => {
@@ -1524,6 +1531,41 @@ export class MarketHost {
     this.#status = status;
     this.#message = message;
     this.#deps.onState(this.state);
+    // A wallet that just became ready has not heard the pace yet.
+    if (status === "ready") this.#pushPolls();
+    else this.#lastPolls = "";
+  }
+
+  /** What the person sees now, as the screens report it. Unknown means yes. */
+  #presence: { visible: boolean; looking: boolean } = { visible: true, looking: true };
+  #lastPolls = "";
+
+  /** The screens say whether the window is on screen and whether Market or Earns is open in it. */
+  setPresence(presence: { visible: boolean; looking: boolean }): void {
+    const next = { visible: presence.visible === true, looking: presence.visible === true && presence.looking === true };
+    if (next.visible === this.#presence.visible && next.looking === this.#presence.looking) return;
+    this.#presence = next;
+    this.#pushPolls();
+  }
+
+  /**
+   * The pace AgenC's server asked for (`ClientPolicy`, read with this install's one id) and what the person
+   * sees, for the wallet's own housekeeping and Earns scan (`polls.set`). Only a running wallet is told: this
+   * never starts one. Off AgenC's connection the server asks for nothing and the wallet keeps its own pace;
+   * only what the person sees goes on. An older wallet that does not know the call is left as it is.
+   */
+  #pushPolls(): void {
+    if (this.#running === null || this.#status !== "ready") return;
+    const policy = this.#deps.clientPolicy;
+    const view = policy !== undefined && this.#onAgencConnection() ? policy.view() : null;
+    const params = walletPolls(view, this.#presence);
+    const text = JSON.stringify(params);
+    if (text === this.#lastPolls) return;
+    this.#lastPolls = text;
+    void this.#callWallet("polls.set", params).then(
+      (answer) => { if (!answer.ok) this.#lastPolls = ""; },
+      () => { this.#lastPolls = ""; },
+    );
   }
 
   /**
@@ -1814,6 +1856,7 @@ export class MarketHost {
     this.#jobFailure = null;
     this.#roomNotReady.reset();
     this.#set("ready");
+    this.#deps.sharedReads?.attach((method, params) => this.call(method, params));
     // Real money that runs with other jobs than Settings now says (an earlier
     // build's, a change while it was away) is brought in line, never mid-job.
     if (network === "mainnet") void this.#settleEarning();
@@ -2533,7 +2576,9 @@ export class MarketHost {
       return this.offers.serialized(agentId, () => this.#ownerCall(method, params));
     }
     const answer = await this.#ownerCall(method, params);
-    return method === "jobs.list" || method === "jobs.get" ? this.#withFailureReasons(answer) : answer;
+    if (method !== "jobs.list" && method !== "jobs.get") return answer;
+    const words = answer.ok ? ({ ...answer, result: withAutoTurnedDownWords(answer.result) } as MarketCallResult) : answer;
+    return this.#withFailureReasons(words);
   }
 
   /**
@@ -3267,6 +3312,15 @@ export class MarketHost {
     if (!this.#unconnectedChild) await this.#shutdown();
     this.#restarts = 0;
     await this.ensureStarted();
+  }
+
+  /** Settings > Market: the shared-reads switch, and whether AgenC's server offers them now. */
+  sharedReadsState(): SharedReadsState {
+    return this.#deps.sharedReads?.state() ?? { enabled: true, offered: false };
+  }
+
+  setSharedReads(on: boolean): SharedReadsState {
+    return this.#deps.sharedReads?.setEnabled(on) ?? { enabled: true, offered: false };
   }
 
   /** Settings > Market: where the person's own Solana connection comes from, by host only. */

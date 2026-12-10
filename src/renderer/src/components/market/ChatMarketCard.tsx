@@ -9,6 +9,7 @@
  * with a Retry. Never a grey button and one static line.
  */
 
+import { jobTitle } from "../../../../shared/jobTitle.js";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ApprovalView, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { setupCardId, type MarketOfferAsk, type WorkerSetupCard } from "../../../../shared/market.js";
@@ -168,7 +169,7 @@ function recordTitle(card: { readonly kind: "approval"; readonly approval: Appro
     const verb = card.quote.action === "claim" ? "take a paid job" : card.quote.action === "submit" ? "hand in a paid job" : "give a paid job back";
     // rt16-a 4: whose it was and what it was about, the same before and after a relaunch.
     const who = card.agentName?.trim() || "Your agent";
-    const what = recordRequestWords(card.quote.job.title);
+    const what = recordRequestWords(jobTitle(card.quote.job.title));
     return `${who} asked to ${verb}${what !== null ? `: ${what}` : ""}`;
   }
   // Named as the other records are (real test 7: "Your agent asked to set up" beside "My assistant asked to ...").

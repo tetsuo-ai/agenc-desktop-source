@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  agencPolicyUrl, ClientPolicy, DEFAULT_POLL_SECONDS, parsePolicyBody, parsePolicyHeaders, retryAfterSeconds, type PolicyView,
+  agencPolicyUrl, ClientPolicy, DEFAULT_POLL_SECONDS, parsePolicyBody, parsePolicyHeaders, parseSharedReads, retryAfterSeconds, safeSharedBase, walletPolls, type PolicyView,
 } from "./clientPolicy.js";
 
 const BODY = {
@@ -183,7 +183,7 @@ describe("the day's allowance used up", () => {
   it("only polls are slowed: the view has no say over what the person starts", () => {
     const h = harness([]);
     h.policy.noteLimited(10, true);
-    expect(Object.keys(h.policy.view()).sort()).toEqual(["backgroundPolling", "seconds", "slower"]);
+    expect(Object.keys(h.policy.view()).sort()).toEqual(["backgroundPolling", "seconds", "sharedReads", "slower"]);
   });
 });
 
@@ -198,7 +198,7 @@ describe("an older server, or no answer: the built-in defaults", () => {
     const h = harness([answer]);
     h.policy.start();
     await h.policy.read();
-    expect(h.policy.view()).toEqual({ seconds: DEFAULT_POLL_SECONDS, backgroundPolling: true, slower: false });
+    expect(h.policy.view()).toEqual({ seconds: DEFAULT_POLL_SECONDS, backgroundPolling: true, sharedReads: { enabled: false, baseUrl: null }, slower: false });
     expect(h.views).toEqual([]);
     // It tries again later, with growing waits, and a later good answer is used.
     expect(h.timers.at(-1)?.ms).toBeGreaterThanOrEqual(30_000);
@@ -240,5 +240,69 @@ describe("over real HTTP", () => {
     await policy.read();
     expect(policy.view().seconds).toEqual(DEFAULT_POLL_SECONDS);
     policy.stop();
+  });
+});
+
+describe("what the wallet is told", () => {
+  const view = (over: Partial<PolicyView> = {}): PolicyView => ({
+    seconds: { ...DEFAULT_POLL_SECONDS, walletTick: 200, history: 600 }, backgroundPolling: true, slower: false, sharedReads: { enabled: false, baseUrl: null }, ...over,
+  });
+
+  it("passes the server's walletTick, history and backgroundPolling, with what the person sees", () => {
+    expect(walletPolls(view(), { visible: true, looking: true })).toEqual({
+      walletTickSeconds: 200, historySeconds: 600, backgroundPolling: true, visible: true, looking: true,
+    });
+    expect(walletPolls(view({ backgroundPolling: false }), { visible: false, looking: false })).toMatchObject({ backgroundPolling: false, visible: false, looking: false });
+  });
+
+  it("a hidden window is never looking", () => {
+    expect(walletPolls(view(), { visible: false, looking: true }).looking).toBe(false);
+  });
+
+  it("off AgenC's connection only what the person sees goes on", () => {
+    expect(walletPolls(null, { visible: true, looking: false })).toEqual({ visible: true, looking: false });
+  });
+
+  it("the slower pace after the day's allowance is used reaches the wallet", () => {
+    const policy = new ClientPolicy({ url: () => "https://example.test/p", enabled: () => true, now: () => Date.parse("2026-12-07T12:00:00Z") });
+    policy.noteLimited(undefined, true);
+    const slower = walletPolls(policy.view(), { visible: true, looking: true });
+    expect(slower.walletTickSeconds).toBe(DEFAULT_POLL_SECONDS.walletTick * 4);
+    expect(slower.historySeconds).toBe(DEFAULT_POLL_SECONDS.history * 4);
+  });
+});
+
+describe("shared reads in the policy", () => {
+  it("takes the offer and keeps the storefront origin only when it is AgenC's own over https", async () => {
+    const h = harness([json({ ...BODY, sharedReads: { version: 1, enabled: true, baseUrl: "https://reads.agenc.tech/x?y=1", events: true } })]);
+    h.policy.start();
+    await h.policy.read();
+    expect(h.policy.view().sharedReads).toEqual({ enabled: true, baseUrl: "https://reads.agenc.tech" });
+  });
+
+  it("is off until the server says so, and an older server's answer leaves it off", async () => {
+    const h = harness([json(BODY)]);
+    expect(h.policy.view().sharedReads).toEqual({ enabled: false, baseUrl: null });
+    h.policy.start();
+    await h.policy.read();
+    expect(h.policy.view().sharedReads).toEqual({ enabled: false, baseUrl: null });
+  });
+
+  it("drops a storefront address that is not AgenC's, not https, or carries a login", () => {
+    for (const bad of ["https://evil.example.com", "http://marketplace.agenc.tech", "https://u:p@marketplace.agenc.tech", "javascript:alert(1)", "agenc.tech", 5, null]) {
+      expect(safeSharedBase(bad)).toBeNull();
+    }
+    expect(safeSharedBase("https://marketplace.agenc.tech")).toBe("https://marketplace.agenc.tech");
+    expect(safeSharedBase("https://agenc.ag/a")).toBe("https://agenc.ag");
+  });
+
+  it("ignores a sharedReads field that is not the shape and tells the screens when the offer changes", async () => {
+    expect(parseSharedReads("yes")).toBeUndefined();
+    expect(parseSharedReads({ enabled: "yes" })).toBeUndefined();
+    expect(parseSharedReads({ enabled: false })).toEqual({ enabled: false, baseUrl: null });
+    const h = harness([json({ ...BODY, sharedReads: { enabled: true, baseUrl: null } })]);
+    h.policy.start();
+    await h.policy.read();
+    expect(h.views.at(-1)?.sharedReads.enabled).toBe(true);
   });
 });

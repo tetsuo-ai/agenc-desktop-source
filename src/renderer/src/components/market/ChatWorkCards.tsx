@@ -8,6 +8,7 @@
  * lines in cents, everything else behind Details, and the end in place.
  */
 
+import { beginDecisionWatch } from "../../readGate.js";
 import { useState, type ReactNode } from "react";
 import type { Money, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { jobRoomSize, paidSetupSteps, setupCardId, type WorkerSetupCard } from "../../../../shared/market.js";
@@ -133,7 +134,8 @@ export function ChatWorkCard({ quote, waiting, onOpenMarket, job: worked }: {
     if (!guard.take()) return;
     if (approve) setPhase({ kind: "working" });
     try {
-      await marketCall("work.decide", { id: quote.id, approve });
+      const endWatch = beginDecisionWatch();
+      try { await marketCall("work.decide", { id: quote.id, approve }); } finally { endWatch(); }
       // The wallet's yes to a take comes once its claim is confirmed: only then "Job taken" (0.1.23).
       const words = approve ? doneWords(quote.action, job.cleanup === true && quote.action === "release") : "You said no. Nothing was done.";
       ended.set(quote.id, { ok: approve, words });

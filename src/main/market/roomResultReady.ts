@@ -17,6 +17,7 @@
  * while the result still waits.
  */
 
+import { jobTitle } from "../../shared/jobTitle.js";
 import type { WalletEvent } from "../../vendor/agenc-wallet/protocol.js";
 import type { AgentView, WorkerQuote, WorkerJobView } from "../../vendor/agenc-wallet/types.js";
 import type { ChatCards } from "./chatCards.js";
@@ -215,7 +216,7 @@ export function createRoomResultWatch(deps: RoomResultWatchDeps) {
       if (quote === null) { nextRead = Math.min(nextRead, again); continue; }
       raised.set(quote.id, { task: held.task, result: held.resultHash ?? null, expiresAt: quote.expiresAt });
       deps.cards.note(quote.id, chatOfJob(held.task));
-      deps.answers.asked(quote.id, agent.id, "submit", `Submit room result: ${quote.job.title}`, quote.expiresAt, workFigures(quote)?.words);
+      deps.answers.asked(quote.id, agent.id, "submit", `Submit room result: ${jobTitle(quote.job.title)}`, quote.expiresAt, workFigures(quote)?.words);
     }
     // Look again while a room works, and when a raised card runs out unanswered.
     const soonest = [...raised.values()].reduce((least, entry) => Math.min(least, entry.expiresAt + 1_000 - clock), Infinity);

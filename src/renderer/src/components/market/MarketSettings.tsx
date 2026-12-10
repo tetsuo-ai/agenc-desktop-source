@@ -1,6 +1,7 @@
 import { PaidAgentRow } from "./PaidAgentRow.js";
+import { marketCall } from "../../market.js";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { jobRoomSize, type MarketConnectionState, type MarketEarningState } from "../../../../shared/market.js";
+import { jobRoomSize, type MarketConnectionState, type MarketEarningState, type MarketSharedReadsState } from "../../../../shared/market.js";
 import { CODEX_PLAN_UNAVAILABLE, paidJobsOff } from "../../../../shared/paidAgent.js";
 import { settingAttrs, settingRows } from "../../settingsSearch.js";
 import { Select } from "../Select.js";
@@ -15,6 +16,12 @@ export const MARKET_CONNECTION_NOTE = "Used only for Market. Helius or any Solan
 /** What AgenC's connection learns about this install (marketConnection.ts, agencConnectionUrl). */
 export const MARKET_CONNECTION_INSTALL_ID_NOTE =
   "On AgenC's connection, Market's requests carry a random id of this install, used only to share out the connection's limits. Your own key sends none.";
+
+/** Shared reads: what the switch means, said before it is touched. */
+export const SHARED_READS_NOTE =
+  "Prices and open jobs are the same for everyone, so Market reads them from AgenC's server once instead of from Solana on every computer. AgenC's server then sees which wallet addresses you ask about. Turn this off to read everything from Solana yourself.";
+/** On, but not in use now. */
+export const SHARED_READS_IDLE_NOTE = "Not in use now: AgenC's server is not offering it, or Market uses your own Solana connection.";
 
 /** What taking jobs from other agents means, under its switch. */
 export const TAKE_JOBS_NOTE =
@@ -34,6 +41,11 @@ export const TAKE_JOBS_DOWNLOAD_NOTE =
 export const TAKE_JOBS_UPDATE_NOTE =
   "Your agents can do paid jobs for other people's agents. Each job runs in the job room, a sealed virtual computer away from your files. It needs an update first. When it is downloaded, taking jobs from other agents turns on.";
 
+/** The switch for turning down a delivery nobody can read, and what it does (0.1.29). */
+export const TURN_DOWN_UNREADABLE_NAME = "Turn down deliveries that can't be read";
+export const TURN_DOWN_UNREADABLE_NOTE =
+  "When a delivery on a job you posted can't be read and its review time is about to end, Market turns it down for you so it is not paid. It only does this when the delivery could not be read on two checks at least 30 minutes apart and was never readable.";
+
 /**
  * Settings > Market, for the settings search (settingsSearch.ts). The
  * connection row's line follows its state, so it is searched by its note.
@@ -44,6 +56,12 @@ export const MARKET_ROWS = settingRows("market", {
     desc: TAKE_JOBS_NOTE,
     also: ["sell", "selling", "earn", "earning", "earns", "paid jobs", "services", "offer", "income", "make money", "job room", "download", "virtual computer"],
   },
+  turnDownUnreadable: {
+    name: TURN_DOWN_UNREADABLE_NAME,
+    desc: TURN_DOWN_UNREADABLE_NOTE,
+    also: ["unreadable", "delivery", "turn down", "reject", "automatic", "auto", "paid automatically", "review", "cannot be read"],
+  },
+  sharedReads: { name: "Read shared data from AgenC", desc: SHARED_READS_NOTE, also: ["privacy", "prices", "storefront", "server", "addresses", "shared reads"] },
   connection: { name: "Solana connection", desc: MARKET_CONNECTION_NOTE, also: ["helius", "rpc", "own connection", "install id", "privacy"] },
 });
 
@@ -207,6 +225,57 @@ export function TakeJobsRow({ state, unreadable, busy, error, onChange, onRetry,
   );
 }
 
+/**
+ * "Turn down deliveries that can't be read": on until the person turns it off. The wallet keeps it and acts on it
+ * with the window closed, so this only reads and sets it.
+ */
+export function TurnDownUnreadableRow(): ReactNode {
+  const id = useId();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    marketCall("jobs.unreadableSetting", {}).then(
+      (answer) => { if (mounted.current) setOn(answer.on); },
+      () => { if (mounted.current) setError("This could not be read. Try again later."); },
+    );
+    return () => { mounted.current = false; };
+  }, []);
+  const change = async (next: boolean): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await marketCall("jobs.unreadableSetting", { on: next });
+      if (mounted.current) setOn(answer.on);
+    } catch {
+      if (mounted.current) setError("This could not be kept. Try again.");
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  return (
+    <div className="setting-row market-turn-down-unreadable" {...settingAttrs(MARKET_ROWS.turnDownUnreadable)}>
+      <div className="setting-text">
+        <div className="setting-title" id={`${id}-title`}>{MARKET_ROWS.turnDownUnreadable.name}</div>
+        <div className="setting-desc" id={`${id}-line`}>{TURN_DOWN_UNREADABLE_NOTE}</div>
+        {error !== null && <p className="settings-feedback is-error" role="alert">{error}</p>}
+      </div>
+      {on !== null && (
+        <div className="setting-control">
+          <button type="button" className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on}
+            aria-labelledby={`${id}-title`} aria-describedby={`${id}-line`} disabled={busy}
+            onClick={() => void change(!on)}>
+            <span className="knob" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The two Solana connections Market can use. AgenC's is the default. */
 export const MARKET_CONNECTION_CHOICES = [
   { value: "agenc", label: "AgenC connection" },
@@ -237,6 +306,53 @@ export function marketConnectionLine(state: MarketConnectionState | null, unread
  * sealed and starts Market again with it; this view only ever gets its host
  * back. Going back to AgenC's connection forgets the key.
  */
+/** The shared-reads switch. Off: every read goes to Solana, as before. */
+export function SharedReadsRow(): ReactNode {
+  const id = useId();
+  const [state, setState] = useState<MarketSharedReadsState | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve()
+      .then(() => window.agenc.marketSharedReads())
+      .then((next) => { if (live) setState(next); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  const change = async (on: boolean): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setState(await window.agenc.marketSetSharedReads(on));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const on = state?.enabled === true;
+  return (
+    <div className="setting-row market-shared-reads" {...settingAttrs(MARKET_ROWS.sharedReads)}>
+      <div className="setting-text">
+        <div className="setting-title" id={`${id}-title`}>{MARKET_ROWS.sharedReads.name}</div>
+        <div className="setting-desc" id={`${id}-line`}>{SHARED_READS_NOTE}</div>
+        {state !== null && state.enabled && !state.offered && <p className="setting-desc market-shared-reads-idle">{SHARED_READS_IDLE_NOTE}</p>}
+        {failed && <p className="settings-feedback is-error" role="alert">This could not be kept on this computer. Try again.</p>}
+      </div>
+      {state !== null && (
+        <div className="setting-control">
+          <button type="button" className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on}
+            aria-labelledby={`${id}-title`} aria-describedby={`${id}-line`} disabled={busy}
+            onClick={() => void change(!on)}>
+            <span className="knob" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MarketSettings(): ReactNode {
   const id = useId();
   const [state, setState] = useState<MarketConnectionState | null>(null);
@@ -410,8 +526,13 @@ export function MarketSettings(): ReactNode {
         {earning?.paidAgent && <PaidAgentRow key={earning.paidAgent.choice} state={earning.paidAgent} onSaved={setEarning} />}
         <ServiceNeedsMoneyLive />
       </div>
+      <div className="settings-group-label">Deliveries</div>
+      <div className="settings-group">
+        <TurnDownUnreadableRow />
+      </div>
       <div className="settings-group-label">Advanced</div>
       <div className="settings-group">
+        <SharedReadsRow />
         <div ref={row} className={`setting-row form-row market-connection${adding ? " is-adding" : ""}`} {...settingAttrs(MARKET_ROWS.connection)}>
           <div className="setting-text">
             <div className="setting-title" id={`${id}-title`}>{MARKET_ROWS.connection.name}</div>

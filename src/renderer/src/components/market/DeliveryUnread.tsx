@@ -1,6 +1,6 @@
 import { formatWait } from "../../../../vendor/agenc-wallet/format.js";
 import { DELIVERY_UNREAD_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
-import { decidedUnread, UNREAD_DECISION, unreadDecisionWords } from "../../../../shared/deliveryUnread.js";
+import { decidedUnread, deliveryReadWarning, UNREADABLE_ASKS_NOTE, UNREADABLE_AUTO_NOTE, UNREAD_DECISION, unreadDecisionWords } from "../../../../shared/deliveryUnread.js";
 
 export { decidedUnread, UNREAD_DECISION };
 
@@ -58,5 +58,22 @@ export function DeliveryUnread({ job, privateDelivery = false, onTryAgain, busy 
         {again && <> <button type="button" className="market-link" disabled={busy} onClick={onTryAgain}>Try again</button></>}
       </p>
     </>
+  );
+}
+
+/**
+ * The wallet looked at this delivery and it cannot be read (404 or 410, empty, or not its fingerprint): said on the
+ * job's card with when it is paid by itself, and that Market turns it down shortly before when the setting is on.
+ * Shown beside a delivery that was read, too: it may be that a copy was read while another place is gone.
+ */
+export function DeliveryReadWarning({ job }: { readonly job: JobView }) {
+  const words = deliveryReadWarning(job);
+  if (words === null) return null;
+  return (
+    <p className="market-warn" role="alert">
+      {words}
+      {job.deliveryRead?.autoTurnDown === true && <> {UNREADABLE_AUTO_NOTE}</>}
+      {job.deliveryRead?.asksChanges === true && <> {UNREADABLE_ASKS_NOTE}</>}
+    </p>
   );
 }

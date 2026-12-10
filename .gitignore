@@ -22,4 +22,3 @@ build/whisper-engine-cache/
 # The legal files every build ships (scripts/write-legal-notices.mjs).
 build/legal/
 /_private-core-source/
-out-admin/

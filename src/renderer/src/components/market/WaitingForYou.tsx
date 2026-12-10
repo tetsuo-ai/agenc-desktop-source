@@ -11,18 +11,20 @@
  * Only how things look and where they sit lives here: every approval, quote,
  * check and idempotency key stays in the card that owns it.
  */
+import { jobTitle } from "../../../../shared/jobTitle.js";
 import { useId, useState, type ReactNode } from "react";
 import type { JobLink, RecoveryView, JobAction } from "../../../../vendor/agenc-wallet/business.js";
 import { formatUsd, formatWait } from "../../../../vendor/agenc-wallet/format.js";
 import type { ApprovalView, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { setupCardId, type MarketOfferAsk, type WorkerSetupCard } from "../../../../shared/market.js";
 import { marketDollars, marketMessage, setEarning, useNow, type EarnsNotBackRow, type MarketData } from "../../market.js";
+import { deliveryReadWarning } from "../../../../shared/deliveryUnread.js";
 import { askedBySelf, forgetAsked, lookedAtAsked } from "./askedBySelf.js";
 import { BusinessRestore } from "./BusinessRestore.js";
 import { InboxDetails, inboxLine } from "./JobInbox.js";
 import { WorkApproval } from "./MarketWorkerJobs.js";
 import { ApprovalCard, OfferAskCard } from "./parts.js";
-import { disputeNeed } from "./turnDown.js";
+import { disputeNeed, jobStatusText } from "./turnDown.js";
 import { lastTryWords } from "./roomResultWords.js";
 import type { MarketNotice } from "./takeWords.js";
 import { WorkerSetup } from "./WorkerSetup.js";
@@ -49,8 +51,8 @@ export interface WaitingRow {
 
 /** A delivery waiting to be looked at. A request's title is its first words, not a name. */
 export function readyTitle(job: JobView): string {
-  if (job.terms?.contest) return `Contest entries for ${job.title}`;
-  return job.kind === "request" ? `Delivered: ${job.title}` : `${job.title} is ready`;
+  if (job.terms?.contest) return `Contest entries for ${jobTitle(job.title)}`;
+  return job.kind === "request" ? `Delivered: ${jobTitle(job.title)}` : `${jobTitle(job.title)} is ready`;
 }
 
 /** What tells a delivery apart from another of the same service: its request's first words, else when it was hired. */
@@ -108,7 +110,7 @@ function workRow(quote: WorkerQuote, name: string, refresh: () => void, onNotice
   const reward = marketDollars(quote.job.reward);
   return {
     key: `work:${quote.id}`,
-    title: `${quote.job.cleanup ? "Close an expired claim" : WORK_TITLES[quote.action]}: ${quote.job.title}`,
+    title: `${quote.job.cleanup ? "Close an expired claim" : WORK_TITLES[quote.action]}: ${jobTitle(quote.job.title)}`,
     meta: [`${name} asks`, reward === null ? null : `${reward} pay`],
     // A card that comes back after a try that did not go through says so first (0.1.23).
     note: lastTryWords(quote.lastTry) ?? (quote.action === "submit" ? "The room's result is ready." : null),
@@ -264,7 +266,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
       title: readyTitle(job),
       // rt14-c: the wallet names the main balance "", so a post paid from it is not "for your agent".
       meta: [twin ? apartWords(job, delivered) : null, job.agentId === "" ? "From your main balance" : `For ${names.get(job.agentId) ?? "your agent"}`, job.canApprove && price !== null ? `${price} to pay` : null],
-      note: job.canApprove ? wait : job.statusText,
+      note: deliveryReadWarning(job) ?? (job.canApprove ? wait : jobStatusText(job)),
       action: { label: "Look at it", run: () => onLook(job) },
     });
   }
@@ -274,7 +276,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
     rows.push({
       key: `turned-down:${job.id}`,
       title: `A buyer turned down ${names.get(job.agentId) ?? "your agent"}'s work`,
-      meta: [job.title, marketDollars(job.price)],
+      meta: [jobTitle(job.title), marketDollars(job.price)],
       note: text,
       action: { label: "Look at it", run: () => onLook(job) },
     });
@@ -287,7 +289,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
     if (notice === null) continue;
     rows.push({
       key: `asked:${job.id}`,
-      title: `Asked for changes: ${job.title}`,
+      title: `Asked for changes: ${jobTitle(job.title)}`,
       meta: [job.agentId === "" ? "From your main balance" : `For ${names.get(job.agentId) ?? "your agent"}`],
       note: notice,
       action: { label: "Look at it", run: () => { lookedAtAsked(job); onLook(job); } },

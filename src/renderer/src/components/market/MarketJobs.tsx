@@ -1,3 +1,4 @@
+import { jobTitle } from "../../../../shared/jobTitle.js";
 import { useHeldPrice } from "./heldReward.js";
 import { JobMargin } from "./JobMargin.js";
 import { workingEmptyWords } from "./workingEmpty.js";
@@ -24,7 +25,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { isPictureType, type DeliveryFile } from "../../../../vendor/agenc-wallet/delivery-files.js";
 import type { AgentView, JobResult, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { MissingDeliveryFiles, type CheckedDeliveryFiles } from "./MissingDeliveryFiles.js";
-import { decidedUnread, DeliveryUnread, unreadWaitLines } from "./DeliveryUnread.js";
+import { decidedUnread, DeliveryReadWarning, DeliveryUnread, unreadWaitLines } from "./DeliveryUnread.js";
 import { decisionReady } from "./decisionReady.js";
 import { workingJobText } from "./roomResultWords.js";
 import { ExactAmount } from "./SellerQuote.js";
@@ -672,7 +673,7 @@ function JobRow({ job, features, agentName, focused, onFocused, refresh, walletN
       <button type="button" className="market-job-row" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
         <span className={`market-status market-status-${statusTone(seen, now)}`}>{statusLabel(seen, now)}</span>
         <span className="market-job-main">
-          <strong>{job.title}</strong>
+          <strong>{jobTitle(job.title)}</strong>
           <span className="market-muted">{workingJobText(seen, workAsks, jobStatusText(seen), now)}</span>
           {sellerRowStars(job) !== null && <span className="market-muted market-row-stars">{sellerRowStars(job)}</span>}
         </span>
@@ -731,6 +732,7 @@ function JobRow({ job, features, agentName, focused, onFocused, refresh, walletN
           {/* 0.1.23: a delivery that is there but cannot be read says why where it would be, never only its fingerprint. */}
           {buying && whole.status === "delivered" && whole.result === null && !whole.terms?.contest &&
             <DeliveryUnread job={whole} privateDelivery={privateDelivery} onTryAgain={lookAgain} busy={action.busy} />}
+          {buying && <DeliveryReadWarning job={whole} />}
           <TurnDownFacts job={job} now={now} />
           {recordNote !== null && <p className="market-muted">{recordNote}</p>}
           {record && <ReviewHistory jobId={job.id} record={record} retry={retry} showGaps={showGaps} again={tryAgain} />}

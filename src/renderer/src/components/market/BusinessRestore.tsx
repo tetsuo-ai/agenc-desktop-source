@@ -1,3 +1,4 @@
+import { jobTitle } from "../../../../shared/jobTitle.js";
 import { useState } from "react";
 import type {
   JobLink,
@@ -29,7 +30,7 @@ export function BusinessRestore({
         <ul>
           {state.obligations.map((job) => (
             <li key={job.jobId}>
-              {job.title}
+              {jobTitle(job.title)}
               {!job.unclaimed && (
                 <button className="market-button" onClick={() => open(job)}>
                   Open job

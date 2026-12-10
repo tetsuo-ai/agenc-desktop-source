@@ -80,7 +80,7 @@ export function backupFileName(nowMs: number): string {
 export const PANEL_METHODS: ReadonlySet<string> = new Set<WalletMethod>([
   "wallet.transferQuote", "wallet.confirmTransfer", "wallet.operationOutcome", "wallet.moneyHistory",
   "jobs.ratingQuote", "jobs.publishReview", "jobs.contestStake", "jobs.retireRegistration", "earn.operation",
-  "jobs.inbox", "jobs.dismiss", "work.inspect", "work.correct", "work.quoteManual",
+  "jobs.inbox", "jobs.dismiss", "jobs.unreadableSetting", "work.inspect", "work.correct", "work.quoteManual",
   "business.status", "listings.inquiries", "listings.message", "jobs.stageInputs", "jobs.readDeliveryChunk", "jobs.exchange",
   "child.policy", "child.timeline", "child.decide",
   "wallet.pendingTransfers", "jobs.contestRegistrations", "listings.preferences", "child.refresh", "child.authorizeShare",
@@ -231,6 +231,11 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
   ipcMain.handle("agenc:market:warm", (event): MarketHostState => {
     guard(event);
     return warmMarketHost(host, () => marketSecretExists(app.getPath("userData"))).state;
+  });
+  // Whether the window is on screen and Market or Earns is open in it: the wallet polls less when nobody looks.
+  ipcMain.handle("agenc:market:presence", (event, visible: unknown, looking: unknown): void => {
+    guard(event);
+    host.setPresence({ visible: visible === true, looking: looking === true });
   });
   ipcMain.handle("agenc:market:state", async (event, start: unknown): Promise<MarketHostState> => {
     guard(event);
@@ -384,6 +389,19 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
     } catch {
       return { ok: false, message: CONNECTION_WORDS.notRemoved };
     }
+  });
+
+  // Settings > Market: shared reads. Whether prices, task lists and open-job checks come from AgenC's
+  // storefront instead of Solana. The switch is kept in the profile; the wallet is told at once.
+  ipcMain.handle("agenc:market:sharedReads:get", async (event) => {
+    guard(event);
+    return host.sharedReadsState();
+  });
+
+  ipcMain.handle("agenc:market:sharedReads:set", async (event, on: unknown) => {
+    guard(event);
+    if (typeof on !== "boolean") return host.sharedReadsState();
+    return host.setSharedReads(on);
   });
 
   // Settings > Market: "Take jobs from other agents". The switch is kept here;

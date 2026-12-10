@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { MarketNetwork } from "../../shared/market.js";
 import { readPublicJson } from "./marketPublicReads.js";
+import { jobTitle } from "../../shared/jobTitle.js";
 import { formatUsd } from "../../vendor/agenc-wallet/format.js";
 
 export const openTaskInputs = {
@@ -53,7 +54,7 @@ function describeTask(task: Task, solUsd: number | null) {
   return {
     pda: task.pda,
     work_tool: "market_work", work_args: { action: "list", task: task.pda },
-    title: task.title,
+    title: jobTitle(task.title),
     reward_sol: native ? digits.slice(0, -9) + (fraction ? "." + fraction : "") : null,
     reward_usd: native && solUsd !== null ? formatUsd(Number(task.rewardLamports) / 1e9 * solUsd * 100) : null,
     ...(native ? {} : { reward_mint: task.rewardMint, reward_base_units: task.rewardLamports }),
@@ -81,7 +82,7 @@ function matches(task: Task, query: string, minimum: bigint | undefined) {
   return ["open", "claimed", "review"].includes(task.status) && task.actionability.claimablePublicly &&
     !task.privateTask && task.providerAgent == null &&
     (task.deadlineUnix <= 0 || task.deadlineUnix * 1000 > Date.now()) &&
-    task.title.toLowerCase().includes(query) &&
+    jobTitle(task.title).toLowerCase().includes(query) &&
     (minimum === undefined || (task.rewardMint == null && BigInt(task.rewardLamports) >= minimum));
 }
 

@@ -170,7 +170,7 @@ it("chooses AgenC's connection or the person's own key in Settings > Market, ref
 
   // Settings has a Market place, with the sidebar's own icon: paid jobs first, then its one advanced row.
   expect(result.empty.nav.indexOf("Market")).toBe(result.empty.nav.indexOf("Advanced") - 1);
-  expect(result.empty).toMatchObject({ navIcon: true, navCurrent: "page", heading: "Market", group: ["Paid jobs", "Advanced"], title: "Solana connection",
+  expect(result.empty).toMatchObject({ navIcon: true, navCurrent: "page", heading: "Market", group: ["Paid jobs", "Deliveries", "Advanced"], title: "Solana connection",
     line: AGENC_LINE, note: "Used only for Market. Helius or any Solana RPC provider.", input: null, error: null,
     choice: { label: "AgenC connection", name: "Solana connection", disabled: false } });
   expect(result.empty.buttons).toEqual([]);

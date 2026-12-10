@@ -1,3 +1,4 @@
+import { startMarketPresence } from "./marketPresence.js";
 import { isWindowVisible, onWindowVisibility } from "./windowVisibility.js";
 import { useAgentRecipients } from "./useAgentRecipients.js";
 import { newChatAheadOptions } from "./newChatAhead.js";
@@ -5050,6 +5051,8 @@ export function App({
   // Hires waiting for a yes follow the person around: a count in the sidebar
   // and one card over whatever they are doing. A delivery to look at counts too.
   const marketApprovals = useMarketApprovals(true);
+  // The wallet polls less when nobody looks at Market or Earns.
+  useEffect(() => startMarketPresence(), []);
   // A clicked Market notification brings its view forward.
   useEffect(() => {
     if (typeof window.agenc.onMarketOpen !== "function") return undefined;

@@ -162,9 +162,9 @@ describe("Market's wallet requests a minute (0.1.20 D4)", () => {
       const reads = market.calls().overview ?? 0;
       if (events) {
         // The badge's deliveries read, which job events start (the panel's own reads also ask for the inbox, once
-        // each): one at a time, the next at least 10 s after the last one ended. Each takes 15 s here, so at most
-        // 25 in ten minutes; before, it ran back to back (41).
-        expect((market.calls()["jobs.inbox"] ?? 0) - reads).toBeLessThanOrEqual(25);
+        // each): one at a time, the next at least 20 s after the last one began (0.1.29, with Market on screen).
+        // At most 31 in ten minutes; before, it ran back to back (41).
+        expect((market.calls()["jobs.inbox"] ?? 0) - reads).toBeLessThanOrEqual(31);
       }
       if (events) {
         // Fast again: events are read on the normal pace within one back-off step.

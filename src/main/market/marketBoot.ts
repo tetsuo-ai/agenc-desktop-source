@@ -1,3 +1,4 @@
+import { MARKET_DELIVERY_STORE } from "../../shared/deliveryStore.js";
 import { bindWalletProcess, pinWalletProcess } from "./walletProcess.js";
 import { packagedWallet } from "./pinnedWallet.js";
 import { agentRoomCatalog } from "./agentRoomCatalog.js";
@@ -68,6 +69,7 @@ import {
 import { personServiceManager, type BackgroundServiceManager } from "./marketBackground.js";
 import { earnReadiness, reclaimAbandonedChecks } from "./earnReadiness.js";
 import { ClientPolicy, agencPolicyUrl } from "./clientPolicy.js";
+import { SharedReadsLink, fileSwitch, sharedReadsFile } from "./sharedReadsLink.js";
 import {
   agencConnectionUrl,
   agencLimitReached,
@@ -158,10 +160,7 @@ export function walletServiceEnv(
  * descriptions from; the second is agenc.ag's signed upload route for a
  * worker's result. `AGENC_WALLET_DELIVERY_STORE=off` goes without both.
  */
-const MARKET_DELIVERY_STORE: DeliveryStoreConfig = {
-  artifactBaseUrl: "https://hppmdbethfb8gze5.public.blob.vercel-storage.com",
-  artifactUploadUrl: "https://agenc.ag/api/artifacts",
-};
+// The address lives in src/shared/deliveryStore.ts, which the ruling app reads too.
 
 export function marketDeliveryStore(env: NodeJS.ProcessEnv = process.env): DeliveryStoreConfig | null {
   return env.AGENC_WALLET_DELIVERY_STORE?.trim().toLowerCase() === "off" ? null : MARKET_DELIVERY_STORE;
@@ -895,6 +894,14 @@ export function createMarketHost(options: {
       return host.state.network === "mainnet" && connection.environment === null && connection.saved === null;
     },
   });
+  const sharedReads = new SharedReadsLink({
+    policy: clientPolicy,
+    switch: fileSwitch(sharedReadsFile(userDataPath)),
+    onAgencConnection: () => {
+      const connection = host.connectionState();
+      return host.state.network === "mainnet" && connection.environment === null && connection.saved === null;
+    },
+  });
   reclaimAbandonedChecks(marketJobRoomsDir(userDataPath));
   const logins = hostLogins(marketJobRoomsDir(userDataPath), app.isPackaged, spawnPathEnv);
   // The variables of the seller's login shell that move an agent's key, read once in the background (never blocks start).
@@ -1169,6 +1176,7 @@ export function createMarketHost(options: {
       agencLimitReached: () => agencLimitReached(agencUrl(), { onResponse: (headers) => clientPolicy.observe(headers) }),
     },
     clientPolicy,
+    sharedReads,
     deliveryStore: () => marketDeliveryStore(),
     // While an agent takes jobs the wallet keeps running after the app
     // closes, under the person's own service manager.

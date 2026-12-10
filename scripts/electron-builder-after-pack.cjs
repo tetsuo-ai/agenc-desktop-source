@@ -35,10 +35,10 @@ function resourcesDirectory(context) {
   return join(packedApp(context), "resources");
 }
 
-/** The Admin edition check on the packed app. A public source copy has no Admin edition and skips it. */
+/** The edition check on the packed app. A public source copy has no second edition and skips it. */
 async function checkPackedEdition(context) {
   if (isPublicSource(context.packager.projectDir)) {
-    console.log("[public-edition] public source copy: it has no Admin edition, so there is no Admin check");
+    console.log("[public-edition] public source copy: it has no second edition, so there is no edition check");
     return;
   }
   const edition = await import("./check-public-edition.mjs");
@@ -51,9 +51,9 @@ async function checkPackedEdition(context) {
  * exist when @electron/osx-sign walks the bundle.
  */
 module.exports = async function stagePrivateCoreAfterPack(context) {
-  // No admin edition code may reach the public app. Check what electron-builder packed (Info.plist
+  // No second-edition code may reach the public app. Check what electron-builder packed (Info.plist
   // and app.asar) before anything is staged into it, so a leak stops the build here. Only the
-  // public electron-builder.yml runs this hook; the admin edition packs with its own.
+  // public electron-builder.yml runs this hook; the second edition packs with its own.
   await checkPackedEdition(context);
   // Check the installed catalog and both compiled switch records before staging the room.
   const plan = await import("./plan-paid-jobs.mjs");

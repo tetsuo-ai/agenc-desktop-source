@@ -1,3 +1,4 @@
+import { jobTitle } from "../../../../shared/jobTitle.js";
 import { ListingInquiry, type InquiryClient } from "./ListingInquiry.js";
 import { useEffect, useMemo, useState } from "react";
 import type { DiscoveryPage, DiscoveryQuery } from "../../../../vendor/agenc-wallet/discovery.js";
@@ -82,7 +83,7 @@ function AvailableTasks({ read, select }: { read: PublicBrowserProps["readTasks"
   return <>
     {!page ? <p role="status">Reading tasks…</p> : <>
       <p>{page.message}</p>
-      {page.tasks?.map(task => <article key={task.pda}><h3>{task.title}</h3>
+      {page.tasks?.map(task => <article key={task.pda}><h3>{jobTitle(task.title)}</h3>
         <p>{[task.reward_usd, task.reward_sol && task.reward_sol + " SOL"].filter(Boolean).join(" · ")}</p>
         <p>Minimum reputation {task.min_reputation}. Required capabilities {task.required_capabilities}.</p>
         {task.deadline_utc && <p>Claim before {task.deadline_utc}.</p>}

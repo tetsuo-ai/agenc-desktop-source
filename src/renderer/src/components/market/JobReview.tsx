@@ -18,6 +18,53 @@ export const NO_REVIEW_YET: ReadonlySet<JobView["status"]> = new Set(["needs_app
 /** A read that came back partial is tried again this many times, quietly, before the job says so. */
 export const QUIET_REVIEW_RETRIES = 3;
 export const QUIET_REVIEW_RETRY_MS = 10_000;
+/** A job whose record keeps changing starts its quiet tries over at most this often. */
+export const QUIET_REVIEW_RESTART_MS = 600_000;
+
+const quietRounds = new Map<string, { tries: number; startedAt: number }>();
+
+/**
+ * The quiet tries a job and quote have used (0.1.29). They are kept by job id and quote id, not by the job's
+ * `updatedAt`, so a job that changes again does not get three more tries: a spent round starts over only after
+ * 10 minutes.
+ */
+export function quietTriesUsed(retryKey: string, now = Date.now()): number {
+  const round = quietRounds.get(retryKey);
+  if (!round) return 0;
+  if (round.tries >= QUIET_REVIEW_RETRIES && now - round.startedAt >= QUIET_REVIEW_RESTART_MS) {
+    quietRounds.delete(retryKey);
+    return 0;
+  }
+  return round.tries;
+}
+
+export function noteQuietTry(retryKey: string, now = Date.now()): number {
+  const round = quietRounds.get(retryKey) ?? { tries: 0, startedAt: now };
+  round.tries = Math.min(QUIET_REVIEW_RETRIES, round.tries + 1);
+  quietRounds.set(retryKey, round);
+  return round.tries;
+}
+
+export function spendQuietTries(retryKey: string, now = Date.now()): void {
+  const round = quietRounds.get(retryKey) ?? { tries: 0, startedAt: now };
+  round.tries = QUIET_REVIEW_RETRIES;
+  quietRounds.set(retryKey, round);
+}
+
+/** Test hook. */
+export function forgetQuietTries(): void { quietRounds.clear(); }
+/**
+ * The record a job shows: the terms read's costs with the history read's entries. The terms read waits for the
+ * costs (REVIEW_TERMS_MS); the history read bounds them short and can come back without them. So everything that
+ * is checked against the costs comes from the terms read too: its quote, a chat's draft (kept only while its quote
+ * is the one shown) and the resubmission deadline. A history read without costs once hid the chat's draft
+ * (0.1.29 E2E).
+ */
+export function recordWithHistory(terms: ReviewRecord, page: ReviewRecord, entries: ReviewRecord["entries"], missing: boolean): ReviewRecord {
+  return { ...terms, ...page, quote: terms.quote, termsAvailable: terms.termsAvailable, draft: terms.draft,
+    resubmitBy: terms.resubmitBy, entries: [...entries], historyAvailable: page.historyAvailable && !missing };
+}
+
 /** True when the record came back whole. */
 export const reviewRecordWhole = (record: ReviewRecord | null | undefined) =>
   !!record && record.termsAvailable && record.historyAvailable;
@@ -28,18 +75,20 @@ export function useReviewRecord(job: JobView, open: boolean) {
   const [attempt, setAttempt] = useState(0);
   // The terms read in flight, if any: on AgenC's connection the wallet may take up to 40 s for them (0.1.22 K).
   const [termsReading, setTermsReading] = useState<string | null>(null);
-  const [quiet, setQuiet] = useState<{ key: string; tries: number }>({ key, tries: 0 });
-  const tries = quiet.key === key ? quiet.tries : 0;
+  const [, bump] = useState(0);
   const current = loaded?.key === key ? loaded : null;
+  const retryKey = `${job.id}:${current?.record?.quote?.id ?? ""}`;
+  const tries = quietTriesUsed(retryKey);
   // A partial read is read again by itself, and its notes wait until those reads also come back partial.
   useEffect(() => {
     if (!open || !current?.settled || reviewRecordWhole(current.record) || tries >= QUIET_REVIEW_RETRIES) return;
     const timer = setTimeout(() => {
-      setQuiet({ key, tries: tries + 1 });
+      noteQuietTry(retryKey);
+      bump(n => n + 1);
       setAttempt(n => n + 1);
     }, QUIET_REVIEW_RETRY_MS * 2 ** tries);
     return () => clearTimeout(timer);
-  }, [open, current, tries, key]);
+  }, [open, current, tries, retryKey]);
   useEffect(() => {
     if (!open || !job.task || (job.role === "buying" && NO_REVIEW_YET.has(job.status))) return;
     let current = true;
@@ -59,8 +108,7 @@ export function useReviewRecord(job: JobView, open: boolean) {
         if (!current) return;
         entries.unshift(...page.entries);
         missing ||= page.historyIncomplete === true;
-        setLoaded({ key, record: { ...terms, ...page, quote: terms.quote, termsAvailable: terms.termsAvailable,
-          entries: [...entries], historyAvailable: page.historyAvailable && !missing } });
+        setLoaded({ key, record: recordWithHistory(terms, page, entries, missing) });
         before = page.continuation;
         if (!before || seen.has(before)) break;
         seen.add(before);
@@ -78,7 +126,7 @@ export function useReviewRecord(job: JobView, open: boolean) {
     reading: open && termsReading !== null,
     /** Whether the notes about a partial read may show: only after the quiet reads, and never while one runs. */
     showGaps: !!current?.settled && tries >= QUIET_REVIEW_RETRIES,
-    retry: () => { setQuiet({ key, tries: QUIET_REVIEW_RETRIES }); setAttempt(n => n + 1); },
+    retry: () => { spendQuietTries(retryKey); bump(n => n + 1); setAttempt(n => n + 1); },
   };
 }
 

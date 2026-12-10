@@ -75,6 +75,7 @@ type MarketApi = Pick<
   | "marketCall"
   | "marketSetNetwork"
   | "marketRetry"
+  | "marketPresence"
   | "marketRestartWallet"
   | "marketOfferAsks"
   | "marketEarnsNotBack"
@@ -92,6 +93,8 @@ type MarketApi = Pick<
   | "marketConnection"
   | "marketSetConnection"
   | "marketRemoveConnection"
+  | "marketSharedReads"
+  | "marketSetSharedReads"
   | "marketEarning"
   | "marketAgentRoomImage"
   | "marketCheckPaidLogin"
@@ -207,6 +210,7 @@ export function createMockMarket(): MarketApi {
   let backup: { at: number; agents: number } | null = null;
   /** The host of the person's own Solana connection (Settings > Market), never the address. */
   let connectionHost: string | null = null;
+  let sharedReadsOn = true;
   /** AgenC's connection refuses this install for the rest of the day. */
   let agencLimit = false;
   /** Settings > Market's "Take jobs from other agents", and what decides beside it. */
@@ -905,6 +909,7 @@ export function createMockMarket(): MarketApi {
   const workAsks: import("../../vendor/agenc-wallet/types.js").WorkerQuote[] = [];
   const offerAsks: import("../../shared/market.js").MarketOfferAsk[] = [];
   const inbox: import("../../vendor/agenc-wallet/business.js").JobAction[] = [];
+  let unreadableTurnDown = true;
   const handlers: Record<string, (params: Record<string, unknown>) => unknown> = {
     overview: () => ({
       network,
@@ -1365,6 +1370,10 @@ export function createMockMarket(): MarketApi {
       if (index >= 0) inbox.splice(index, 1);
       emit({ type: "overview" });
       return {dismissed:index >= 0};
+    },
+    "jobs.unreadableSetting": ({on}) => {
+      if (typeof on === "boolean") unreadableTurnDown = on;
+      return {on: unreadableTurnDown};
     },
     "business.status": () => null,
     "work.setupPending": () => setupCard ? [setupCard] : [],
@@ -1837,6 +1846,7 @@ export function createMockMarket(): MarketApi {
       for (const listener of stateListeners) listener(host());
       return host();
     },
+    marketPresence: async () => {},
     marketRetry: async () => {
       status = "ready";
       for (const listener of stateListeners) listener(host());
@@ -1928,6 +1938,11 @@ export function createMockMarket(): MarketApi {
       connectionHost = null;
       for (const listener of stateListeners) listener(host());
       return { ok: true, state: { saved: null, environment: null } };
+    },
+    marketSharedReads: async () => ({ enabled: sharedReadsOn, offered: true }),
+    marketSetSharedReads: async (on) => {
+      sharedReadsOn = on;
+      return { enabled: sharedReadsOn, offered: true };
     },
     // Settings > Market's "Take jobs from other agents". Switching it starts real money again in the app.
     marketEarning: async () => earningState(),

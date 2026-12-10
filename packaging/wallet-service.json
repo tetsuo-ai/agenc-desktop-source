@@ -6,15 +6,15 @@
   "ship": true,
   "source": {
     "repository": "tetsuo-ai/agenc-protocol",
-    "commit": "3c054fd015872d5b319d5d94904b9eedb83325f9"
+    "commit": "7a3d67654dfeca23804b582feab5ce1a3c0a1bf7"
   },
   "bundle": {
-    "sha256": "622a9f44f16153433b4f25dcf50e9df4bd922a21c063fd8819791e07b78a9bb3",
-    "bytes": 6601938
+    "sha256": "e63bb7b793c23920cbfd039eb16da79b8761179a1446a3aa6118a2be36c33615",
+    "bytes": 6668763
   },
   "client": {
     "business-manifest.ts": "73121e99854e841c5d593e2f18048f360ae0e2df2e7eac4632bb8979293c8117",
-    "business.ts": "29f2232e91713b164639e62ffb4c5cd9a8aa2d7e946f3b3c3f7108b69903622c",
+    "business.ts": "ec45841577fa5f5d09fb15ea5e7301e43b4491d1c4e0e22b91f7a51192478b59",
     "child-hire.ts": "cb351d576b417bf534ed8fdfc741f771ccb129e93e5737e4349c5702a79e1986",
     "codex-allowance.ts": "1c25af55749481412dc295f1e770151dad3fa2142e6631efa302e3fa891980bf",
     "connections.ts": "6d09e5bb02ae1972a0548e036523cd6daa97d1809bce398c442c491b164d700f",
@@ -27,10 +27,11 @@
     "hire-quote.ts": "c189e2f22119c9aef0250db8d0d6f2ee70ff4eca091fca9b4dde354f59a70936",
     "index.ts": "c4f1bd84011b051bd4035726b96487df7d74170f2ae3979fd9c265fb5f44d7c5",
     "job-exchange.ts": "c739e4472cb407e34f47ffc33df08aa21946021ad9b37f7aa92e0cc4b0e4bb5e",
+    "job-title.ts": "1b88fed964ac130185e43732225391bd43c0d859071d69a45b2db89a41db8ba7",
     "listing-exchange.ts": "46b943ddbee556088c3608aa93595c0f64bfdbe34940f7a856cf6dbe2da162a2",
     "listing-methods.ts": "5f2a4f4410f641d864b66dba406cbc8daf7addf2c63b65757acdae72b95ee126",
     "money-operations.ts": "7d657d3335ffe8f55e5796af233f206f7fa725c6ad383980aa9a9cf4bc6a2ec7",
-    "protocol.ts": "68275dd208bcfa6c7e53042a811ec8aebf2722c0808697eaf348eb0d3ebfa671",
+    "protocol.ts": "33a3334182a8351c6db0f27a8f126f7e9fabb9d734a30244be868af50afa3f84",
     "provider-heartbeat.ts": "fbe492c64dd9dec7b950544c69f22896a0a990e22b71360cb4b366db78371b3b",
     "purchase-input.ts": "658994b2e0e4b352cd96f73fada02e63b0f82d1885864cc8169184f0848d71b5",
     "reviews.ts": "65453be56470fbe632dcacf2de714f93ed471c5ba7f794ea673330b9438948ea",
@@ -40,8 +41,8 @@
     "socket-client.ts": "7038b91cada5e9b927811cb5c9ba361d20b47af2dd51c96a795d203e038a8c45",
     "task-review.ts": "ccd97a21e81cb557682a29c297addb96c18856feeb471182edf6e91a5a7b8d38",
     "tool-input.ts": "dcf018d30e9df1b124f78381614dff477cbe5da7898dfd6b341fb087181695d7",
-    "tools.ts": "22d745b5834605d2cb438c5746c1912f019c6903d8e826cb4fef4af207ae83f5",
-    "types.ts": "8dc8b16a39a41eb97980321e94d4c85ad9deda36b4b52d9fd13b4eab5e900a8f",
+    "tools.ts": "1653339405e3acc0df3c04400aae93160bdeb923df9f61387147fbadf0b7d5a2",
+    "types.ts": "126365324cb16b7e8fa93a3d2e13a8fa13f0a013b4139259597dfa9a5522162c",
     "unlock.ts": "9ca35b4b8979289121039836223f765f94e741d00c388546b0c8052dd937dd17",
     "windows-pipe.ts": "411fd7de8f76c858d0402e832783b805f0b49fbfe7a0bd2d1278c532d8aefe9a"
   }

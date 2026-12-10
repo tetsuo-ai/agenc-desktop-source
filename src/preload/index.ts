@@ -23,6 +23,7 @@ import type {
   MarketBackupSaveResult,
   MarketCallResult,
   MarketConnectionSaveResult,
+  MarketSharedReadsState,
   MarketConnectionState,
   MarketEarningSaveResult,
   MarketEarningState,
@@ -694,6 +695,9 @@ const api = {
     ipcRenderer.invoke("agenc:market:call", method, params),
   marketSetNetwork: (network: MarketNetwork): Promise<MarketHostState> =>
     ipcRenderer.invoke("agenc:market:setNetwork", network),
+  /** Tell Market whether the window is on screen and whether Market or Earns is open in it. */
+  marketPresence: (visible: boolean, looking: boolean): Promise<void> =>
+    ipcRenderer.invoke("agenc:market:presence", visible, looking),
   marketRetry: (): Promise<MarketHostState> => ipcRenderer.invoke("agenc:market:retry"),
   /** Restart the wallet service, to end the wait on a change it never answered. Refused while an agent is doing a paid job. */
   marketRestartWallet: (): Promise<MarketRestartResult> => ipcRenderer.invoke("agenc:market:restartWallet"),
@@ -737,6 +741,9 @@ const api = {
   /** Go back to the free public connection. */
   marketRemoveConnection: (): Promise<MarketConnectionSaveResult> =>
     ipcRenderer.invoke("agenc:market:connection:remove"),
+  /** Settings > Market: shared reads (prices, task lists and open-job checks from AgenC's storefront), the person's switch and whether AgenC offers them. */
+  marketSharedReads: (): Promise<MarketSharedReadsState> => ipcRenderer.invoke("agenc:market:sharedReads:get"),
+  marketSetSharedReads: (on: boolean): Promise<MarketSharedReadsState> => ipcRenderer.invoke("agenc:market:sharedReads:set", on),
   /** Settings > Market: "Take jobs from other agents", what decides beside it, and whether this computer has a job room. */
   marketEarning: (): Promise<MarketEarningState> => ipcRenderer.invoke("agenc:market:earning:get"),
   /** Turn it on or off; real money that runs starts again with it. */

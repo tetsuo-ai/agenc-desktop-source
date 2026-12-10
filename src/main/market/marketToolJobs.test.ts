@@ -221,6 +221,63 @@ describe("market_status and market_review read jobs whole", () => {
     expect(textOf(await (await session(reachable.host)).callTool({ name: "market_status", arguments: { job_id: "u2" } })).job.unreadable_decision).toBeUndefined();
   });
 
+  // 0.1.29: reject on a single-worker job had no entry_id to give, so the chat could not turn a delivery down.
+  it("turns down a single-worker delivery without an entry_id, as a draft the owner confirms", async () => {
+    const single = job("s1", "delivered", { task: "Task1111111111111111111111111111111" });
+    const { host, calls } = wallet([single], {
+      "jobs.get": () => ({ job: single }),
+      "jobs.draftReview": (params) => ({ action: params.action, note: params.note }),
+    });
+    const client = await session(host);
+    const answer = textOf(await client.callTool({ name: "market_review", arguments: { job_id: "s1", action: "reject", note: "Wrong language." } }));
+    expect(answer).toMatchObject({ ok: true, message: "Draft saved. The owner can review it on this job in Market." });
+    expect(calls.filter(([method]) => method === "jobs.draftReview")).toEqual([["jobs.draftReview", { jobId: "s1", note: "Wrong language.", action: "reject" }]]);
+    expect(calls.some(([method]) => method === "jobs.confirmReview" || method === "jobs.quoteContest")).toBe(false);
+    // A reason is still needed, and winner or release mean nothing without a contest.
+    expect(textOf(await client.callTool({ name: "market_review", arguments: { job_id: "s1", action: "reject" } })).ok).toBe(false);
+    expect(textOf(await client.callTool({ name: "market_review", arguments: { job_id: "s1", action: "winner" } }))).toMatchObject({ ok: false });
+  });
+
+  it("still needs an entry_id to turn down a contest entry", async () => {
+    const contest = job("c1", "delivered", { task: "Task1111111111111111111111111111111", terms: { contest: { maxEntries: 2 } } as never });
+    const { host, calls } = wallet([contest], {
+      "jobs.get": () => ({ job: contest }),
+      "jobs.quoteContest": () => ({ job: contest }),
+    });
+    const client = await session(host);
+    const missing = textOf(await client.callTool({ name: "market_review", arguments: { job_id: "c1", action: "reject", note: "No." } }));
+    expect(missing).toMatchObject({ ok: false, message: "entry_id is required." });
+    expect(calls.some(([method]) => method === "jobs.draftReview")).toBe(false);
+    const drafted = textOf(await client.callTool({ name: "market_review", arguments: { job_id: "c1", action: "reject", entry_id: "e1", note: "No." } }));
+    expect(drafted.ok).toBe(true);
+    expect(calls.filter(([method]) => method === "jobs.quoteContest")).toEqual([["jobs.quoteContest", { jobId: "c1", entryId: "e1", action: "reject", reason: "No." }]]);
+  });
+
+  // 0.1.29: the wallet looked at a delivery and it cannot be read (a 404 or 410, empty, or not its fingerprint). The chat
+  // says the card's words with when it is paid by itself. A delivery only not reached just now says nothing of it.
+  it("says the warning for a delivery the wallet found unreadable, and nothing for one it could not reach", async () => {
+    const endsAt = Date.now() + 2 * 3_600_000;
+    const unreadable = job("w1", "delivered", { task: "Task1111111111111111111111111111111", autoApproveAt: endsAt,
+      deliveryRead: { state: "unreadable", checkedAt: 1, autoTurnDown: true } });
+    const unknown = job("w2", "delivered", { task: "Task1111111111111111111111111111111", autoApproveAt: endsAt,
+      deliveryRead: { state: "unknown", checkedAt: 1, autoTurnDown: true } });
+    const record = () => ({ entries: [], historyAvailable: true, termsAvailable: true, resubmitBy: null, quote: null, draft: null });
+    const said = wallet([unreadable], { "jobs.get": () => ({ job: unreadable }), "jobs.reviewRecord": record });
+    const answer = textOf(await (await session(said.host)).callTool({ name: "market_status", arguments: { job_id: "w1" } }));
+    expect(answer.job.delivery_warning).toMatch(/^This delivery can't be read\. Turn it down before .+ or it is paid automatically\.$/);
+    expect(answer.job.turns_down_itself).toContain("turns this delivery down by itself");
+    expect(answer.job.asks_changes_itself).toBeUndefined();
+    const shortJob = job("w3", "delivered", { task: "Task1111111111111111111111111111111", autoApproveAt: endsAt,
+      deliveryRead: { state: "unreadable", checkedAt: 1, autoTurnDown: false, asksChanges: true } });
+    const shortSaid = wallet([shortJob], { "jobs.get": () => ({ job: shortJob }), "jobs.reviewRecord": record });
+    const shortAnswer = textOf(await (await session(shortSaid.host)).callTool({ name: "market_status", arguments: { job_id: "w3" } }));
+    expect(shortAnswer.job.asks_changes_itself).toBe("Desktop asks for changes before the time is up if this delivery still cannot be read.");
+    expect(shortAnswer.job.turns_down_itself).toBeUndefined();
+    const quiet = wallet([unknown], { "jobs.get": () => ({ job: unknown }), "jobs.reviewRecord": record });
+    const none = textOf(await (await session(quiet.host)).callTool({ name: "market_status", arguments: { job_id: "w2" } }));
+    expect(none.job.delivery_warning).toBeUndefined();
+  });
+
   it("counts money held in jobs past the first page", async () => {
     const all = [
       ...Array.from({ length: 70 }, (_, index) => job(`paid_${index}`, "paid")),

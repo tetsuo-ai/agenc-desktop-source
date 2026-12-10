@@ -1,3 +1,4 @@
+import { jobTitle } from "../../shared/jobTitle.js";
 import { portableTerms, type PortableOffers } from "./portableOffer.js";
 import { forwardPurchaseIntent } from "../outsideAgents/purchase-intent.mjs";
 /**
@@ -290,7 +291,7 @@ export const marketToolShapes = {
   },
   market_review: {
     job_id: z.string().min(1).max(MARKET_ID_MAX),
-    entry_id: z.string().max(64).optional().describe("Contest submission ID from market_status."),
+    entry_id: z.string().max(64).optional().describe("Contest submission ID from market_status. Needed only when the job has several entries. Leave it out for a job with one worker."),
     event_id: z.string().regex(/^[0-9a-f]{64}$/).optional().describe("Exact event ID from market_status for dismiss_reminder."),
     action: z.enum(["approve", "ask_changes", "refund", "draft_rejection", "draft_dispute", "record", "winner", "reject", "release", "dismiss_reminder", "rate"]),
     quote_id: z.string().regex(/^[0-9a-f]{64}$/).optional().describe("For approve, use the quote ID from market_status for the delivery you reviewed."),
@@ -991,7 +992,7 @@ export function registerMarketTools(server: McpServer, host: MarketToolHost, pro
         quote.job = await withJobBrief(quote.job, agentId, () => client.call("jobs.list", { agentId, role: "working" }, { signal: extra.signal }));
         // What the card says moves, in cents, now and again once the person answered (workFigures.ts).
         const cardFigures = workFigures(quote);
-        workAnswers.asked(quote.id, agentId, action, `${({ claim: "Take job", submit: "Submit room result", release: "Give job back" })[action]}: ${quote.job.title}`, quote.expiresAt, cardFigures?.words);
+        workAnswers.asked(quote.id, agentId, action, `${({ claim: "Take job", submit: "Submit room result", release: "Give job back" })[action]}: ${jobTitle(quote.job.title)}`, quote.expiresAt, cardFigures?.words);
         // The room watch knows this card from now on: the person's no to it is not asked again (money review 11).
         noteSubmitCard(quote);
         // A Take card's yes leaves the job to the room (rt16-a bug 2): say so before the person answers.

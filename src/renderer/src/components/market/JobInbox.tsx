@@ -10,6 +10,7 @@ export const labels = {
   review: "Review delivery",
   dispute: "Review dispute window",
   refund: "Check refund",
+  unreadable: "Delivery can't be read",
 };
 export function JobInbox({
   actions,

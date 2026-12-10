@@ -1,3 +1,5 @@
+import { jobTitle } from "../../../../shared/jobTitle.js";
+import { beginDecisionWatch } from "../../readGate.js";
 import { useEffect, useRef, useState } from "react";
 import { keepOpenJobs, keptOpenJobs, rereadForMoney, type KeptWorkPage } from "./openJobsMemory.js";
 import { formatUsd } from "../../../../vendor/agenc-wallet/format.js";
@@ -95,7 +97,8 @@ export function WorkApproval({ quote, name, refresh, onNotice }: { quote: Worker
     const take: FollowedTake | undefined = approve && quote.action === "claim" ? { agentId: quote.agentId, task: job.task } : undefined;
     onNotice(approve ? sendingWords(quote.action, job.cleanup) : null);
     try {
-      await marketCall("work.decide", { id: quote.id, approve });
+      const endWatch = beginDecisionWatch();
+      try { await marketCall("work.decide", { id: quote.id, approve }); } finally { endWatch(); }
       if (approve) onNotice(doneWords(quote.action, job.cleanup));
     } catch (error) {
       onNotice(error instanceof Error ? error.message : "Refresh the jobs to check what happened.", take);
@@ -108,7 +111,7 @@ export function WorkApproval({ quote, name, refresh, onNotice }: { quote: Worker
   return <article className="market-need" aria-label={`${label} for ${name}`}>
     <div className="market-need-main">
       <strong>{label} for {name}</strong>
-      <span>{job.title}</span>
+      <span>{jobTitle(job.title)}</span>
       {lastTry !== null && <p className="market-warn" role="status">{lastTry}</p>}
       <JobTerms job={job} />
       {quote.action === "claim" && !job.contest && <p>The deposit comes back on delivery or release within the first hour. After that, giving up the job can pay the deposit to the buyer.</p>}
@@ -257,7 +260,7 @@ function AgentJobs({ agent, initialTask, refresh }: { initialTask?:string; agent
       {!page.held && !page.jobs.length && !(short && short.jobs >= 1 && !eligibility) && <p>{emptyOpenJobsLine(eligibility, agent)}</p>}
       {!page.held && !eligibility && <ShortOfMoneyNote agent={agent} short={short} refresh={() => { refresh(); }} />}
       {(page.held ? [page.held] : page.jobs).map(job => <article className="market-need" key={job.task}>
-        <div className="market-need-main"><strong>{job.title}</strong>
+        <div className="market-need-main"><strong>{jobTitle(job.title)}</strong>
           <JobTerms job={job} />
           {page.held && job.resultHash && <HeldResult key={job.resultHash} agentId={agent.id} task={job.task} hash={job.resultHash} correctionEndsAt={job.correctionEndsAt} refresh={() => { void browse(0, job.task); refresh(); }}/> }
           {page.held && job.releaseWindow && <ReleaseNoticeText job={job} />}

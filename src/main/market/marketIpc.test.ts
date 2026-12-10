@@ -67,7 +67,7 @@ const EXPECTED: readonly WalletMethod[] = [
   "wallet.withdraw",
   "wallet.transferQuote", "wallet.confirmTransfer", "wallet.operationOutcome", "wallet.moneyHistory",
   "jobs.ratingQuote", "jobs.publishReview", "jobs.contestStake", "jobs.retireRegistration", "earn.operation",
-  "jobs.inbox", "jobs.dismiss", "work.inspect", "work.correct", "work.quoteManual",
+  "jobs.inbox", "jobs.dismiss", "jobs.unreadableSetting", "work.inspect", "work.correct", "work.quoteManual",
   "business.status", "listings.inquiries", "listings.message", "jobs.stageInputs", "jobs.readDeliveryChunk", "jobs.exchange",
   "child.policy", "child.timeline", "child.decide",
   "wallet.pendingTransfers", "jobs.contestRegistrations", "listings.preferences", "child.refresh", "child.authorizeShare",

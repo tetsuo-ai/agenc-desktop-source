@@ -12,13 +12,14 @@
  * job again every time the app starts, and that is not news.
  */
 
+import { jobTitle } from "../../shared/jobTitle.js";
 import type { JobAction, JobLink } from "../../vendor/agenc-wallet/business.js";
 import { Notification } from "electron";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { formatMoney, formatUsd } from "../../vendor/agenc-wallet/format.js";
 import type { WalletEvent, WalletMethod } from "../../vendor/agenc-wallet/protocol.js";
-import type { ApprovalView, JobView, WorkerQuote } from "../../vendor/agenc-wallet/types.js";
+import { unreadableDeliveryWords, type ApprovalView, type JobView, type WorkerQuote } from "../../vendor/agenc-wallet/types.js";
 import type { MarketCallResult, MarketOfferAsk } from "../../shared/market.js";
 
 /** Small port so the policy is unit tested without Electron. */
@@ -74,7 +75,7 @@ export function plainWait(untilMs: number, nowMs: number): string {
  * is no place for it.
  */
 function workedJobName(job: JobView): string {
-  return job.listing !== null ? job.title : "a job";
+  return job.listing !== null ? jobTitle(job.title) : "a job";
 }
 
 /** The notice a job has earned, if any, and the name it is remembered by. */
@@ -85,7 +86,7 @@ export function jobNotice(
   if (job.role === "buying" && job.status === "delivered" && job.terms?.contest) {
     return {
       id: `contest:${job.id}:${job.contestReleaseOpen ? "release" : "review"}`,
-      title: `Contest entries for ${job.title}`,
+      title: `Contest entries for ${jobTitle(job.title)}`,
       body: job.statusText,
     };
   }
@@ -94,7 +95,7 @@ export function jobNotice(
       // A second delivery, after changes were asked for, is news again.
       id: `delivered:${job.id}:${job.result?.hash ?? ""}`,
       // A request's title is its first words, not a name.
-      title: job.kind === "request" ? `Delivered: ${job.title}` : `${job.title} is ready`,
+      title: job.kind === "request" ? `Delivered: ${jobTitle(job.title)}` : `${jobTitle(job.title)} is ready`,
       body:
         job.autoApproveAt !== null
           ? `Look at it and approve it to pay ${formatMoney(job.price)}. If nobody looks, it is paid by itself ${plainWait(job.autoApproveAt, nowMs)}.`
@@ -163,6 +164,16 @@ function workingTurnDownBody(job: JobView, nowMs: number): string {
     return `${offer}${ends} If you do not, the price goes back to the buyer.`;
   }
   return "Nobody disputed it in time, so the price goes back to the buyer.";
+}
+
+/**
+ * The words of the notice for a delivery that cannot be read: what is wrong, and by when to turn it down. `dueAt` is
+ * when it is paid by itself; once that time came, it says the time came.
+ */
+export function unreadableNoticeBody(dueAt: number | null, nowMs: number): string {
+  if (dueAt === null) return "This delivery can't be read. Turn it down or it is paid automatically.";
+  if (dueAt <= nowMs) return "This delivery can't be read. Its review time has ended. Open the job to check its outcome.";
+  return unreadableDeliveryWords(dueAt);
 }
 
 /** The notice for a hire, or a request an agent wants to post, waiting for a yes. */
@@ -317,7 +328,7 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
       clearTimeout(timer);
       let next = Infinity;
       const clock = now();
-      const labels = {review:"Review a delivery", dispute:"Review a dispute", refund:"Check a refund"};
+      const labels = {review:"Review a delivery", dispute:"Review a dispute", refund:"Check a refund", unreadable:"A delivery can't be read"};
       const active = new Set(rows.map(row => row.id));
       let dirty = false;
       for (const id of announced.keys()) if (!active.has(id)) {announced.delete(id); dirty = true;}
@@ -331,7 +342,9 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
         if ((announced.get(row.id) ?? -1) >= ranks[row.stage]) continue;
         announced.set(row.id,ranks[row.stage]);
         dirty = true;
-        const body = row.dueAt === null ? "Open the job in Market." :
+        const body = row.event === "unreadable"
+          ? unreadableNoticeBody(row.dueAt, clock) :
+          row.dueAt === null ? "Open the job in Market." :
           row.stage === "due" ? "The decision time has arrived. Open the job to check its outcome." :
             "Open the job in Market. The decision is due " + plainWait(row.dueAt, clock) + ".";
         notifications.push(() => deps.port?.show(labels[row.event], body, () => deps.openMarket({jobId:row.jobId,role:row.role})));

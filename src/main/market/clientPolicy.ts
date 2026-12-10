@@ -52,6 +52,34 @@ export interface PolicyFacts {
   readonly remaining?: number;
   readonly resetAtMs?: number;
   readonly recomputeSeconds?: number;
+  /** Where the storefront's shared reads live (prices, task lists, open jobs). Absent: the server does not offer them. */
+  readonly sharedReads?: SharedReadsFact;
+}
+
+/** What the server says about shared reads: they are on or off, and the storefront origin (null: AgenC's own). */
+export interface SharedReadsFact {
+  readonly enabled: boolean;
+  readonly baseUrl: string | null;
+}
+
+/** Only AgenC's own hosts, over https: the server cannot point the wallet anywhere else. */
+export function safeSharedBase(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
+    return /(^|\.)agenc\.(tech|ag)$/i.test(url.hostname) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `sharedReads` field of the policy body, or undefined when it is missing or not the shape. */
+export function parseSharedReads(value: unknown): SharedReadsFact | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.enabled !== "boolean") return undefined;
+  return { enabled: record.enabled, baseUrl: safeSharedBase(record.baseUrl) };
 }
 
 const BODY_KEYS: Readonly<Record<keyof PollSeconds, string>> = {
@@ -81,8 +109,10 @@ export function parsePolicyBody(body: unknown): PolicyFacts | null {
   const resetAtMs = typeof record.resetAt === "string" && Number.isFinite(Date.parse(record.resetAt)) ? Date.parse(record.resetAt) : undefined;
   const recompute = typeof record.recomputeSeconds === "number" && Number.isFinite(record.recomputeSeconds) && record.recomputeSeconds > 0
     ? record.recomputeSeconds : undefined;
+  const sharedReads = parseSharedReads(record.sharedReads);
   return {
     intervals,
+    ...(sharedReads !== undefined ? { sharedReads } : {}),
     ...(typeof record.backgroundPolling === "boolean" ? { backgroundPolling: record.backgroundPolling } : {}),
     ...(remaining !== undefined ? { remaining } : {}),
     ...(resetAtMs !== undefined ? { resetAtMs } : {}),
@@ -154,6 +184,8 @@ async function readCapped(response: Response, max: number): Promise<string> {
 export interface PolicyView {
   readonly seconds: PollSeconds;
   readonly backgroundPolling: boolean;
+  /** What the server offers for shared reads; the default is off until it says so. */
+  readonly sharedReads: SharedReadsFact;
   /** Today's read allowance is used up: the intervals above are already the slower ones. */
   readonly slower: boolean;
 }
@@ -207,7 +239,12 @@ export class ClientPolicy {
       const base = asked ?? DEFAULT_POLL_SECONDS[key];
       out[key] = clamp(slower ? base * SLOW_FACTOR : base, POLL_RANGES[key]);
     }
-    return { seconds: out, backgroundPolling: this.#facts.backgroundPolling ?? true, slower };
+    return {
+      seconds: out,
+      backgroundPolling: this.#facts.backgroundPolling ?? true,
+      sharedReads: this.#facts.sharedReads ?? { enabled: false, baseUrl: null },
+      slower,
+    };
   }
 
   start(): void {
@@ -252,6 +289,7 @@ export class ClientPolicy {
       remaining: facts.remaining ?? this.#facts.remaining,
       resetAtMs: facts.resetAtMs ?? this.#facts.resetAtMs,
       recomputeSeconds: facts.recomputeSeconds ?? this.#facts.recomputeSeconds,
+      sharedReads: facts.sharedReads ?? this.#facts.sharedReads,
     } as PolicyFacts;
     if (facts.remaining !== undefined) {
       this.#drainedUntil = facts.remaining <= 0 ? this.#resetMs() : 0;
@@ -334,4 +372,29 @@ export class ClientPolicy {
       clearTimeout(abort);
     }
   }
+}
+
+/** What the wallet is told (`polls.set`): the server's pace when it is asked, and what the person sees. */
+export interface WalletPolls {
+  readonly walletTickSeconds?: number;
+  readonly historySeconds?: number;
+  readonly backgroundPolling?: boolean;
+  readonly visible: boolean;
+  readonly looking: boolean;
+}
+
+/**
+ * `view` is null off AgenC's connection: the server asks for nothing there, so the wallet keeps its own pace and
+ * only what the person sees goes on. Looking needs the window to be on screen.
+ */
+export function walletPolls(view: PolicyView | null, presence: { visible: boolean; looking: boolean }): WalletPolls {
+  return {
+    ...(view === null ? {} : {
+      walletTickSeconds: view.seconds.walletTick,
+      historySeconds: view.seconds.history,
+      backgroundPolling: view.backgroundPolling,
+    }),
+    visible: presence.visible,
+    looking: presence.visible && presence.looking,
+  };
 }

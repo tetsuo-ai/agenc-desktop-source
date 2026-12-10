@@ -27,11 +27,12 @@ import { listAllJobs } from "../../shared/marketJobs.js";
 import { noteMarketAnswer } from "./components/market/chatCardRecords.js";
 import { rereadMs } from "./components/market/readPace.js";
 import { isWindowVisible, onWindowShown } from "./windowVisibility.js";
+import { marketPresence, onMarketScreenChange, watchMarketScreen } from "./marketPresence.js";
+import { badgeGapMs, createReadGate, decisionWatched, PERSON_READ_GAP_MS, shownReadDue, type ReadGate } from "./readGate.js";
 
 /** How often the open panel reads its figures again while reads succeed. */
 export const PANEL_READ_MS = 20_000;
-/** A window that comes back (or gets focus) reads again only when the last read is older than this. */
-const SHOWN_READ_GAP_MS = 5_000;
+/** A window that comes back (or gets focus) reads again only when the last read is older than the panel's pace (`shownReadDue`). */
 
 /** The panel's read pace in ms: the server's ask (kept to its safe range by the main process), else 20 s. */
 export function panelReadMs(host: Pick<MarketHostState, "refreshSeconds">): number {
@@ -388,6 +389,8 @@ export function useMarketPanel(): MarketPanelState {
   }, []);
 
   const againFresh = useRef(false);
+  /** An event the person must see came during a read: the next read comes `PERSON_READ_GAP_MS` after it, not at the pace. */
+  const soonNext = useRef(false);
   /** One panel read; `fresh` only when the person (or the window coming back) asks for figures right now. */
   const refreshWith = useCallback((fresh: boolean) => {
     if (reading.current) {
@@ -438,6 +441,7 @@ export function useMarketPanel(): MarketPanelState {
 
   useEffect(() => {
     alive.current = true;
+    const stopWatching = watchMarketScreen();
     void window.agenc.marketState(true).then(
       (state) => {
         if (alive.current) setHost(state);
@@ -475,30 +479,50 @@ export function useMarketPanel(): MarketPanelState {
     const offShown = onWindowShown(() => {
       if (!alive.current) return;
       // Back on screen: one read when the timer slept or the last read is old, then the usual pace.
-      if (!sleeping && Date.now() - lastRead.current < SHOWN_READ_GAP_MS) return;
+      if (!shownReadDue(Date.now(), lastRead.current, sleeping, rereadMs(panelMs.current, failures.current))) return;
       sleeping = false;
       readOffers();
       if (ready.current) refreshWith(true);
       else next();
     });
-    const next = (): void => arm(rereadMs(panelMs.current, failures.current));
+    const next = (): void => {
+      if (soonNext.current) {
+        soonNext.current = false;
+        arm(Math.max(150, lastRead.current + PERSON_READ_GAP_MS - Date.now()));
+        return;
+      }
+      arm(rereadMs(panelMs.current, failures.current));
+    };
     // The wallet says something changed: the same timer reads sooner, never a second one (review 30, MAJOR 4). An
     // earning agent's job events came every few seconds, each a whole panel read 150 ms later, failures or not.
     // Now a read waits at least `READ_GAP_MS` from when the last one began, and while reads fail as long as the
     // timer would (its back-off). Events meanwhile join that one read.
-    const offEvent = window.agenc.onMarketEvent(() => {
+    const offEvent = window.agenc.onMarketEvent((event) => {
       // Hidden: the change is read when the window comes back.
       if (resting()) {
         sleeping = true;
         return;
       }
       readOffers();
+      // What the person must see or act on (an approval event, or any event while a yes on a work card is out or just
+      // answered: a take or submit that did not go through brings its card back) is read within about 2 s of the event,
+      // with the same single flight and one trailing read. The rest of the churn keeps the server's pace.
+      const soon = event.type === "approval" || decisionWatched();
       // A read under way takes the change in with its end, which sets the next timed read (review 32, MAJOR 1):
       // arming now, once a slow read has run past the pace, started a second read straight after it.
-      if (reading.current) return;
+      if (reading.current) {
+        if (soon) soonNext.current = true;
+        return;
+      }
+      if (soon) {
+        const at = Math.max(Date.now() + 150, lastRead.current + PERSON_READ_GAP_MS);
+        if (at < due) arm(at - Date.now());
+        return;
+      }
       // The server's slower pace holds back the timer, not wallet events: an event costs no read by itself and the
       // 0.1.28 wallet answers the overview behind it from its cache (review D3).
-      const pace = failures.current > 0 ? rereadMs(panelMs.current, failures.current) : rereadMs(0, 0);
+      // Never under the server's panel pace (0.1.29: events came every 10 s while the server asked for 20 s or more).
+      const pace = rereadMs(panelMs.current, failures.current);
       const at = Math.max(Date.now() + 150, lastRead.current + pace);
       if (at < due) arm(at - Date.now());
     });
@@ -507,6 +531,7 @@ export function useMarketPanel(): MarketPanelState {
     return () => {
       reschedule.current = null;
       alive.current = false;
+      stopWatching();
       offState();
       offEvent();
       offShown();
@@ -697,19 +722,13 @@ export function useMarketApprovals(enabled: boolean): {
    */
   const deliveriesPace = useRef<{ reading: boolean; again: boolean; failures: number; last: number; timer: ReturnType<typeof setTimeout> | null }>(
     { reading: false, again: false, failures: 0, last: Number.NEGATIVE_INFINITY, timer: null });
+  /** The server's panel pace in ms, from the host state, and the gates that hold event-started reads to it. */
+  const serverMs = useRef(PANEL_READ_MS);
+  const gates = useRef<{ queue: ReadGate | null; deliveries: ReadGate | null }>({ queue: null, deliveries: null });
   const readDeliveries = useCallback(function readDeliveries(): void {
     const pace = deliveriesPace.current;
     if (pace.reading) {
       pace.again = true;
-      return;
-    }
-    if (pace.timer !== null) return;
-    const wait = pace.last + rereadMs(0, pace.failures) - Date.now();
-    if (wait > 0) {
-      pace.timer = setTimeout(() => {
-        pace.timer = null;
-        if (alive.current && walletReady.current) readDeliveries();
-      }, wait);
       return;
     }
     pace.reading = true;
@@ -738,7 +757,8 @@ export function useMarketApprovals(enabled: boolean): {
       pace.last = Date.now();
       if (pace.again && alive.current && walletReady.current) {
         pace.again = false;
-        readDeliveries();
+        // Events that came during the read give one trailing read, held to the gap.
+        gates.current.deliveries?.request();
       }
     });
   }, []);
@@ -752,6 +772,7 @@ export function useMarketApprovals(enabled: boolean): {
       const wasReady = ready;
       ready = state.status === "ready";
       walletReady.current = ready;
+      serverMs.current = panelReadMs(state);
       if (ready && !wasReady) {
         read();
         readDeliveries();
@@ -774,20 +795,49 @@ export function useMarketApprovals(enabled: boolean): {
       () => {},
     );
     const offState = window.agenc.onMarketState(onHost);
+    // Reads a wallet event starts only feed the badge and Waiting for you: they follow the server's pace while
+    // Market is on screen, 120 s while it is not, none while the window is hidden and one when it is shown again.
+    const visible = (): boolean => isWindowVisible();
+    const gate = (run: () => void, failures: () => number): ReadGate => createReadGate({
+      run, visible,
+      gapMs: () => badgeGapMs(marketPresence().looking, serverMs.current, failures()),
+    });
+    const queueGate = gate(read, () => 0);
+    const deliveriesGate = gate(readDeliveries, () => deliveriesPace.current.failures);
+    gates.current = { queue: queueGate, deliveries: deliveriesGate };
+    const offShown = onWindowShown(() => {
+      if (!ready) return;
+      queueGate.shown();
+      deliveriesGate.shown();
+    });
+    const offScreen = onMarketScreenChange(() => {
+      queueGate.rearm();
+      deliveriesGate.rearm();
+    });
     const offEvent = window.agenc.onMarketEvent((event) => {
       if (!ready) return;
-      if (event.type === "approval" || event.type === "overview") read();
-      if (event.type === "job" || event.type === "overview") readDeliveries();
+      if (event.type === "approval" || event.type === "overview") {
+        readOffers();
+        // An approval event, or any event while a yes on a work card is out or just answered (a take or submit that
+        // did not go through brings its card back), shows within about 2 s. The rest of the overview storm keeps the gate.
+        queueGate.request(event.type === "approval" || decisionWatched());
+      }
+      if (event.type === "job" || event.type === "overview") deliveriesGate.request();
     });
     return () => {
       alive.current = false;
+      queueGate.stop();
+      deliveriesGate.stop();
+      gates.current = { queue: null, deliveries: null };
+      offShown();
+      offScreen();
       offState();
       offEvent();
       const pace = deliveriesPace.current;
       if (pace.timer !== null) clearTimeout(pace.timer);
       pace.timer = null;
     };
-  }, [enabled, read, readDeliveries]);
+  }, [enabled, read, readDeliveries, readOffers]);
 
   const decide = useCallback(
     async (approvalId: string, approve: boolean) => {

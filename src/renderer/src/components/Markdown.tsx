@@ -659,133 +659,6 @@ export function numberColumns(rows: readonly (readonly string[])[], columns: num
 }
 
 /**
- * A wide table may reach past the reading column's right edge (prose.css
- * caps it at --look-breakout and keeps --look-gutter clear of the chat's
- * edge). How much room there is right of the column is measured here, when
- * the table mounts and whenever its chat's scroller or reading column
- * changes width, and handed to CSS as --md-table-room. Without a
- * measurement the table keeps to the column.
- */
-const roomTables = new Map<Element, Set<HTMLElement>>();
-const roomWidths = new WeakMap<Element, number>();
-const roomQueue = new Set<HTMLElement>();
-let roomObserver: ResizeObserver | undefined;
-
-/**
- * From the end of the table's own block to the end of its chat's content
- * box, in CSS px, or to the nearest box between them that clips (an opened
- * fold), so no part of the table is ever hidden.
- */
-function roomBeside(wrap: HTMLElement): number {
-  const column = wrap.closest<HTMLElement>(".transcript-inner");
-  const own = wrap.parentElement;
-  if (column === null || own === null || column.offsetWidth === 0) return 0;
-  const box = column.getBoundingClientRect();
-  // Rects carry the page's CSS zoom (the browser preview); margins and the variable do not.
-  const scale = box.width / column.offsetWidth || 1;
-  const ownRight = own.getBoundingClientRect().right;
-  let room = (Number.parseFloat(getComputedStyle(column).marginRight) || 0) + (box.right - ownRight) / scale;
-  for (let element: HTMLElement | null = own; element !== null && element !== column; element = element.parentElement) {
-    if (getComputedStyle(element).overflowX === "visible") continue;
-    room = Math.min(room, (element.getBoundingClientRect().right - ownRight) / scale);
-  }
-  return Math.max(0, Math.floor(room));
-}
-
-/**
- * In a long chat an answer away from the screen is not laid out
- * (content-visibility: auto), and measuring a table in it would lay it out.
- * Such a table is measured when its answer is drawn.
- */
-const undrawnTables = new Set<HTMLElement>();
-let watchingDrawn = false;
-
-function drawn(table: HTMLElement): boolean {
-  if ((table as { checkVisibility?: (options: { contentVisibilityAuto: boolean }) => boolean })
-    .checkVisibility?.({ contentVisibilityAuto: true }) !== false) {
-    undrawnTables.delete(table);
-    return true;
-  }
-  undrawnTables.add(table);
-  if (!watchingDrawn) {
-    watchingDrawn = true;
-    document.addEventListener("contentvisibilityautostatechange", (event) => {
-      if ((event as Event & { skipped?: boolean }).skipped !== false || !(event.target instanceof Node)) return;
-      const target = event.target;
-      const shown = [...undrawnTables].filter((wrap) => target.contains(wrap));
-      for (const wrap of shown) undrawnTables.delete(wrap);
-      if (shown.length > 0) measureRooms(shown);
-    }, true);
-  }
-  return false;
-}
-
-/** Reads every table's room first, then writes the ones that changed, so a batch costs one layout. */
-function measureRooms(tables: Iterable<HTMLElement>): void {
-  const rooms = [...tables].filter((table) => table.isConnected && drawn(table)).map((table) => [table, `${roomBeside(table)}px`] as const);
-  for (const [table, room] of rooms) {
-    if (table.style.getPropertyValue("--md-table-room") !== room) table.style.setProperty("--md-table-room", room);
-  }
-}
-
-/**
- * Only a change of width moves the room; a column growing taller as words
- * stream in does not. The new room is written on the next frame: written
- * inside the observer, a table that stops wrapping changes the column's
- * height within the same observation round, which the browser reports as a
- * ResizeObserver loop error.
- */
-const resizedTables = new Set<HTMLElement>();
-function onRoomResize(entries: readonly ResizeObserverEntry[]): void {
-  const scheduled = resizedTables.size > 0;
-  for (const entry of entries) {
-    if (roomWidths.get(entry.target) === entry.contentRect.width) continue;
-    roomWidths.set(entry.target, entry.contentRect.width);
-    for (const table of roomTables.get(entry.target) ?? []) resizedTables.add(table);
-  }
-  if (scheduled || resizedTables.size === 0) return;
-  requestAnimationFrame(() => {
-    const tables = [...resizedTables];
-    resizedTables.clear();
-    measureRooms(tables);
-  });
-}
-
-/** The table's ref: measured right after the commit that mounts it (before paint), then on resize. */
-function tableRoom(wrap: HTMLDivElement | null): (() => void) | undefined {
-  const watched = [wrap?.closest(".transcript"), wrap?.closest(".transcript-inner")]
-    .filter((element): element is Element => element !== null && element !== undefined);
-  if (wrap === null || watched.length < 2 || typeof ResizeObserver === "undefined") return undefined;
-  if (roomQueue.size === 0) {
-    queueMicrotask(() => {
-      const tables = [...roomQueue];
-      roomQueue.clear();
-      measureRooms(tables);
-    });
-  }
-  roomQueue.add(wrap);
-  const observer = roomObserver ??= new ResizeObserver(onRoomResize);
-  for (const element of watched) {
-    const tables = roomTables.get(element) ?? new Set<HTMLElement>();
-    if (tables.size === 0) observer.observe(element);
-    tables.add(wrap);
-    roomTables.set(element, tables);
-  }
-  return () => {
-    roomQueue.delete(wrap);
-    undrawnTables.delete(wrap);
-    for (const element of watched) {
-      const tables = roomTables.get(element);
-      tables?.delete(wrap);
-      if (tables === undefined || tables.size > 0) continue;
-      roomTables.delete(element);
-      roomWidths.delete(element);
-      observer.unobserve(element);
-    }
-  };
-}
-
-/**
  * Every row is padded out to the widest row's column count, so a table
  * with a wide header but narrow body rows multiplies far past what its
  * source suggests: an 800-column header over 800 near-empty rows is a few
@@ -891,10 +764,10 @@ function renderTable(
   );
   return {
     next: cursor,
-    // The look scrolls the table in an inner box (its edges fade) and sizes the outer one to the
-    // room beside the column; the outer keeps its class, which the stream motion counts as one block.
+    // The look scrolls the table in an inner box (its edges fade), inside the column; the outer keeps
+    // its class, which the stream motion counts as one block.
     node: options.look ? (
-      <div className="md-table-wrap" key={`${keyPrefix}-table-${start}`} ref={tableRoom}>
+      <div className="md-table-wrap" key={`${keyPrefix}-table-${start}`}>
         <div className="md-table-scroll">{table}</div>
       </div>
     ) : (

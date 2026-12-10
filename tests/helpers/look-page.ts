@@ -70,7 +70,7 @@ export async function measureInLook<T>(fixture: string, themes: Readonly<Record<
               // The theme's colours ease in (a card's background has a transition): measure once they have.
               out[width === null ? name : name + " " + width] = await js("document.documentElement.className = " + JSON.stringify(classes) + "; await document.fonts.ready;"
                 + "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));"
-                + "await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))); return window.measure();");
+                + "await Promise.all(document.getAnimations().filter(animation => animation.timeline === document.timeline).map(animation => animation.finished.catch(() => {}))); return window.measure();");
             }
           }
           await new Promise(done => process.stdout.write("RESULT:" + JSON.stringify(out) + "\n", done));
@@ -79,7 +79,7 @@ export async function measureInLook<T>(fixture: string, themes: Readonly<Record<
       });
     `);
     const output = await new Promise<string>((resolveRun, reject) => {
-      const child = spawn(electron, [join(directory, "main.cjs")], { cwd: repo, env: { ...process.env, ELECTRON_RUN_AS_NODE: "",
+      const child = spawn(electron, [...(process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY ? ["--ozone-platform=headless", "--no-sandbox"] : []), join(directory, "main.cjs")], { cwd: repo, env: { ...process.env, ELECTRON_RUN_AS_NODE: "",
         LOOK_PAGE_CUSTODY: options.disableSecureStorage ? "off" : "default", LOOK_PAGE_PROFILE: join(directory, "profile"), LOOK_PAGE_HTML: join(directory, "index.html"), LOOK_PAGE_THEMES: JSON.stringify(themes),
         LOOK_PAGE_WIDTHS: JSON.stringify(options.widths ?? null) },
       stdio: ["ignore", "pipe", "pipe"] });

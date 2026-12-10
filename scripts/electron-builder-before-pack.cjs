@@ -7,12 +7,12 @@ async function checkReleaseSource(projectDir) {
   assertReleaseSource({ cwd: projectDir });
 }
 
-// No admin edition code may reach the public app: out/ is checked before anything is packed, and
-// so is public src/ for imports of src/admin/. Only the public electron-builder.yml uses this hook;
-// the admin edition packs with its own configuration. A throwaway build is checked all the same.
+// No second-edition code may reach the public app: out/ is checked before anything is packed, and
+// so is public src/ for imports of the second edition's folder. Only the public electron-builder.yml
+// uses this hook; the second edition packs with its own configuration. A throwaway build is checked all the same.
 async function checkPublicEdition(projectDir) {
   if (isPublicSource(projectDir)) {
-    console.log('[public-edition] public source copy: it has no Admin edition, so there is no Admin check');
+    console.log('[public-edition] public source copy: it has no second edition, so there is no edition check');
     return;
   }
   if (!existsSync(join(projectDir, 'src')) && !existsSync(join(projectDir, 'out'))) {

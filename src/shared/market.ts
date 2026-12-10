@@ -274,6 +274,15 @@ export type MarketBackupRestoreResult =
  * Settings > Market: the person's own Solana connection, by host only. The
  * address usually holds an API key, so it never leaves the main process.
  */
+/**
+ * Settings > Market: shared reads. `enabled` is the person's switch (on unless they turned it off);
+ * `offered` is whether AgenC's server offers them to this install now (never on the person's own connection).
+ */
+export interface MarketSharedReadsState {
+  readonly enabled: boolean;
+  readonly offered: boolean;
+}
+
 export interface MarketConnectionState {
   /** The host of the connection kept in Settings ("mainnet.helius-rpc.com"), or null. */
   readonly saved: string | null;

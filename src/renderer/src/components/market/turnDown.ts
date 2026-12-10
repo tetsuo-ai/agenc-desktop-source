@@ -16,6 +16,7 @@
 
 import { formatWait } from "../../../../vendor/agenc-wallet/format.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
+import { autoTurnedDownText } from "../../../../shared/deliveryUnread.js";
 import { MarketError, marketDollars, marketMessage } from "../../market.js";
 import { whenWords } from "./JobTerms.js";
 
@@ -222,8 +223,8 @@ export function disputeNeed(job: JobView, now: number): string | null {
  * by the old rule (`justTurnedDown`, not disputable) gets only what is sure.
  */
 export function jobStatusText(job: JobView): string {
-  if (justTurnedDown(job) && job.turnDown?.disputable === false) return `You turned this down. The ${what(job)} is on hold.`;
-  const shown = marketMessage(job.statusText);
+  if (justTurnedDown(job) && job.turnDown?.disputable === false) return autoTurnedDownText(job, `You turned this down. The ${what(job)} is on hold.`);
+  const shown = autoTurnedDownText(job, marketMessage(job.statusText));
   if (job.role === "buying" && shown !== job.statusText && job.statusText.startsWith("This job is due for its refund")) {
     const cost = marketDollars(job.firstRecordCost ?? null);
     const thing = what(job);

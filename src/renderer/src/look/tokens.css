@@ -5,7 +5,6 @@
   /* Widths */
   --look-read: 720px;            /* the reading column: messages, answers, composer */
   --look-gutter: 32px;           /* least space beside the column */
-  --look-breakout: 140px;        /* extra width a wide table may take on the right */
   /* Type */
   --look-prose: 14px;
   --look-prose-line: 22px;
