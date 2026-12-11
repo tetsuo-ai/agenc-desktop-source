@@ -1710,7 +1710,7 @@ function transcriptDisplayText(
 
 type AssistantItem = Extract<TranscriptItem, { kind: "assistant" }>;
 
-function assistantMarkdownText(item: AssistantItem, showCost: boolean): string {
+export function assistantMarkdownText(item: AssistantItem, showCost: boolean): string {
   return stripMediaMarkdown(unwrapToolCallEcho(transcriptDisplayText(item, showCost)));
 }
 
