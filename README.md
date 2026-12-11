@@ -161,7 +161,7 @@ It starts the app with live reload. It needs the `agenc` command from AgenC Core
 
 ## Contributing
 
-AgenC Desktop is licensed under AGPL-3.0, and contributions need a Contributor License Agreement. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The agreement is in [CLA.md](CLA.md). You sign it once, on your first pull request. Open issues at https://github.com/tetsuo-ai/agenc-desktop-source/issues.
+AgenC Desktop is licensed under AGPL-3.0. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Open issues at https://github.com/tetsuo-ai/agenc-desktop-source/issues.
 
 ## Code of conduct
 

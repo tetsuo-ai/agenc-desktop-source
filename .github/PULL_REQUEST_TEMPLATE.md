@@ -11,7 +11,6 @@ Closes #
 ## Checks
 
 - [ ] I read CONTRIBUTING.md.
-- [ ] I will sign the CLA when the check asks (AGPL-3.0 applies to my change).
 - [ ] `npm run typecheck` passes.
 - [ ] `npm test` passes.
 - [ ] `npm run build` passes.
