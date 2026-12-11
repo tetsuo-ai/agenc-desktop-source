@@ -567,6 +567,8 @@ const api = {
     request: TranscribeRecordingRequest,
   ): Promise<AudioTranscriptionResult> =>
     ipcRenderer.invoke("agenc:transcribeRecording", request),
+  exportChatMarkdown: (title: string, markdown: string): Promise<string | null> =>
+    ipcRenderer.invoke("agenc:exportChatMarkdown", title, markdown),
   downloadFile: (source: string): Promise<string | null> =>
     ipcRenderer.invoke("agenc:downloadFile", source),
   platform: process.platform,
