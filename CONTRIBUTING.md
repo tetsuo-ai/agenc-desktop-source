@@ -2,15 +2,9 @@
 
 Thank you for wanting to help. This page says what we can take and how.
 
-## License and CLA
+## License
 
-AgenC Desktop is under the GNU Affero General Public License, version 3 (AGPL-3.0). You license your contribution under AGPL-3.0. Through the CLA you also let Tetsuo.AI Inc. license it under other terms, including commercial ones.
-
-Every contributor signs the [Contributor License Agreement](CLA.md) once. You do it on your first pull request. A check posts a comment. Reply with this sentence:
-
-> I have read the AgenC Desktop CLA and I hereby sign it.
-
-We cannot merge a pull request until the check passes. You keep the copyright in your work.
+AgenC Desktop is under the GNU Affero General Public License, version 3 (AGPL-3.0). You license your contribution under AGPL-3.0.
 
 ## Ways to help now
 
@@ -31,7 +25,6 @@ Open an issue first for anything large, and wait for a reply. Small fixes can go
 3. Add or update a test for it.
 4. Run the checks below. They must pass.
 5. Fill in the pull request form.
-6. Sign the CLA when the check asks.
 
 This repository gets one commit per release, made from our private development repository. So we do not merge your branch as it is. We bring the change into the private repository, and it appears here in the next release.
 
