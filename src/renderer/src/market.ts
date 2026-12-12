@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MARKET_EARNING_SETTINGS_EVENT, type MarketHostState, type MarketNetwork, type MarketOfferAsk } from "../../shared/market.js";
+import { agencLimitEndsLine, MARKET_EARNING_SETTINGS_EVENT, type MarketHostState, type MarketNetwork, type MarketOfferAsk } from "../../shared/market.js";
 import { timelineEnabled } from "./timeline.js";
 import { formatUsd } from "../../vendor/agenc-wallet/format.js";
 import type { MethodParams, MethodResult, WalletMethod } from "../../vendor/agenc-wallet/protocol.js";
@@ -92,10 +92,17 @@ export async function marketCall<M extends WalletMethod>(
   const answer = await window.agenc.marketCall(method, params);
   if (!answer.ok) {
     const { code, retryable } = answer.error;
+    const more = retryable === undefined ? {} : { retryable };
+    // A future daily limit is why this network failure happened. The code stays NETWORK, so a screen that
+    // treats a network failure as uncertain still does. The wallet's own sentence waits behind Details.
+    const limitUntil = answer.error.limitUntil;
+    if (code === "NETWORK" && typeof limitUntil === "number" && Number.isFinite(limitUntil) && limitUntil > Date.now()) {
+      throw new MarketError(code, agencLimitEndsLine(limitUntil), false, { ...more, detail: answer.error.message });
+    }
     const gate = revisionGateText(answer.error);
-    if (gate !== null) throw new MarketError(code, gate, false, { retryable, detail: answer.error.message });
+    if (gate !== null) throw new MarketError(code, gate, false, { ...more, detail: answer.error.message });
     const message = marketMessage(answer.error.message, "Market could not complete this request.");
-    throw new MarketError(code, message, message !== answer.error.message, retryable === undefined ? {} : { retryable });
+    throw new MarketError(code, message, message !== answer.error.message, more);
   }
   return answer.result as MethodResult<M>;
 }
