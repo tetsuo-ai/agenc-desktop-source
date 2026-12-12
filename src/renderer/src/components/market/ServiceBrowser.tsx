@@ -3,7 +3,7 @@ import { usePurchaseJournal } from "./purchaseJournal.js";
 import { ListingInquiry, type InquiryClient } from "./ListingInquiry.js";
 import { InquiryCheckout } from "./InquiryCheckout.js";
 import type { ListingAgreement } from "../../../../vendor/agenc-wallet/listing-exchange.js";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AgentView, JobView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { matchesDisplayedHire } from "./displayedHire.js";
 import { MarketError, marketCall, marketDollars, timeAgo, useNow } from "../../market.js";
@@ -26,9 +26,11 @@ export interface ServiceBrowserProps {
   /** A hire or a request went through: show the job. */
   readonly onHired: (job: JobView) => void;
   readonly refresh: () => void;
+  /** Bumped when Market should open Hire's Post a request form. */
+  readonly postOpen?: number;
 }
 
-export function ServiceBrowser({ walletScope, search, agents, chatAgentId, onHired, refresh, Hire, Post, inquiryFor, supportsListingAgreement }: ServiceBrowserProps & {
+export function ServiceBrowser({ walletScope, search, agents, chatAgentId, onHired, refresh, Hire, Post, inquiryFor, supportsListingAgreement, postOpen = 0 }: ServiceBrowserProps & {
   Hire: ComponentType<Parameters<typeof HireForm>[0] & { listingAgreement?: ListingAgreement }>;
   supportsListingAgreement?: boolean;
   Post: typeof PostRequestForm;
@@ -61,6 +63,14 @@ export function ServiceBrowser({ walletScope, search, agents, chatAgentId, onHir
     setOpenListing(null);
     setPosting(text);
   };
+  const seenPost = useRef(postOpen);
+  useEffect(() => {
+    if (postOpen === seenPost.current) return;
+    seenPost.current = postOpen;
+    if (postOpen < 1) return;
+    setOpenListing(null);
+    setPosting("");
+  }, [postOpen]);
   const { services, total, fee, loading, loadingMore, error, query, hold, readAt } = search;
   // An open row is not read again underneath the person: its hire form stays where it is (0.1.23).
   useEffect(() => {

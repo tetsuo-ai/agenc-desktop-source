@@ -135,7 +135,7 @@ import { RoutinesPane, type RoutineEditorState } from "./components/routines/Rou
 import { MarketPane } from "./components/market/MarketPane.js";
 import { MarketApprovalToast } from "./components/market/MarketApprovalToast.js";
 import { MarketChatCardsContext, focusChatCard, keepChatCards, type MarketChatCards } from "./components/market/ChatMarketCard.js";
-import { selectMarketJob, useMarketApprovals } from "./market.js";
+import { askMarketPlace, selectMarketJob, useMarketApprovals } from "./market.js";
 import { waitingCount } from "./components/market/WaitingForYou.js";
 import { useRoutineNotifications } from "./components/routines/useRoutineNotifications.js";
 import { mayAutoTrustSession } from "./components/routines/routineSessionPolicy.js";
@@ -4270,7 +4270,7 @@ export function App({
     };
   }, [startNewSession, pushToComposer]);
 
-  // Ctrl/Cmd+K opens the session search palette.
+  // Ctrl/Cmd+K opens the command palette.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
@@ -5140,6 +5140,49 @@ export function App({
   const goBackChat = useCallback(() => navigateChatHistory("back"), [navigateChatHistory]);
   const goForwardChat = useCallback(() => navigateChatHistory("forward"), [navigateChatHistory]);
   const openSearch = useCallback(() => setSearchOpen(true), []);
+  const openMarketJobs = useCallback(() => {
+    askMarketPlace({ place: "jobs" });
+    openMarketView();
+  }, [openMarketView]);
+  const postMarketRequest = useCallback(() => {
+    askMarketPlace({ place: "hire", post: true });
+    openMarketView();
+  }, [openMarketView]);
+  const openShortcutsSettings = useCallback(() => {
+    setSearchOpen(false);
+    setGlobalPicker(false);
+    setSessionMenuAt(null);
+    setSettingsSection("shortcuts");
+    setView("settings");
+  }, []);
+  const setPaletteTheme = useCallback((appTheme: "light" | "dark") => {
+    const current = settingsRef.current;
+    if (current.appTheme === appTheme) return;
+    changeSettings({ ...current, appTheme });
+  }, [changeSettings]);
+  const paletteCommands = useMemo(() => ({
+    newChat: newSidebarSession,
+    newChatShortcut: settings.shortcutNewSession,
+    openMarket: openMarketView,
+    openMarketJobs,
+    postRequest: postMarketRequest,
+    openSettings: openSidebarSettings,
+    openShortcuts: openShortcutsSettings,
+    openPlugins: openPluginsView,
+    appTheme: settings.appTheme,
+    setAppTheme: setPaletteTheme,
+  }), [
+    newSidebarSession,
+    settings.shortcutNewSession,
+    settings.appTheme,
+    openMarketView,
+    openMarketJobs,
+    postMarketRequest,
+    openSidebarSettings,
+    openShortcutsSettings,
+    openPluginsView,
+    setPaletteTheme,
+  ]);
 
   // Hooks stay above the early returns below.
   // The lineage panel (pw-lineage): the chat's tree, from the session list and the meta's edges.
@@ -6083,6 +6126,7 @@ export function App({
           sessions={navigableSessions}
           {...(searchModels ? { models: gpModels, onPickModel: activeChips.onPickModel } : {})}
           sessionMeta={sessionMeta}
+          commands={paletteCommands}
           onPick={(session) => {
             setView("main");
             visitSession(session);

@@ -1,5 +1,5 @@
 import type { PublicSelection } from "./PublicMarketEntry.js";
-import { followMarketJob } from "../../market.js";
+import { followMarketJob, followMarketPlace } from "../../market.js";
 import { WaitingForYou } from "./WaitingForYou.js";
 import type { JobLink } from "../../../../vendor/agenc-wallet/business.js";
 /**
@@ -86,6 +86,8 @@ function Ready({ selection, data, offline, practice, practiceAvailable, chatAgen
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   // What is on offer is read the first time it is wanted, then kept.
   const [wantServices, setWantServices] = useState(false);
+  // The palette's "Post a request" bumps this so Hire opens that form.
+  const [postOpen, setPostOpen] = useState(0);
   // Read before Hire was opened when the app was idle (warmStart.ts), kept per network, and kept current while Hire is
   // on screen (0.1.23, `useServices`).
   const search = useServices(wantServices, undefined, data.overview.network, place === "hire", { follow: true, offline });
@@ -137,6 +139,15 @@ function Ready({ selection, data, offline, practice, practiceAvailable, chatAgen
     setRole(link.role); setFocusJobId(link.jobId); setPlace("jobs");
   }, []);
   useEffect(() => followMarketJob(openLink), [openLink]);
+  useEffect(() => followMarketPlace((ask) => {
+    if (ask.place === "jobs") {
+      setPlace("jobs");
+      return;
+    }
+    setWantServices(true);
+    setPlace("hire");
+    setPostOpen((count) => count + 1);
+  }), []);
   const clearFocus = useCallback(() => setFocusJobId(null), []);
   const showHome = useCallback(() => setPlace("home"), []);
   const open = data.buying.filter(isOpenJob).length + data.working.filter(isOpenJob).length;
@@ -167,7 +178,7 @@ function Ready({ selection, data, offline, practice, practiceAvailable, chatAgen
       <div className="market-place" role="tabpanel" id="market-place-hire" aria-labelledby="market-tab-hire" hidden={place !== "hire"}
         onPointerDown={search.attend} onKeyDown={search.attend}>
         <MarketHire key={data.overview.network + data.overview.main.address} walletScope={data.overview.network + ":" + data.overview.main.address} search={search} agents={data.overview.agents} chatAgentId={chatAgentId} postCost={data.overview.postCost ?? null}
-          refresh={refresh} onHired={showJob} />
+          postOpen={postOpen} refresh={refresh} onHired={showJob} />
       </div>
       <div className="market-place" role="tabpanel" id="market-place-jobs" aria-labelledby="market-tab-jobs" hidden={place !== "jobs"}>
         <MarketJobs selectedTask={selection?.kind === "task" ? selection.id : undefined} data={data} role={role} onRole={setRole} focusJobId={focusJobId} onFocused={clearFocus}

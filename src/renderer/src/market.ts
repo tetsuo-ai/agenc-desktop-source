@@ -1159,3 +1159,34 @@ export function followMarketJob(show: (link: NonNullable<typeof selectedJob>) =>
   read();
   return () => window.removeEventListener(JOB_OPEN, read);
 }
+
+/** Where the command palette asks Market to open: Jobs, or Hire with the post form. */
+export type MarketPlaceAsk = { readonly place: "jobs" } | { readonly place: "hire"; readonly post: true };
+
+let askedPlace: MarketPlaceAsk | null = null;
+const PLACE_ASK = "agenc:market-ask-place";
+
+export function askMarketPlace(ask: MarketPlaceAsk): void {
+  if (ask.place === "jobs") askedPlace = { place: "jobs" };
+  else if (ask.place === "hire" && ask.post === true) askedPlace = { place: "hire", post: true };
+  else return;
+  window.dispatchEvent(new Event(PLACE_ASK));
+}
+
+/**
+ * The same shape as `followMarketJob`. The ask is cleared on a microtask so
+ * React's development double effect still sees it and opens the place once.
+ */
+export function followMarketPlace(show: (ask: MarketPlaceAsk) => void): () => void {
+  const read = (): void => {
+    const ask = askedPlace;
+    if (ask === null) return;
+    queueMicrotask(() => {
+      if (askedPlace === ask) askedPlace = null;
+    });
+    show(ask);
+  };
+  window.addEventListener(PLACE_ASK, read);
+  read();
+  return () => window.removeEventListener(PLACE_ASK, read);
+}
