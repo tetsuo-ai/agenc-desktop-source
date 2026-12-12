@@ -79,6 +79,7 @@ import { doorsFile, doorsText, NO_DOORS, parseDoors, PICTURES_OFFERED } from "./
 import { JOB_WORKER_LABELS, parseWorker, workerFile } from "./jobWorker.js";
 import { APPROVAL_REQUIRED, fundingApprovalText, validListingPeriod } from "../../shared/market.js";
 import type { MarketEarnQuoteRequest, MarketEarnQuoteResult, MarketEarnsNotBack, MarketFundingApprovalResult, PaidSetupPlan } from "../../shared/market.js";
+import { agencLimitAnswer } from "./agencLimitAnswer.js";
 import { walletWords } from "./walletWaits.js";
 import { listAllJobs } from "../../shared/marketJobs.js";
 import {
@@ -1469,7 +1470,7 @@ export class MarketHost {
    * most once a minute and one question at a time. The wallet itself waits
    * out such a refusal for minutes before it says the network failed, so
    * Market asks directly: when real money starts on it, and whenever a read
-   * through it failed.
+   * through it failed. A payment asks the same way and waits (`#approvalLimit`).
    */
   #askAgencLimit(): void {
     const ask = this.#deps.ownConnection?.agencLimitReached;
@@ -1509,6 +1510,21 @@ export class MarketHost {
     const balance = answer.ok && method === "overview" ? (answer.result as { main?: { balanceKnown?: unknown } }).main?.balanceKnown : undefined;
     if ((!answer.ok && answer.error.code === "NETWORK") || balance === false) this.#askAgencLimit();
     else if (balance === true && this.#agencLimitUntil > 0) this.#setAgencLimit(0);
+  }
+
+  /**
+   * A payment the wallet called a network failure. Ask whether today's limit
+   * is why, the same way a failed read does, and wait for that answer or the
+   * one already under way. When the limit is reached, the failure says when
+   * it ends. The wallet's code, sentence and retryable stay. Nothing else is
+   * sent, stored or charged.
+   */
+  #approvalLimit(method: WalletMethod, answer: MarketCallResult): Promise<MarketCallResult> {
+    return agencLimitAnswer(method, answer, {
+      ask: () => this.#askAgencLimit(),
+      pending: () => this.#agencAsking,
+      until: (at) => (this.#agencLimitUntil > at && this.#onAgencConnection() ? this.#agencLimitUntil : 0),
+    });
   }
 
   /**
@@ -2832,7 +2848,7 @@ export class MarketHost {
       answer = { ok: true, result: this.#withRoomStates(answer.result) };
     }
     this.#watchReads(method, answer);
-    return answer;
+    return this.#approvalLimit(method, answer);
   }
 
   /** Agents whose owner's take is being tried now (a yes on a claim card the wallet has not answered), with how many. */

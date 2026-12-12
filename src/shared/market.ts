@@ -61,6 +61,44 @@ export const REFRESH_SLOWER_LINE = "Market refreshes slower today.";
 /** What Market says while AgenC's connection refuses this install for the rest of the day. */
 export const AGENC_LIMIT_LINE = "AgenC's connection reached today's limit. Add your own key in Settings, or try again after 00:00 UTC.";
 
+/** The calendar day `ms` falls on in `timeZone`, or in the person's own zone when omitted (`YYYY-MM-DD`). */
+function localDay(ms: number, timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).format(new Date(ms));
+}
+
+/** The calendar day after `day` (`YYYY-MM-DD`), or "" when `day` is not one. */
+function nextCalendarDay(day: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (match === null) return "";
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1)).toISOString().slice(0, 10);
+}
+
+/** A clock time such as "7:00 PM", in `timeZone` or the person's own zone. */
+function localClock(ms: number, timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).format(new Date(ms)).replace(/[\u202f\u00a0]/g, " ");
+}
+
+/**
+ * The limit line plus when it ends in the person's own time. "tomorrow" is
+ * added when that moment is the next local calendar day. `now` and `timeZone`
+ * are for tests; the panel calls this with the time alone.
+ */
+export function agencLimitEndsLine(until: number, now = Date.now(), timeZone?: string): string {
+  const time = localClock(until, timeZone);
+  const tomorrow = localDay(until, timeZone) === nextCalendarDay(localDay(now, timeZone));
+  return `${AGENC_LIMIT_LINE} The limit ends at ${time}${tomorrow ? " tomorrow" : ""}, your time.`;
+}
+
 /**
  * Where one of the person's own coding agents used Market: a chat in this app
  * ("chat"), a terminal tab this app opened ("terminal"), or its own app,
@@ -83,7 +121,16 @@ export type MarketCallResult =
        * request may work later (for example the marketplace is not yet on the
        * revision this wallet signs for); absent when it does not say.
        */
-      readonly error: { readonly code: string; readonly message: string; readonly retryable?: boolean };
+      readonly error: {
+        readonly code: string;
+        readonly message: string;
+        readonly retryable?: boolean;
+        /**
+         * When AgenC's daily limit ends (Unix ms), on a network failure of a
+         * payment. Absent for any other failure, and once the limit has ended.
+         */
+        readonly limitUntil?: number;
+      };
     };
 
 /** Match the size shown for system downloads in Settings. */

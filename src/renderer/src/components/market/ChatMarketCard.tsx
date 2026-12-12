@@ -15,7 +15,7 @@ import type { ApprovalView, JobView, WorkerQuote } from "../../../../vendor/agen
 import { setupCardId, type MarketOfferAsk, type WorkerSetupCard } from "../../../../shared/market.js";
 import { STILL_SAVING } from "../../../../shared/market.js";
 import { MarketError, readOfferOutcome, servicePaymentNote, useNow } from "../../market.js";
-import { CardReadyNote, RestartMarket, useCardGuard } from "./parts.js";
+import { ActionError, CardReadyNote, RestartMarket, useCardGuard } from "./parts.js";
 import { MarketTicker } from "./MarketTicker.js";
 import {
   chatOfCard, doneWords, elapsedWords, plannedSteps, requiredFileSettlementNote, shortApprovalCard, shortOfferCard, SLOW_STEP_MS, type ShortCard,
@@ -343,7 +343,7 @@ type Phase =
   | { readonly kind: "asking" }
   | { readonly kind: "working"; readonly since: number }
   | { readonly kind: "done"; readonly words: string }
-  | { readonly kind: "failed"; readonly message: string; readonly code: string | null; readonly reached: number };
+  | { readonly kind: "failed"; readonly message: string; readonly code: string | null; readonly reached: number; readonly detail?: string | null };
 
 /** Where the steps are: which step the main process's latest word names. */
 function stepIndex(steps: readonly string[], progress: string | undefined): number {
@@ -594,7 +594,13 @@ export function ChatApprovalCard({ approval, waiting, job, onDecide, onOpenMarke
       noteChatCardOutcome(approval.id, approve ? "answered" : "declined", words);
       setPhase(approve ? { kind: "done", words } : { kind: "failed", message: words, code: null, reached: 0 });
     } catch (failure) {
-      setPhase({ kind: "failed", message: failure instanceof Error ? failure.message : "That did not work. Try again.", code: null, reached: 0 });
+      setPhase({
+        kind: "failed",
+        message: failure instanceof Error ? failure.message : "That did not work. Try again.",
+        code: null,
+        reached: 0,
+        detail: failure instanceof MarketError ? failure.detail : null,
+      });
     } finally {
       guard.answered();
     }
@@ -620,7 +626,9 @@ export function ChatApprovalCard({ approval, waiting, job, onDecide, onOpenMarke
       <Details card={card}>{approval.acceptance?.length ? <ul className="market-acceptance">{approval.acceptance.map((line, i) => <li key={i}>{line}</li>)}</ul> : null}</Details>
       {phase.kind === "working" && <Steps steps={steps} current={0} since={phase.since} />}
       {phase.kind === "done" && <p className="chat-market-done" role="status">{later ?? phase.words} <button type="button" className="market-link" onClick={onOpenMarket}>Follow it in Market</button></p>}
-      {phase.kind === "failed" && <p className={waiting ? "market-error" : "market-muted"} role={waiting ? "alert" : undefined}>{phase.message}</p>}
+      {phase.kind === "failed" && (waiting
+        ? <ActionError error={phase.message} detail={phase.detail ?? null} />
+        : <p className="market-muted">{phase.message}</p>)}
       {waiting && phase.kind !== "done" && phase.kind !== "working" && (
         <div className="market-actions">
           <button type="button" className="market-button market-button-primary" disabled={!guard.settled || !priced || !approval.terms || approval.expiresAt <= now} onClick={() => void answer(true)}>

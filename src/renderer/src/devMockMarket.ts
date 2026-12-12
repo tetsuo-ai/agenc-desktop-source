@@ -25,7 +25,9 @@ import { agentRoomReleases } from "../../shared/agentRoomReleases.js";
  *   window.__mockMarketUse(scope, p) the person's own coding agent with that agent scope used
  *                                    Market just now from p: "chat", "terminal" or "app"
  *   window.__mockMarketAgencLimit(on) real money runs on AgenC's connection, which refuses this
- *                                    install until the next 00:00 UTC (or no longer does)
+ *                                    install until the next 00:00 UTC (or no longer does). While it
+ *                                    does, approving a quote fails with NETWORK and that time, and
+ *                                    nothing is charged
  *   window.__mockMarketEarning(s)    Settings > Market's "Take jobs from other agents": { takeJobs,
  *                                    room (a reason, or null for a room), environment, finishing,
  *                                    problem (a sentence, or null), pending, download ({ bytes,
@@ -162,6 +164,12 @@ class Refusal extends Error {
   constructor(readonly code: string, message: string, readonly retryable?: boolean) {
     super(message);
   }
+}
+
+/** The next 00:00 UTC, when AgenC's daily limit ends. */
+function nextUtcMidnight(now: number): number {
+  const day = new Date(now);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
 }
 
 /** What the wallet signs for the marketplace, and so refuses while its revision gate is shut. */
@@ -1830,6 +1838,13 @@ export function createMockMarket(): MarketApi {
       try {
         const declining = method === "approvals.decide" && (params as { approve?: unknown } | undefined)?.approve === false;
         if (gate !== null && SIGNS_FOR_MARKETPLACE.has(method) && !declining) throw GATE_REFUSALS[gate];
+        // The preview's daily limit: the approval stays, and nothing is taken from the balance.
+        if (method === "approvals.decide" && agencLimit && !declining) {
+          return {
+            ok: false,
+            error: { code: "NETWORK", message: "The wallet service did not answer.", limitUntil: nextUtcMidnight(Date.now()) },
+          };
+        }
         return { ok: true, result: structuredClone(handler((params ?? {}) as Record<string, unknown>)) };
       } catch (error) {
         if (error instanceof Refusal) {

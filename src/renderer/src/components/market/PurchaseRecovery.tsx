@@ -3,7 +3,7 @@ import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 import type { MethodResult } from "../../../../vendor/agenc-wallet/protocol.js";
 import { MarketError, marketCall } from "../../market.js";
 import { purchaseJournal } from "./purchaseJournal.js";
-import { JobQuoteDetails, useAction } from "./parts.js";
+import { ActionError, JobQuoteDetails, useAction } from "./parts.js";
 
 export function PurchaseRecovery({ id, scope, finish }: { id: string; scope: string; finish: (job?: JobView) => void }) {
   const [result, setResult] = useState<MethodResult<"approvals.outcome"> | null>(null);
@@ -36,7 +36,7 @@ export function PurchaseRecovery({ id, scope, finish }: { id: string; scope: str
       <button disabled={action.busy} onClick={() => void decide(false)}>Decline</button>
     </>}
     {result && result.status !== "pending" && <button onClick={() => finish(result.job)}>View job</button>}
-    {(error || action.error) && <p role="alert">{error || action.error}</p>}
+    {(error || action.error) && <ActionError error={error || action.error} detail={error ? null : action.detail} />}
     {gone ? <button onClick={() => finish()}>Return to services</button> :
       (error || action.error) && <button onClick={() => setAttempt(n => n + 1)}>Check again</button>}
   </section>;
