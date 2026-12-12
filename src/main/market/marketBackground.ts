@@ -47,6 +47,8 @@ export interface BackgroundServiceManager {
   unitState?(spec: BackgroundSpec): Promise<UnitState>;
   /** The id of its process now, or null when it does not run. */
   pid?(spec: BackgroundSpec): Promise<number | null>;
+  /** The command the running unit was started with, or null when unknown/absent. */
+  command?(spec: BackgroundSpec): Promise<readonly string[] | null>;
   /** Stop it and forget it. Stopping one that is not there is fine. */
   stop(spec: BackgroundSpec): Promise<void>;
 }
@@ -54,6 +56,44 @@ export interface BackgroundServiceManager {
 export async function backgroundUnitState(manager: BackgroundServiceManager, spec: BackgroundSpec): Promise<UnitState> {
   if (manager.unitState) return manager.unitState(spec);
   return await manager.running(spec) ? "running" : "inactive";
+}
+
+export function commandsEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((part, index) => part === b[index]);
+}
+
+export function unlockSocketFromCommand(command: readonly string[]): string | null {
+  for (let i = 0; i < command.length; i += 1) {
+    const token = command[i]!;
+    if (token === "--unlock-socket") {
+      const next = command[i + 1];
+      return next && next.length > 0 ? next : null;
+    }
+    if (token.startsWith("--unlock-socket=")) {
+      const value = token.slice("--unlock-socket=".length);
+      return value.length > 0 ? value : null;
+    }
+  }
+  return null;
+}
+
+export async function backgroundCommandState(
+  manager: BackgroundServiceManager,
+  spec: BackgroundSpec,
+): Promise<{ readonly match: "same" | "different" | "unknown"; readonly runningCommand: readonly string[] | null }> {
+  if (!manager.command) return { match: "same", runningCommand: null };
+  try {
+    const runningCommand = await manager.command(spec);
+    if (runningCommand === null || runningCommand.length === 0) {
+      return { match: "unknown", runningCommand: null };
+    }
+    return {
+      match: commandsEqual(runningCommand, spec.command) ? "same" : "different",
+      runningCommand,
+    };
+  } catch {
+    return { match: "unknown", runningCommand: null };
+  }
 }
 
 /** The service's name for this app profile and network. */
@@ -173,6 +213,110 @@ function pathMayExist(path: string): boolean {
   catch { return true; }
 }
 
+function readSystemdEscape(section: string, index: number): { char: string; next: number } | null {
+  if (index >= section.length) return null;
+  const esc = section[index]!;
+  if (esc === "n") return { char: "\n", next: index + 1 };
+  if (esc === "r") return { char: "\r", next: index + 1 };
+  if (esc === "t") return { char: "\t", next: index + 1 };
+  if (esc === "x" && /^[0-9a-fA-F]{2}/.test(section.slice(index + 1, index + 3))) {
+    return { char: String.fromCharCode(parseInt(section.slice(index + 1, index + 3), 16)), next: index + 3 };
+  }
+  if (/^[0-7]{1,3}/.test(section.slice(index, index + 3))) {
+    const oct = /^[0-7]{1,3}/.exec(section.slice(index, index + 3))![0];
+    return { char: String.fromCharCode(parseInt(oct, 8)), next: index + oct.length };
+  }
+  return { char: esc, next: index + 1 };
+}
+
+function parseSystemdArgv(section: string): readonly string[] | null {
+  const args: string[] = [];
+  let i = 0;
+  while (i < section.length) {
+    while (i < section.length && /\s/.test(section[i]!)) i += 1;
+    if (i >= section.length) break;
+    const ch = section[i]!;
+    if (ch === ";" || ch === "}") break;
+    if (ch === '"') {
+      i += 1;
+      let current = "";
+      let closed = false;
+      while (i < section.length) {
+        const c = section[i]!;
+        if (c === '"') {
+          closed = true;
+          i += 1;
+          break;
+        }
+        if (c === "\\") {
+          const decoded = readSystemdEscape(section, i + 1);
+          if (!decoded) return null;
+          current += decoded.char;
+          i = decoded.next;
+          continue;
+        }
+        current += c;
+        i += 1;
+      }
+      if (!closed) return null;
+      args.push(current);
+      continue;
+    }
+    let current = "";
+    while (i < section.length) {
+      const c = section[i]!;
+      if (/\s/.test(c) || c === ";" || c === "}") break;
+      if (c === "\\") {
+        const decoded = readSystemdEscape(section, i + 1);
+        if (!decoded) return null;
+        current += decoded.char;
+        i = decoded.next;
+        continue;
+      }
+      current += c;
+      i += 1;
+    }
+    if (current.length > 0) args.push(current);
+  }
+  return args.length > 0 ? args : null;
+}
+
+/** Parse `ExecStartEx` / `ExecStart` from `systemctl --user show`. */
+export function parseSystemdExecCommand(stdout: string): readonly string[] | null {
+  const fields: Record<string, string> = {};
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    fields[line.slice(0, eq)] = line.slice(eq + 1);
+  }
+
+  const ex = fields.ExecStartEx;
+  if (ex) {
+    const marker = ex.indexOf("argv[]=");
+    if (marker !== -1) {
+      const parsed = parseSystemdArgv(ex.slice(marker + "argv[]=".length));
+      if (parsed) return parsed;
+    }
+  }
+
+  const plain = fields.ExecStart;
+  if (plain) {
+    const marker = plain.indexOf("argv[]=");
+    if (marker !== -1) {
+      const rest = plain.slice(marker + "argv[]=".length);
+      const endMatch = /\s(?:;|\})/.exec(rest);
+      const argvText = (endMatch ? rest.slice(0, endMatch.index) : rest).trim();
+      if (argvText.length > 0) {
+        return argvText.split(/\s+/);
+      }
+    }
+  }
+
+  return null;
+}
+
 /** Linux: a transient service of the person's systemd user manager. */
 export function systemdUserManager(
   run: CommandRunner = runCommand,
@@ -220,6 +364,12 @@ export function systemdUserManager(
       const pid = Number(value);
       if (shown.status === 0 && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(pid)) return pid;
       throw new ServiceStatusUnknown("systemd", shown.status);
+    },
+    async command(spec) {
+      const shown = await run(SYSTEMCTL, ["--user", "show", "--property=ExecStartEx,ExecStart", unit(spec)]);
+      if (shown.status === 4) return null;
+      if (shown.status !== 0) throw new ServiceStatusUnknown("systemd", shown.status);
+      return parseSystemdExecCommand(shown.stdout);
     },
     async start(spec) {
       const state = await unitState(spec);

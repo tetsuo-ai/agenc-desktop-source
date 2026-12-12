@@ -9,15 +9,18 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { marketBackgroundAllowed, marketBackgroundManager } from "./marketBoot.js";
 import {
+  backgroundCommandState,
   backgroundName,
   launchdManager,
   launchdPlist,
+  parseSystemdExecCommand,
   personServiceManager,
   plainSettings,
   runCommand,
   ServiceStatusUnknown,
   systemdRunArgs,
   systemdUserManager,
+  unlockSocketFromCommand,
   unlockSocketPath,
   type BackgroundSpec,
   type CommandResult,
@@ -179,6 +182,58 @@ describe("on Linux", () => {
       await expect(manager.running(SPEC)).rejects.toBeInstanceOf(ServiceStatusUnknown);
       await expect(manager.start(SPEC)).rejects.toBeInstanceOf(ServiceStatusUnknown);
     } finally { rmSync(runtime, { recursive: true, force: true }); }
+  });
+
+  it("parses ExecStartEx and ExecStart commands and detects upgraded unit commands", async () => {
+    const exOut = [
+      `ExecStartEx={ path=/opt/AgenC Desktop/node ; argv[]="/opt/AgenC Desktop/node" "/opt/AgenC Desktop/resources/service.mjs" "serve" "--unlock-socket" "/tmp/w/old\\"1.open" ; ignore_errors=no }`,
+      `ExecStart={ path=/opt/AgenC ; argv[]=/opt/AgenC/node /opt/AgenC/service.mjs ; ignore_errors=no }`,
+    ].join("\n");
+    expect(parseSystemdExecCommand(exOut)).toEqual([
+      "/opt/AgenC Desktop/node",
+      "/opt/AgenC Desktop/resources/service.mjs",
+      "serve",
+      "--unlock-socket",
+      '/tmp/w/old"1.open',
+    ]);
+    const mixedExOut = `ExecStartEx={ path=/usr/bin/node ; argv[]=/usr/bin/node "/opt/AgenC Desktop/resources/service.mjs" serve --network mainnet --unlock-socket /tmp/w/a.open ; flags= }`;
+    expect(parseSystemdExecCommand(mixedExOut)).toEqual([
+      "/usr/bin/node",
+      "/opt/AgenC Desktop/resources/service.mjs",
+      "serve",
+      "--network",
+      "mainnet",
+      "--unlock-socket",
+      "/tmp/w/a.open",
+    ]);
+    expect(parseSystemdExecCommand(
+      "ExecStartEx=\nExecStart={ path=/opt/node/bin/node ; argv[]=/opt/node/bin/node /app/service.mjs serve --unlock-socket /tmp/w/x.open ; ignore_errors=no }\n",
+    )).toEqual(["/opt/node/bin/node", "/app/service.mjs", "serve", "--unlock-socket", "/tmp/w/x.open"]);
+    expect(parseSystemdExecCommand("ExecStartEx=\nExecStart=\n")).toBeNull();
+    expect(parseSystemdExecCommand('ExecStartEx={ argv[]="/unclosed }')).toBeNull();
+
+    expect(unlockSocketFromCommand(["node", "s.mjs", "--unlock-socket", "/tmp/w/a.open"])).toBe("/tmp/w/a.open");
+    expect(unlockSocketFromCommand(["node", "s.mjs", "--unlock-socket=/tmp/w/b.open"])).toBe("/tmp/w/b.open");
+    expect(unlockSocketFromCommand(["node", "s.mjs"])).toBeNull();
+
+    const sameStdout = `ExecStartEx={ argv[]="${SPEC.command.join('" "')}" ; ignore_errors=no }\n`;
+    const oldStdout = `ExecStartEx={ argv[]="/opt/node/bin/node" "/app-v0.1.29/service.mjs" "serve" "--network" "mainnet" "--unlock-socket" "/tmp/w/old.open" ; ignore_errors=no }\n`;
+
+    const sameMgr = systemdUserManager(fakeRunner(() => ({ status: 0, stdout: sameStdout, stderr: "" })).run);
+    expect(await backgroundCommandState(sameMgr, SPEC)).toEqual({ match: "same", runningCommand: SPEC.command });
+
+    const diffMgr = systemdUserManager(fakeRunner(() => ({ status: 0, stdout: oldStdout, stderr: "" })).run);
+    expect(await backgroundCommandState(diffMgr, SPEC)).toEqual({
+      match: "different",
+      runningCommand: ["/opt/node/bin/node", "/app-v0.1.29/service.mjs", "serve", "--network", "mainnet", "--unlock-socket", "/tmp/w/old.open"],
+    });
+
+    const missingMgr = systemdUserManager(fakeRunner(() => ({ status: 4, stdout: "", stderr: "" })).run);
+    expect(await backgroundCommandState(missingMgr, SPEC)).toEqual({ match: "unknown", runningCommand: null });
+
+    const brokenMgr = systemdUserManager(fakeRunner(() => 1).run);
+    await expect(brokenMgr.command!(SPEC)).rejects.toBeInstanceOf(ServiceStatusUnknown);
+    expect(await backgroundCommandState(brokenMgr, SPEC)).toEqual({ match: "unknown", runningCommand: null });
   });
 });
 

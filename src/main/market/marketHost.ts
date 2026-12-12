@@ -90,9 +90,11 @@ import {
   type ConnectionCheck,
 } from "./marketConnection.js";
 import {
+  backgroundCommandState,
   backgroundName,
   backgroundUnitState,
   plainSettings,
+  unlockSocketFromCommand,
   unlockSocketPath,
   type BackgroundServiceManager,
   type BackgroundSpec,
@@ -192,6 +194,9 @@ const UPDATE_STOP_LOOK_MS = 500;
 
 /** Said while Market is stopped for an update that is installing (0.1.20 D5). */
 export const UPDATING_LINE = "AgenC is restarting to finish an update.";
+
+/** Shown when an upgraded app sees an older systemd/background unit that still runs a paid job or cannot be checked yet. */
+export const WALLET_UPGRADE_SWITCH_LINE = "Market will switch to the new version when the paid job ends.";
 
 /** While that wallet's agents may have a paid job, it is asked this often whether they are done. */
 const WALLET_UPDATE_LOOK_MS = 30_000;
@@ -1218,6 +1223,9 @@ export class MarketHost {
   #places: Places;
   /** Swapping a wallet an earlier build left in the background for this build's (`#updateWhenIdle`): done once, one at a time. */
   #walletUpdate: { done: boolean; busy: boolean; timer: ReturnType<typeof setTimeout> | null } = { done: false, busy: false, timer: null };
+  /** Waiting to replace an older background unit command once its paid job ends. */
+  #upgradeSwitchTimer: ReturnType<typeof setTimeout> | null = null;
+  #upgradeSwitchPending = false;
   /** The person's Restart Market under way (`restartWallet`): one at a time. */
   #walletRestart: Promise<MarketRestartResult> | null = null;
 
@@ -1660,7 +1668,7 @@ export class MarketHost {
       this.#set("unavailable", "Practice money is not available in this build. Switch to real money.");
       return;
     }
-    this.#set("starting");
+    if (!this.#upgradeSwitchPending) this.#set("starting");
     this.#deps.clientPolicy?.start();
     // On AgenC's connection, learn now whether today's limit is reached: the
     // wallet would only say so after minutes of waiting.
@@ -1797,6 +1805,7 @@ export class MarketHost {
     /** This app started it, so it is this build's, whatever it names. */
     startedHere: boolean,
     legacy = false,
+    outdatedCommand = false,
   ): Promise<void> {
     const network = this.#networkOf(base);
     const read = await this.#ask(owner, "overview", {});
@@ -1828,7 +1837,7 @@ export class MarketHost {
     const handover = network === "mainnet"
       ? paidClaims(join(this.#deps.userDataPath, "wallet", "mainnet")) : null;
     const wrongLocation = base.background && network === "mainnet" && !this.#backgroundAllowed("mainnet");
-    const compatible = !wrongLocation && !legacy && (!needsAcp || acpAdmission) && isSellingWallet(overview) &&
+    const compatible = !outdatedCommand && !wrongLocation && !legacy && (!needsAcp || acpAdmission) && isSellingWallet(overview) &&
       overview.capabilities?.includes("job-terms") && overview.capabilities.includes("job-spend-quotes") &&
       overview.capabilities.includes("contests") && discovery && chosenWork && reviewCapable;
     const instance = base.child !== null
@@ -1857,7 +1866,8 @@ export class MarketHost {
     this.#restoreLooks = 0;
     this.#jobFailure = null;
     this.#roomNotReady.reset();
-    this.#set("ready");
+    this.#clearUpgradeSwitchTimer();
+    this.#set("ready", outdatedCommand && update === WALLET_UPDATE_LINE ? WALLET_UPGRADE_SWITCH_LINE : null);
     this.#deps.sharedReads?.attach((method, params) => this.call(method, params));
     // Real money that runs with other jobs than Settings now says (an earlier
     // build's, a change while it was away) is brought in line, never mid-job.
@@ -2165,6 +2175,124 @@ export class MarketHost {
     return { spec: this.#backgroundSpec(entry, node, dataDir, socket, network), state: "inactive" as const };
   }
 
+  #clearUpgradeSwitchTimer(): void {
+    if (this.#upgradeSwitchTimer !== null) clearTimeout(this.#upgradeSwitchTimer);
+    this.#upgradeSwitchTimer = null;
+    this.#upgradeSwitchPending = false;
+  }
+
+  #scheduleUpgradeSwitch(): void {
+    this.#clearUpgradeSwitchTimer();
+    if (this.#stopped || this.#coreClosing || this.#handedOver || this.#updateHold) return;
+    this.#upgradeSwitchPending = true;
+    this.#upgradeSwitchTimer = setTimeout(() => {
+      this.#upgradeSwitchTimer = null;
+      if (this.#stopped || this.#coreClosing || this.#handedOver || this.#updateHold) {
+        this.#upgradeSwitchPending = false;
+        return;
+      }
+      void this.ensureStarted();
+    }, this.#deps.walletUpdateLookMs ?? WALLET_UPDATE_LOOK_MS);
+    this.#upgradeSwitchTimer.unref?.();
+  }
+
+  async #trySwitchOutdatedBackground(
+    manager: BackgroundServiceManager,
+    spec: BackgroundSpec,
+    dataDir: string,
+    entry: MarketServiceEntry,
+    network: MarketNetwork,
+    runningUnlockSocket: string | null,
+    selectedUnlockSocket: string,
+  ): Promise<"switched" | "waiting" | "reconnect-older"> {
+    if (!this.#canStart(network)) return "waiting";
+    if (network === "sandbox") {
+      await manager.stop(spec).catch(() => undefined);
+      const stillRunning = await manager.running(spec).catch(() => true);
+      return stillRunning ? "waiting" : "switched";
+    }
+    const data = join(dataDir, "mainnet");
+    let claims: ReturnType<typeof paidClaims>;
+    try {
+      claims = paidClaims(data);
+    } catch {
+      this.#deps.log(`market: could not check whether the earlier background wallet (${manager.kind}) has a paid job; leaving it running`);
+      return "waiting";
+    }
+
+    if (claims.status === "idle" && claims.generation) {
+      if (manager.pid) {
+        const actualPid = await manager.pid(spec).catch(() => null);
+        if (!claims.pid || actualPid !== claims.pid) {
+          this.#deps.log(`market: could not match the earlier background wallet (${manager.kind}) process; leaving it running`);
+          return "waiting";
+        }
+      }
+      let releaseHold: (() => void) | undefined;
+      let undoRetire: (() => void) | undefined;
+      try {
+        releaseHold = holdNewClaims(data);
+        const final = paidClaims(data);
+        if (final.status !== "idle" || final.generation !== claims.generation || final.pid !== claims.pid) {
+          this.#deps.log(`market: leaving the earlier background wallet (${manager.kind}) running while a paid job starts`);
+          return "waiting";
+        }
+        undoRetire = retireWallet(data, claims.generation);
+        this.#deps.log(`market: no paid job is running on the earlier background wallet (${manager.kind}); stopping it to start the new version`);
+        await manager.stop(spec);
+        const stillRunning = await manager.running(spec).catch(() => true);
+        let live = false;
+        try { live = liveService(data) !== null; } catch { live = true; }
+        if (stillRunning || live) {
+          undoRetire();
+          this.#deps.log(`market: the earlier background wallet (${manager.kind}) is still stopping; switching when it exits`);
+          return "waiting";
+        }
+        undoRetire();
+        return "switched";
+      } catch (error) {
+        undoRetire?.();
+        this.#deps.log(`market: leaving the earlier background wallet (${manager.kind}) running (${String(error)})`);
+        return "waiting";
+      } finally {
+        releaseHold?.();
+      }
+    }
+
+    if (claims.status === "older") {
+      let live: number | null;
+      try { live = liveService(data); } catch { return "waiting"; }
+      if (live === null) {
+        const inactive = inactiveClaims(data);
+        const savedIdle = inactive === "idle" || (inactive === "offline" &&
+          await this.#savedStatus(entry, AbortSignal.timeout(this.#probeTimeout), Date.now() + this.#probeTimeout) === "idle");
+        let stillNull = false;
+        try { stillNull = liveService(data) === null; } catch { stillNull = false; }
+        if (savedIdle && stillNull) {
+          this.#deps.log(`market: no paid job is running on the earlier background wallet (${manager.kind}); stopping it to start the new version`);
+          await manager.stop(spec).catch(() => undefined);
+          const stillRunning = await manager.running(spec).catch(() => true);
+          return stillRunning ? "waiting" : "switched";
+        }
+        this.#deps.log(`market: leaving the earlier background wallet (${manager.kind}) running until saved jobs can be checked`);
+        return "waiting";
+      }
+      if (runningUnlockSocket && runningUnlockSocket !== selectedUnlockSocket) {
+        return "reconnect-older";
+      }
+      this.#deps.log(`market: leaving the earlier background wallet (${manager.kind}) running until its paid jobs finish`);
+      return "waiting";
+    }
+
+    if (claims.status === "unknown") {
+      this.#deps.log(`market: could not confirm whether the earlier background wallet (${manager.kind}) has a paid job; leaving it running`);
+      return "waiting";
+    }
+
+    this.#deps.log(`market: leaving the earlier background wallet (${manager.kind}) running while a paid job is active (${claims.status}); switching when it ends`);
+    return "waiting";
+  }
+
   /**
    * Run the wallet under the person's service manager, or connect to it when
    * it already runs: a locked one is handed the start-up line, an open one
@@ -2174,18 +2302,47 @@ export class MarketHost {
    * A live registration keeps its name and unlock socket. An open wallet with a stale connection drains through `#settle`.
    */
   async #startBackground(manager: BackgroundServiceManager, node: string, dataDir: string, entry: MarketServiceEntry, network: MarketNetwork, allowed: boolean): Promise<boolean> {
+    this.#clearUpgradeSwitchTimer();
     let spec: BackgroundSpec;
     let existed: boolean;
+    let runningUnit = false;
     try {
       const registration = await this.#startupRegistration(manager, node, dataDir, entry, network);
       spec = registration.spec;
       if (registration.state === "no-manager") return false;
+      runningUnit = registration.state === "running";
       existed = registration.state !== "inactive";
     } catch (error) {
       if (!this.#canStart(network)) return true;
       this.#deps.log(`market: the service manager (${manager.kind}) could not say whether the background wallet runs (${String(error)}); connecting again later`);
       this.#connectAgainLater();
       return true;
+    }
+    let outdatedCommand = false;
+    let commandMatch: "same" | "different" | "unknown" = "same";
+    let runningUnlockSocket: string | null = null;
+    if (runningUnit && manager.command) {
+      const cmdState = await backgroundCommandState(manager, spec);
+      commandMatch = cmdState.match;
+      if (cmdState.match === "different") {
+        outdatedCommand = true;
+        runningUnlockSocket = cmdState.runningCommand ? unlockSocketFromCommand(cmdState.runningCommand) : null;
+        this.#deps.log(`market: the background wallet (${manager.kind}) runs an earlier version; checking for paid jobs before switching`);
+        const decision = await this.#trySwitchOutdatedBackground(
+          manager, spec, dataDir, entry, network, runningUnlockSocket, spec.command.at(-1)!,
+        );
+        if (decision === "switched") {
+          existed = false;
+          outdatedCommand = false;
+          runningUnlockSocket = null;
+          commandMatch = "same";
+          this.#set("starting");
+        } else if (decision === "waiting") {
+          this.#set("error", WALLET_UPGRADE_SWITCH_LINE);
+          this.#scheduleUpgradeSwitch();
+          return true;
+        }
+      }
     }
     if (!existed && !allowed) return false;
     if ((!existed && await this.#deferToWallet(network, node, entry)) || !this.#canStart(network)) return true;
@@ -2211,9 +2368,13 @@ export class MarketHost {
       const selected = spec.command.at(-1)!;
       // 0.1.24 and 0.1.25 used this release digest for the socket. Only reconnect to an authenticated
       // resident there. Older checkouts also used the unversioned socket.
-      const previous = existed && spec.name === backgroundName(this.#deps.userDataPath, network)
-        ? [unlockSocketPath(socketPath, LEGACY_WALLET_SOCKET_DIGEST), unlockSocketPath(socketPath)].filter(path => path !== selected)
-        : [];
+      const candidateSockets = [
+        ...(runningUnlockSocket ? [runningUnlockSocket] : []),
+        ...(existed && spec.name === backgroundName(this.#deps.userDataPath, network)
+          ? [unlockSocketPath(socketPath, LEGACY_WALLET_SOCKET_DIGEST), unlockSocketPath(socketPath)]
+          : []),
+      ];
+      const previous = [...new Set(candidateSockets)].filter(path => path !== selected);
       if (!this.#canStart(network)) return true;
       if (!existed) {
         // A new background wallet: practice money starts afresh, as in this app.
@@ -2275,7 +2436,7 @@ export class MarketHost {
         owner = await connection.result;
         if (paid) this.#paidBackground = { ...background, ...paid };
         if (!this.#canStart(network)) { owner.close(); return true; }
-        await this.#ready(owner, { child: null, background, socketPath, ownerToken: opened.ownerToken, staleConnection }, created, opened.legacy);
+        await this.#ready(owner, { child: null, background, socketPath, ownerToken: opened.ownerToken, staleConnection }, created, opened.legacy, outdatedCommand);
       } catch (error) {
         // It runs and opened to this app's secret, so it may be doing a paid
         // job: never stop it for not answering. Keep it and connect again.
@@ -2294,6 +2455,12 @@ export class MarketHost {
       this.#deps.log(`market: wallet runs in the background (${manager.kind}, ${opened.unlocked ? "unlocked" : "reconnected"})`);
       return true;
     } catch (error) {
+      if (outdatedCommand || commandMatch === "unknown") {
+        this.#deps.log(`market: leaving the running background wallet (${manager.kind}) until it can be checked or its paid job finishes`);
+        this.#set("error", WALLET_UPGRADE_SWITCH_LINE);
+        this.#scheduleUpgradeSwitch();
+        return true;
+      }
       this.#deps.log("market: background wallet failed (WALLET_OPEN_FAILED)");
       if (created && network === "sandbox") {
         // Practice can fall back to a child. A mainnet startup may already have resumed paid work.
@@ -4837,6 +5004,7 @@ export class MarketHost {
     this.#quitting = true;
     if (this.#walletUpdate.timer !== null) clearTimeout(this.#walletUpdate.timer);
     this.#walletUpdate.timer = null;
+    this.#clearUpgradeSwitchTimer();
     // Each answer gets a control request's time, and an Off's later answer still settles its agent (`#tellOff`):
     // 0.1.23 gave each 3 s and dropped a later one, so a slow wallet's agents stayed unanswered (2026-12-03).
     const deadlineMs = this.#deps.controlDeadlineMs ?? CONTROL_DEADLINE_MS;
@@ -5528,6 +5696,7 @@ export class MarketHost {
   }
 
   async #shutdown(earningChange = false): Promise<void> {
+    this.#clearUpgradeSwitchTimer();
     await this.#starting?.catch(() => undefined);
     // A service change waiting for a yes belongs to the wallet that is going away.
     this.offers.dropAsks(earningChange);
@@ -5594,6 +5763,7 @@ export class MarketHost {
     this.#roomDownload?.controller.abort();
     if (this.#walletUpdate.timer !== null) clearTimeout(this.#walletUpdate.timer);
     this.#walletUpdate.timer = null;
+    this.#clearUpgradeSwitchTimer();
     if (this.#agencLimitTimer !== null) clearTimeout(this.#agencLimitTimer);
     this.#agencLimitTimer = null;
     this.#unsubscribePolicy?.();
