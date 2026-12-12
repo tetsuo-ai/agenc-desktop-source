@@ -73,7 +73,7 @@ async function run() {
   }
   async function load(theme, look = true) {
     const flag = look ? "1" : "0";
-    await win.loadFile(join(process.env.AGENC_A11Y_TEST_DIR, "index.html"), { query: { timeline: flag, outsideAgents: flag, theme } });
+    await win.loadFile(join(process.env.AGENC_A11Y_TEST_DIR, "index.html"), { query: { timeline: flag, outsideAgents: flag, theme, find: scenario === "find" ? "1" : "0" } });
     if (!wc.debugger.isAttached()) {
       wc.debugger.attach("1.3");
       await wc.debugger.sendCommand("Accessibility.enable");
@@ -163,6 +163,7 @@ async function run() {
       await key("Tab"); await focusIs("button", /^Close Reference$/);
       await key("Enter"); await focusIs("tab", /^Guide$/);
       await tabTo(".browser-url"); await focusIs("textbox", /^Page address$/);
+      await key("F", ["control"]); assert.equal(await exists(".scoped-find"), false);
       await key("A", ["control"]); await wc.insertText("https://example.test/notes"); await key("Enter");
       assert.equal(await js("fixture.browser().url"), "https://example.test/notes");
       await tabTo(".browser-btn[title='Browser options']", true);
@@ -175,6 +176,7 @@ async function run() {
     'terminal': async () => {
       await tabTo('[aria-controls="chat-terminal-pane"]'); await key("Enter");
       await until(() => matches(".xterm-helper-textarea"), "Terminal input");
+      await key("F", ["control"]); assert.equal(await exists(".scoped-find"), false);
       await key("F6", ["control"]); await focusIs("tab", /Terminal/i);
       await key("Tab"); await focusIs("button", /Close terminal/i);
       await key("Tab"); await focusIs("button", /New terminal/i); await key("Enter");
@@ -212,6 +214,40 @@ async function run() {
       await key("Tab"); await focusIs("tab", /Paying for/);
       await key("Right"); await focusIs("tab", /Working on/);
       await namedControls();
+    },
+    'find': async () => {
+      await tabTo(".composer textarea");
+      await wc.insertText("receipt in an unsent draft");
+      const find = () => key("F", [process.platform === "darwin" ? "meta" : "control"]);
+      const count = () => js("document.querySelector('.scoped-find output')?.textContent");
+      const active = () => js("[...CSS.highlights.get('chat-find-active')][0].toString()");
+      await find();
+      await until(() => matches(".scoped-find input"), "Find focuses its search box");
+      await focusIs("searchbox", /Find in chat/);
+      await wc.insertText("receipt");
+      await until(async () => await count() === "1 of 3", "Only message text should match");
+      assert.equal(await active(), "receipt");
+      await key("Enter");
+      assert.equal(await count(), "2 of 3");
+      assert.equal(await active(), "Receipt");
+      // A long timeline replaces placeholder row heights as it scrolls.
+      await js("new Promise(resolve => { let frames = 14; function tick() { if (--frames) requestAnimationFrame(tick); else resolve(true); } tick(); })");
+      assert.ok(await js(`(() => {
+        const hit = [...CSS.highlights.get("chat-find-active")][0].getBoundingClientRect();
+        const view = document.querySelector(".transcript").getBoundingClientRect();
+        return hit.top >= view.top && hit.bottom <= view.bottom;
+      })()`), "Active hit should stay on screen");
+      await key("Enter", ["shift"]);
+      await key("Enter", ["shift"]);
+      assert.equal(await count(), "3 of 3");
+      assert.equal(await active(), "RECEIPT");
+      await key("Enter");
+      assert.equal(await count(), "1 of 3");
+      await key("Escape");
+      assert.ok(await matches(".composer textarea"));
+      assert.equal(await exists(".scoped-find"), false);
+      assert.equal(await js("CSS.highlights.has('chat-find') || CSS.highlights.has('chat-find-active')"), false);
+      assert.equal(await js("fixture.calls()"), 0);
     },
     'turns': async () => {
       await tabTo(".composer textarea");

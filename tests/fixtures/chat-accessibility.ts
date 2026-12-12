@@ -18,6 +18,10 @@ for (const [key, value] of Object.entries({
 
 api.workspaceTrusted = async () => true;
 api.transcript = async () => ({ schemaVersion: 2, sessionId, entries: [
+  ...(query.get("find") === "1" ? Array.from({ length: 120 }, (_, i) => [
+    { id: "question-" + i, role: "user" as const, text: i === 1 ? "Where is the receipt?" : "Question " + i },
+    { id: "answer-" + i, role: "assistant" as const, text: i === 62 ? "Re**ce**ipt number" : i === 118 ? "RECEIPT" : "Answer " + i },
+  ]).flat() : []),
   { id: "earlier-user", role: "user", text: "Where did we leave off?" },
   { id: "earlier-answer", role: "assistant", text: "A previous reply in this chat." },
 ] });
