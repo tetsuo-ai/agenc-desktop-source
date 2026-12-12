@@ -1,3 +1,5 @@
+import { attachFind } from "./chatFind.js";
+import "./chatFind.css";
 import { TurnAnnouncements } from "./timeline/TurnAnnouncements.js";
 import { ProviderWaitNotice, providerWaitReason } from "./timeline/ProviderWaitNotice.js";
 import { turnExtraFor } from "../turnExtras.js";
@@ -1900,6 +1902,7 @@ export function Transcript({
   ticker,
   cwd,
   sessionKey,
+  findInChat = false,
   sentMessage,
   onAttachSelection,
   onRetry,
@@ -1968,6 +1971,8 @@ export function Transcript({
   readonly timelineTurns?: readonly ChatTurn[];
   /** Changes when the user switches sessions: scroll state starts over. */
   readonly sessionKey?: string;
+  /** Only the active session owns the Find shortcut. */
+  readonly findInChat?: boolean;
   readonly sentMessage?: number;
   /** Hands a text selection to the composer as quoted context. */
   readonly onAttachSelection?: (text: string) => void;
@@ -2023,6 +2028,17 @@ export function Transcript({
   useAnswerRowPeek(containerRef, timeline);
   // Timeline: a sent message moves near the top and the answer fills the view under it.
   const sendAnchor = useSendAnchor(containerRef, timeline, (distance) => setAtBottom(distance < 90));
+
+  const findHost = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!findInChat || !findHost.current || !containerRef.current) return;
+    return attachFind(containerRef.current, findHost.current, () => {
+      sendAnchor.release();
+      stickRef.current = false;
+      setAtBottom(false);
+    });
+  }, [findInChat, sessionKey, sendAnchor]);
+
   const personMessages = timeline ? items.reduce((count, item) => count + (item.kind === "user" ? 1 : 0), 0) : 0;
   // The newest item is a message of the person's that nothing answers yet: a turn being started.
   const newestItem = timeline ? items[items.length - 1] : undefined;
@@ -2786,6 +2802,7 @@ export function Transcript({
        padding, so text vanishes in that space and never reads through
        the label. */
     <div className={`transcript-zone${timeline ? " timeline-chat" : ""}${streaming ? " streaming" : ""}`} aria-busy={opening}>
+    {findInChat && <div ref={findHost} className="chat-find-host" />}
     {timeline && <TurnAnnouncements key={`announcements-${sessionKey ?? ""}`} turn={liveTurn} opening={opening} sent={sentMessage} announcedError={announcedError}
       markdown={item => markdownOf(item, showCostInGoals)} activity={spokenActivity()} />}
     {opening && <SessionOpening key={sessionKey} sessionKey={sessionKey} />}

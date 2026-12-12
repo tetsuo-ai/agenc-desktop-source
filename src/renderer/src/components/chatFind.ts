@@ -1,0 +1,197 @@
+// Bind once for the active transcript, dispose on session changes and unmount.
+// CSS ranges preserve React's nodes and the reader's selection.
+const outside = ".terminal-pane,.browser-pane,.xterm,webview";
+const ignored = 'button,input,textarea,select,[hidden],[inert],[aria-hidden="true"],[role="button"],script,style';
+const block = "p,li,pre,td,th,blockquote,h1,h2,h3,h4,h5,h6,div";
+const allKey = "chat-find";
+const oneKey = "chat-find-active";
+
+function matchRanges(transcript: HTMLElement, query: string): Range[] {
+  const found: Range[] = [];
+  if (!query) return found;
+  const re = new RegExp(query.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
+  const elements = transcript.querySelectorAll<HTMLElement>(".msg-user-text,.msg-assistant > .md");
+  for (const root of elements) {
+    if (root.closest(".transcript") !== transcript || root.closest(ignored)) continue;
+    const nodes: Text[] = [];
+    let group: Element | null = null;
+    function flush() {
+      if (!nodes.length) return;
+      const joined = nodes.map(n => n.data).join("");
+      let i = 0, offset = 0;
+      for (const hit of joined.matchAll(re)) {
+        const start = hit.index!;
+        const end = start + hit[0].length;
+        while (offset + nodes[i]!.length <= start) offset += nodes[i++]!.length;
+        const range = new Range();
+        range.setStart(nodes[i]!, start - offset);
+        while (offset + nodes[i]!.length < end) offset += nodes[i++]!.length;
+        range.setEnd(nodes[i]!, end - offset);
+        found.push(range);
+      }
+      nodes.length = 0;
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node instanceof Element) {
+        if (node.matches("br," + ignored)) flush();
+        continue;
+      }
+      if (!(node instanceof Text) || !node.length) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.closest(ignored) || !parent.checkVisibility({ visibilityProperty: true })) {
+        flush();
+        continue;
+      }
+      const current = parent.closest(block);
+      if (current !== group) flush();
+      group = current;
+      nodes.push(node);
+    }
+    flush();
+  }
+  return found;
+}
+
+export function attachFind(transcript: HTMLElement, host: HTMLElement, onJump: () => void) {
+  const bar = document.createElement("div");
+  bar.className = "scoped-find";
+  bar.setAttribute("role", "search");
+  bar.setAttribute("aria-label", "Find in this chat");
+  const field = document.createElement("input");
+  field.type = "search";
+  field.placeholder = "Find in chat";
+  field.setAttribute("aria-label", "Find in chat");
+  const count = document.createElement("output");
+  count.setAttribute("aria-live", "polite");
+  bar.append(field, count);
+  const listeners = new AbortController();
+  let hits: Range[] = [];
+  let index = 0;
+  let last: HTMLElement | null = null;
+  let timer = 0;
+  const observer = new MutationObserver(() => {
+    if (!timer && field.value) timer = window.setTimeout(() => update(false), 90);
+  });
+
+  let frame = 0;
+  function cancelJump() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  }
+
+  // Long timelines use content-visibility:auto. Scrolling into a set of
+  // previously skipped rows replaces their estimated heights over several paints.
+  function jump(to: Range) {
+    onJump();
+    let remaining = 10;
+    function align() {
+      frame = 0;
+      if (!transcript.contains(to.startContainer)) return;
+      const view = transcript.getBoundingClientRect();
+      const glyph = to.getClientRects()[0];
+      if (glyph && view.height > 0) {
+        const delta = (glyph.top + glyph.bottom - view.top - view.bottom) / 2;
+        if (Math.abs(delta) > 1) transcript.scrollTop += delta * transcript.clientHeight / view.height;
+      }
+      if (--remaining) frame = requestAnimationFrame(align);
+    }
+    align();
+  }
+  for (const event of ["wheel", "touchstart", "pointerdown"]) {
+    transcript.addEventListener(event, cancelJump, { passive: true, signal: listeners.signal });
+  }
+
+  function show(move: boolean) {
+    cancelJump();
+    CSS.highlights.delete(oneKey);
+    const current = hits[index];
+    count.textContent = current ? (index + 1) + " of " + hits.length : field.value ? "No matches" : "";
+    if (!current) return;
+    const highlight = new Highlight(current);
+    highlight.priority = 1;
+    CSS.highlights.set(oneKey, highlight);
+    if (move) jump(current);
+  }
+
+  function update(move: boolean) {
+    window.clearTimeout(timer);
+    timer = 0;
+    CSS.highlights.delete(allKey);
+    const old = hits[index];
+    hits = matchRanges(transcript, field.value);
+    if (hits.length) {
+      const highlight = new Highlight();
+      for (const range of hits) highlight.add(range);
+      CSS.highlights.set(allKey, highlight);
+    }
+    const same = old && hits.findIndex(hit => hit.startContainer === old.startContainer &&
+      hit.startOffset === old.startOffset);
+    if (move || !hits.length) index = 0;
+    else if (same !== undefined && same >= 0) index = same;
+    else index = Math.min(index, hits.length - 1);
+    show(move);
+  }
+
+  function next(step: number) {
+    if (timer) update(false);
+    if (!hits.length) return;
+    index = (index + step + hits.length) % hits.length;
+    show(true);
+  }
+
+  function close(restore = true) {
+    cancelJump();
+    observer.disconnect();
+    window.clearTimeout(timer);
+    timer = 0;
+    hits = [];
+    field.value = "";
+    count.textContent = "";
+    CSS.highlights?.delete(allKey);
+    CSS.highlights?.delete(oneKey);
+    bar.remove();
+    if (restore && last?.isConnected) last.focus({ preventScroll: true });
+    last = null;
+  }
+
+  function button(label: string, title: string, run: () => void) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.type = "button";
+    btn.title = title;
+    btn.setAttribute("aria-label", title);
+    btn.addEventListener("click", run);
+    bar.append(btn);
+  }
+  button("↑", "Previous match", () => next(-1));
+  button("↓", "Next match", () => next(1));
+  button("×", "Close find", () => close());
+  field.addEventListener("input", () => update(true));
+
+  function onKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing || e.composedPath().some(el => el instanceof Element && el.matches(outside))) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      if (!transcript.isConnected || !transcript.checkVisibility() || !CSS.highlights) return;
+      if (document.activeElement?.closest(outside + ',[role="dialog"],[aria-modal="true"]')) return;
+      e.preventDefault();
+      if (!bar.isConnected) {
+        last = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        host.append(bar);
+        observer.observe(transcript, { subtree: true, childList: true, characterData: true });
+      }
+      field.focus();
+      field.select();
+    } else if (bar.isConnected && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (document.activeElement === field && e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      next(e.shiftKey ? -1 : 1);
+    }
+  }
+  window.addEventListener("keydown", onKey, { capture: true, signal: listeners.signal });
+  return () => { listeners.abort(); close(false); };
+}

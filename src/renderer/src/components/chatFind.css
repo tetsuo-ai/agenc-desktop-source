@@ -1,0 +1,55 @@
+.chat-find-host:not(:empty) {
+  position: relative;
+  z-index: 3;
+  height: 48px;
+  flex: none;
+}
+
+.scoped-find {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 8px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  background: var(--menu-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-lift);
+  max-width: calc(100% - 16px);
+  font-size: 13px;
+  -webkit-app-region: no-drag;
+}
+.scoped-find input {
+  min-width: 0;
+  width: 180px;
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: inherit;
+  background: var(--bg);
+}
+.scoped-find input::-webkit-search-cancel-button { display: none; }
+.scoped-find output {
+  white-space: nowrap;
+  margin-inline: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.scoped-find button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.scoped-find button:hover { background: var(--hover); }
+.scoped-find :focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+::highlight(chat-find) { background-color: #ffe29a; color: #281c00; }
+::highlight(chat-find-active) { background-color: #863700; color: white; }

@@ -693,6 +693,7 @@ export function SessionView({
           pull requests are in the header's workspace and git panel. */}
       {composerFirst && input}
       <Transcript
+        findInChat
         {...(timelineOn && notice?.tone === "error" ? { announcedError: notice.text } : {})}
         {...(timelineOn ? { asks, sentMessage, ...(askActions ? { askActions } : {}), ...(emptyTurnShown && emptyTurnUser !== undefined ? { unanswered: emptyTurnUser.id } : {}) } : {})}
         {...(timelineOn && !readOnly ? { onStopForRecovery, recoveryModel: model ?? undefined, onChangeModel: onOpenModelPicker } : {})}
