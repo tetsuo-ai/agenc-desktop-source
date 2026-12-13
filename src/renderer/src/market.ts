@@ -22,7 +22,7 @@ import type {
   WalletOverview,
   WorkerQuote,
 } from "../../vendor/agenc-wallet/types.js";
-import { APPROVAL_REQUIRED, fundingApprovalText, STILL_SAVING, type MarketEarnsNotBack } from "../../shared/market.js";
+import { APPROVAL_REQUIRED, agencLimitEndsLine, fundingApprovalText, STILL_SAVING, type MarketEarnsNotBack } from "../../shared/market.js";
 import { listAllJobs } from "../../shared/marketJobs.js";
 import { noteMarketAnswer } from "./components/market/chatCardRecords.js";
 import { READ_GAP_MS, rereadMs } from "./components/market/readPace.js";
@@ -92,6 +92,10 @@ export async function marketCall<M extends WalletMethod>(
   const answer = await window.agenc.marketCall(method, params);
   if (!answer.ok) {
     const { code, retryable } = answer.error;
+    // A payment refused for AgenC's daily limit: its line, and when it ends in this computer's own time.
+    if (typeof answer.error.agencLimitUntil === "number") {
+      throw new MarketError(code, agencLimitEndsLine(answer.error.agencLimitUntil), false, retryable === undefined ? {} : { retryable });
+    }
     const gate = revisionGateText(answer.error);
     if (gate !== null) throw new MarketError(code, gate, false, { retryable, detail: answer.error.message });
     const message = marketMessage(answer.error.message, "Market could not complete this request.");

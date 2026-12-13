@@ -62,6 +62,36 @@ export const REFRESH_SLOWER_LINE = "Market refreshes slower today.";
 export const AGENC_LIMIT_LINE = "AgenC's connection reached today's limit. Add your own key in Settings, or try again after 00:00 UTC.";
 
 /**
+ * The same line under a payment that failed because of it, with when the limit ends in the person's own time
+ * ("8:00 AM", "8:00 AM tomorrow", or the weekday further out), so they know when Approve can work again.
+ */
+export function agencLimitEndsLine(until: number, now: number = Date.now(), locale?: string): string {
+  const end = new Date(until);
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(end);
+  const day = (at: Date): number => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+  const days = Math.round((day(end) - day(new Date(now))) / 86_400_000);
+  const when = days <= 0
+    ? time
+    : days === 1
+      ? `${time} tomorrow`
+      : `${time} on ${new Intl.DateTimeFormat(locale, { weekday: "long" }).format(end)}`;
+  return `${AGENC_LIMIT_LINE} The limit ends at ${when} your time.`;
+}
+
+/**
+ * A yes on a payment (`approvals.decide`) that the wallet could not send for the network, said as AgenC's daily
+ * limit when that is why: the same refusal, code and all, with the limit's words and its end. Nothing about what was
+ * sent, kept or charged changes; only what the person reads does.
+ */
+export function agencLimitRefusal(
+  error: { readonly code: string; readonly message: string; readonly retryable?: boolean },
+  until: number,
+  now: number = Date.now(),
+): { readonly code: string; readonly message: string; readonly retryable?: boolean; readonly agencLimitUntil: number } {
+  return { ...error, message: agencLimitEndsLine(until, now), agencLimitUntil: until };
+}
+
+/**
  * Where one of the person's own coding agents used Market: a chat in this app
  * ("chat"), a terminal tab this app opened ("terminal"), or its own app,
  * connected through "Connect your agent" ("app").
@@ -83,7 +113,16 @@ export type MarketCallResult =
        * request may work later (for example the marketplace is not yet on the
        * revision this wallet signs for); absent when it does not say.
        */
-      readonly error: { readonly code: string; readonly message: string; readonly retryable?: boolean };
+      readonly error: {
+        readonly code: string;
+        readonly message: string;
+        readonly retryable?: boolean;
+        /**
+         * A payment that failed because AgenC's connection reached today's limit: when that limit ends (Unix ms).
+         * The renderer says it in the person's own time (`agencLimitEndsLine`). Absent for every other failure.
+         */
+        readonly agencLimitUntil?: number;
+      };
     };
 
 /** Match the size shown for system downloads in Settings. */

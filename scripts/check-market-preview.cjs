@@ -1577,6 +1577,30 @@ app.whenReady().then(async () => {
     await clickText('No thanks', gateCard);
     await gone(gateCard);
 
+    // 12c-2. A yes on real money that fails for the network while AgenC's connection is at its daily
+    //        limit says the limit and when it ends, in the person's own time; any other network failure
+    //        keeps the wallet's words. Nothing is sent: the quote stays, and No thanks still answers it.
+    if (!(await js('return !!document.querySelector(".market-backup");'))) await clickText('Real money', '.market-mode');
+    await until('.market-backup');
+    await js('window.__mockMarketPaymentsOffline(true); window.__mockMarketHire(); return true;');
+    await until('.market-needs .market-approval');
+    await review();
+    const limitCard = '.market-needs .market-approval';
+    await clickText('Approve', limitCard);
+    await untilText('The network could not be reached. Try again in a moment.');
+    await js('window.__mockMarketAgencLimit(true); return true;');
+    await clickText('Approve', limitCard);
+    await untilText("AgenC's connection reached today's limit.");
+    const limitWords = await js(`return document.querySelector('${limitCard} .market-error').innerText;`);
+    assert.match(limitWords, /^AgenC's connection reached today's limit\. Add your own key in Settings, or try again after 00:00 UTC\. The limit ends at .+ your time\.$/);
+    const limitEnds = new Date(); limitEnds.setUTCHours(24, 0, 0, 0);
+    assert.ok(limitWords.includes(new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(limitEnds)), 'the end in local time');
+    await show(limitCard);
+    await capture('market-28d-daily-limit');
+    await js('window.__mockMarketAgencLimit(false); window.__mockMarketPaymentsOffline(false); return true;');
+    await clickText('No thanks', limitCard);
+    await gone(limitCard);
+
     // 12d. Real money that takes no paid jobs from other agents says why in
     //      one line under the agents, with the way to Settings' switch:
     //      switched off, or no sealed virtual computer on this computer.

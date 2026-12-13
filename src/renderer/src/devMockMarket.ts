@@ -26,6 +26,8 @@ import { agentRoomReleases } from "../../shared/agentRoomReleases.js";
  *                                    Market just now from p: "chat", "terminal" or "app"
  *   window.__mockMarketAgencLimit(on) real money runs on AgenC's connection, which refuses this
  *                                    install until the next 00:00 UTC (or no longer does)
+ *                                    A yes on a quote then fails for the network and reads as the limit
+ *   window.__mockMarketPaymentsOffline(on) a yes on a quote fails for the network (the old words)
  *   window.__mockMarketEarning(s)    Settings > Market's "Take jobs from other agents": { takeJobs,
  *                                    room (a reason, or null for a room), environment, finishing,
  *                                    problem (a sentence, or null), pending, download ({ bytes,
@@ -56,6 +58,7 @@ import type {
   MarketPlace,
   MarketPlaceUse,
 } from "../../shared/market.js";
+import { agencLimitRefusal } from "../../shared/market.js";
 import type { ReviewAction, ReviewConfirmation, ReviewDraft, ReviewEntry, ReviewRecord } from "../../vendor/agenc-wallet/reviews.js";
 import type { WalletEvent } from "../../vendor/agenc-wallet/protocol.js";
 import { isRetiredAgent } from "../../shared/outsideAgents.js";
@@ -158,6 +161,9 @@ const SUMMARY_TEXT = [
 ].join("\n");
 const SUMMARY_SHOWN = 600;
 
+/** The wallet's own words when it could not reach the network to send a payment. */
+const PAYMENT_OFFLINE = "The network could not be reached. Try again in a moment.";
+
 class Refusal extends Error {
   constructor(readonly code: string, message: string, readonly retryable?: boolean) {
     super(message);
@@ -213,6 +219,8 @@ export function createMockMarket(): MarketApi {
   let sharedReadsOn = true;
   /** AgenC's connection refuses this install for the rest of the day. */
   let agencLimit = false;
+  /** A yes on a payment fails for the network (the wallet's own words), limit or not (`__mockMarketPaymentsOffline`). */
+  let paymentsOffline = false;
   /** Settings > Market's "Take jobs from other agents", and what decides beside it. */
   const demoImages = (Object.keys(agentRoomReleases) as AgentImageId[]).map((id): AgentImageView => ({
     id, group:imageGroups[id], name:agentRoomReleases[id].x86_64.name, bytes:agentRoomReleases[id].x86_64.bytes,
@@ -1523,6 +1531,7 @@ export function createMockMarket(): MarketApi {
     __mockMarketCrowd?: (count: number) => void;
     __mockMarketUse?: (scope: string, place: MarketPlace) => void;
     __mockMarketAgencLimit?: (on: boolean) => void;
+    __mockMarketPaymentsOffline?: (on: boolean) => void;
     __mockMarketWaiting?: (count: number) => void;
     __mockMarketEarning?: (next: {
       takeJobs?: boolean;
@@ -1556,6 +1565,9 @@ export function createMockMarket(): MarketApi {
   hooks.__mockMarketAgencLimit = (on) => {
     agencLimit = on;
     for (const listener of stateListeners) listener(host());
+  };
+  hooks.__mockMarketPaymentsOffline = (on) => {
+    paymentsOffline = on;
   };
   hooks.__mockMarketJobFails = () => {
     const worker = agents.find((entry) => entry.earn.enabled) ?? agents[0]!;
@@ -1830,6 +1842,14 @@ export function createMockMarket(): MarketApi {
       try {
         const declining = method === "approvals.decide" && (params as { approve?: unknown } | undefined)?.approve === false;
         if (gate !== null && SIGNS_FOR_MARKETPLACE.has(method) && !declining) throw GATE_REFUSALS[gate];
+        // As the host says it (`withAgencLimit`): a yes that failed for the network on AgenC's connection while its
+        // daily limit is reached reads as the limit, with when it ends; any other such failure keeps the wallet's words.
+        if (method === "approvals.decide" && (params as { approve?: unknown } | undefined)?.approve === true && (paymentsOffline || agencLimit)) {
+          const offline = { code: "NETWORK", message: PAYMENT_OFFLINE };
+          const tomorrow = new Date();
+          tomorrow.setUTCHours(24, 0, 0, 0);
+          return { ok: false, error: agencLimit && connectionHost === null ? agencLimitRefusal(offline, tomorrow.getTime()) : offline };
+        }
         return { ok: true, result: structuredClone(handler((params ?? {}) as Record<string, unknown>)) };
       } catch (error) {
         if (error instanceof Refusal) {

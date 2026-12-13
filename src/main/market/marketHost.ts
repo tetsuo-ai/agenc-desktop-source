@@ -78,7 +78,7 @@ import {
 } from "../../shared/market.js";
 import { doorsFile, doorsText, NO_DOORS, parseDoors, PICTURES_OFFERED } from "./jobRoom/doors.js";
 import { JOB_WORKER_LABELS, parseWorker, workerFile } from "./jobWorker.js";
-import { APPROVAL_REQUIRED, fundingApprovalText, validListingPeriod } from "../../shared/market.js";
+import { APPROVAL_REQUIRED, agencLimitRefusal, fundingApprovalText, validListingPeriod } from "../../shared/market.js";
 import type { MarketEarnQuoteRequest, MarketEarnQuoteResult, MarketEarnsNotBack, MarketFundingApprovalResult, PaidSetupPlan } from "../../shared/market.js";
 import { walletWords } from "./walletWaits.js";
 import { listAllJobs } from "../../shared/marketJobs.js";
@@ -553,6 +553,27 @@ const QUIT_WAIT_MAX_MS = 30 * 60_000;
 
 /** AgenC's connection is asked about its limit at most this often. */
 const AGENC_LIMIT_ASK_GAP_MS = 60_000;
+/** How long a failed payment waits for AgenC's connection to say whether its limit is why, before the old words stand. */
+const AGENC_LIMIT_PAYMENT_WAIT_MS = 8_000;
+
+/**
+ * A yes on a payment (`approvals.decide`) that failed for the network, while real money runs on AgenC's connection:
+ * ask, as a failed read does (`#watchReads`), whether today's limit is why, and when it is, say so with when it ends.
+ * Only the words change: the refusal keeps its code, nothing is sent again, and nothing is kept. Any other answer,
+ * a decline, or a connection of the person's own is returned as it came, and nothing is asked.
+ */
+export async function withAgencLimit(
+  method: string,
+  params: unknown,
+  answer: MarketCallResult,
+  agenc: { readonly onAgencConnection: () => boolean; readonly limitUntil: () => Promise<number> },
+  now: () => number = Date.now,
+): Promise<MarketCallResult> {
+  if (method !== "approvals.decide" || answer.ok || answer.error.code !== "NETWORK") return answer;
+  if ((params as { approve?: unknown } | null)?.approve !== true || !agenc.onAgencConnection()) return answer;
+  const until = await agenc.limitUntil().catch(() => 0);
+  return until > now() ? { ok: false, error: agencLimitRefusal(answer.error, until, now()) } : answer;
+}
 
 export type MarketBackupResult =
   | { readonly ok: true; readonly info: MarketBackupInfo }
@@ -1508,6 +1529,23 @@ export class MarketHost {
       .finally(() => {
         this.#agencAsking = null;
       });
+  }
+
+  /**
+   * When today's limit on AgenC's connection ends, or 0 when it is not reached or no answer came in time: what is
+   * known already, or the answer to the question `#askAgencLimit` asks (at most once a minute, as for reads).
+   */
+  async #agencLimitNow(): Promise<number> {
+    if (!this.#agencLimited()) {
+      this.#askAgencLimit();
+      const asking = this.#agencAsking;
+      if (asking !== null) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([asking, new Promise<void>((done) => { timer = setTimeout(done, AGENC_LIMIT_PAYMENT_WAIT_MS); timer.unref?.(); })]);
+        clearTimeout(timer);
+      }
+    }
+    return this.#agencLimited() ? this.#agencLimitUntil : 0;
   }
 
   #setAgencLimit(until: number): void {
@@ -2909,6 +2947,10 @@ export class MarketHost {
       this.noteAgentStates(answer.result as Pick<WalletOverview, "agents">, asked);
       answer = { ok: true, result: this.#withRoomStates(answer.result) };
     }
+    answer = await withAgencLimit(method, params, answer, {
+      onAgencConnection: () => this.#onAgencConnection(),
+      limitUntil: () => this.#agencLimitNow(),
+    });
     this.#watchReads(method, answer);
     return answer;
   }
