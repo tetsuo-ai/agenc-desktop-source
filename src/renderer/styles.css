@@ -19264,3 +19264,64 @@ html:root .app [data-chat-composer] .composer-inner:has(textarea:focus-visible) 
 .model-choice-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 16px; }
 .model-choice-chip { color: var(--text); }
 .routine-model-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Find in chat (ChatFind.tsx): a small bar over the open chat's top right corner. */
+.chat-find {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  box-shadow: 0 8px 24px rgba(15, 20, 40, 0.14);
+  animation: pop 140ms var(--ease) both;
+}
+
+.chat-find-input {
+  width: 200px;
+  border: none;
+  outline: none;
+  background: none;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+
+html:root .chat-find-input:focus { outline: 0; }
+.chat-find:focus-within { border-color: var(--border-hover); }
+
+.chat-find-count {
+  min-width: 56px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.chat-find-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-compact);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.chat-find-btn:hover:not(:disabled) { background: var(--hairline); color: var(--text); }
+.chat-find-btn:disabled { opacity: 0.4; cursor: default; }
+
+::highlight(agenc-find) { background-color: rgba(255, 200, 0, 0.38); color: inherit; }
+::highlight(agenc-find-current) { background-color: rgba(255, 140, 0, 0.85); color: #000000; }

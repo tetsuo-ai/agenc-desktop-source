@@ -709,6 +709,7 @@ export function SessionView({
             privateFolder ? PRIVATE_FOLDER_NAME : session.cwd?.split(/[\\/]/).filter(Boolean).pop()].filter(Boolean).join(" · ")
         } : {})}
         items={items}
+        findInChat
         marketCards={<ChatMarketCards sessionId={session.sessionId} />}
         marketCardsAt={(at, last) => <ChatMarketCards key={`cards-${at ?? ""}`} sessionId={session.sessionId} at={at} last={last} userIds={chatUserIds} />}
         snapshotTruncated={snapshotTruncated}

@@ -37,6 +37,7 @@ import { formatCount } from "../store.js";
 import { HISTORY_UNAVAILABLE_ID, isAutoCompactionLine, isTurnInterruption } from "../sessionProjection.js";
 import { imageAttachmentPathsFromContent, isAudioPath, parseVoiceTranscript } from "../audioNotes.js";
 import { AgencLogo } from "./AgencLogo.js";
+import { ChatFind } from "./ChatFind.js";
 import { Markdown, TimelineAnswerContext } from "./Markdown.js";
 import { goalNarrationDisplayText } from "../goalNarration.js";
 import { GoalContinue, type ContinueGoal } from "./GoalContinue.js";
@@ -1921,6 +1922,7 @@ export function Transcript({
   emptyLabel, history,
   userTools,
   unanswered,
+  findInChat = false,
 }: {
   readonly items: readonly TranscriptItem[];
   /** Timeline: controls under a person's message (the turn's restore). Absent: nothing is drawn. */
@@ -1985,6 +1987,8 @@ export function Transcript({
   readonly onContinueGoal?: ContinueGoal;
   /** Timeline: the person's message whose turn ended with no answer; its end line offers Retry. */
   readonly unanswered?: string | undefined;
+  /** The open chat (not an earlier chat drawn inside it): Cmd+F / Ctrl+F finds in its messages. */
+  readonly findInChat?: boolean;
 }): ReactNode {
   const items = useMemo(
     // sessionProjection closes each identified turn after its own content,
@@ -2789,6 +2793,7 @@ export function Transcript({
     {timeline && <TurnAnnouncements key={`announcements-${sessionKey ?? ""}`} turn={liveTurn} opening={opening} sent={sentMessage} announcedError={announcedError}
       markdown={item => markdownOf(item, showCostInGoals)} activity={spokenActivity()} />}
     {opening && <SessionOpening key={sessionKey} sessionKey={sessionKey} />}
+    {findInChat && <ChatFind scrollerRef={containerRef} sessionKey={sessionKey} />}
     <div
       className={`transcript ${overflowing ? "overflowing" : ""}`}
       ref={containerRef}
