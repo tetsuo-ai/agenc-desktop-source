@@ -53,6 +53,7 @@ import { registerLocalModelsIpc } from "./localModelsIpc.js";
 import { createMarketHost } from "./market/marketBoot.js";
 import { shellDocumentUrl, trustedShellSender } from "./trustedSender.js";
 import { registerMarketIpc } from "./market/marketIpc.js";
+import { fileSwitch } from "./market/sharedReadsLink.js";
 import { CustomAgents } from "./outsideAgents/customAgents.js";
 import { outsideAgentsEnabled, registerOutsideAgentsIpc } from "./outsideAgents/outsideAgentsIpc.js";
 import { createMarketConnections, createOutsideAgentLauncher, createOutsideChatHost, createPickSignIn } from "./outsideAgents/outsideAgentsBoot.js";
@@ -639,7 +640,13 @@ if (!gotLock) {
     });
     // The shell document owns local-model tools and the Market wallet.
     registerLocalModelsIpc(trustedMainWindow);
-    peerNetworkChanged = registerMarketIpc(marketHost, trustedMainWindow);
+    // Settings > Market: warnings before a delivery's review time ends (marketNotices.ts, reviewWarnings.ts).
+    const reviewWarnings = fileSwitch(join(desktopUserDataPath, "market-review-warnings.json"));
+    peerNetworkChanged = registerMarketIpc(marketHost, trustedMainWindow, {
+      enabled: () => reviewWarnings.enabled(),
+      set: on => reviewWarnings.set(on),
+      changed: () => void notifyMarket?.catchUp(),
+    });
     marketHost.onWalletReplaced=()=>marketConnections?.walletReplaced("mainnet");
     registerMarketConnectIpc(marketConnections, trustedMainWindow);
     registerOutsideAgentsIpc({
@@ -677,6 +684,7 @@ if (!gotLock) {
       },
       appFocused: () => mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isFocused(),
       historyFile: join(desktopUserDataPath, "wallet", "notices.json"),
+      reviewWarnings: () => reviewWarnings.enabled(),
     });
     app.once("will-quit",()=>{ notifyMarket?.dispose(); roomResults.dispose(); });
     if(marketHost.state.status==="ready") void notifyMarket.catchUp();

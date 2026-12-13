@@ -46,6 +46,11 @@ export const TURN_DOWN_UNREADABLE_NAME = "Turn down deliveries that can't be rea
 export const TURN_DOWN_UNREADABLE_NOTE =
   "When a delivery on a job you posted can't be read and its review time is about to end, Market turns it down for you so it is not paid. It only does this when the delivery could not be read on two checks at least 30 minutes apart and was never readable.";
 
+/** The switch for warnings before a delivery's review time ends, and what it does. */
+export const REVIEW_WARNINGS_NAME = "Warn before review time ends";
+export const REVIEW_WARNINGS_NOTE =
+  "When a delivery on a job you posted waits for your review, AgenC tells you with 12 hours left and again with 1 hour left. A delivery nobody answers is accepted and paid by itself when its review time ends.";
+
 /**
  * Settings > Market, for the settings search (settingsSearch.ts). The
  * connection row's line follows its state, so it is searched by its note.
@@ -60,6 +65,11 @@ export const MARKET_ROWS = settingRows("market", {
     name: TURN_DOWN_UNREADABLE_NAME,
     desc: TURN_DOWN_UNREADABLE_NOTE,
     also: ["unreadable", "delivery", "turn down", "reject", "automatic", "auto", "paid automatically", "review", "cannot be read"],
+  },
+  reviewWarnings: {
+    name: REVIEW_WARNINGS_NAME,
+    desc: REVIEW_WARNINGS_NOTE,
+    also: ["review", "reminder", "notification", "notify", "warning", "deadline", "time left", "auto accept", "paid automatically", "delivery"],
   },
   sharedReads: { name: "Read shared data from AgenC", desc: SHARED_READS_NOTE, also: ["privacy", "prices", "storefront", "server", "addresses", "shared reads"] },
   connection: { name: "Solana connection", desc: MARKET_CONNECTION_NOTE, also: ["helius", "rpc", "own connection", "install id", "privacy"] },
@@ -261,6 +271,56 @@ export function TurnDownUnreadableRow(): ReactNode {
       <div className="setting-text">
         <div className="setting-title" id={`${id}-title`}>{MARKET_ROWS.turnDownUnreadable.name}</div>
         <div className="setting-desc" id={`${id}-line`}>{TURN_DOWN_UNREADABLE_NOTE}</div>
+        {error !== null && <p className="settings-feedback is-error" role="alert">{error}</p>}
+      </div>
+      {on !== null && (
+        <div className="setting-control">
+          <button type="button" className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on}
+            aria-labelledby={`${id}-title`} aria-describedby={`${id}-line`} disabled={busy}
+            onClick={() => void change(!on)}>
+            <span className="knob" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Settings > Market: warnings before a delivery's review time ends. On unless the person turned them off. */
+export function ReviewWarningsRow(): ReactNode {
+  const id = useId();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    Promise.resolve()
+      .then(() => window.agenc.marketReviewWarnings())
+      .then(
+        (answer) => { if (mounted.current) setOn(answer.on); },
+        () => { if (mounted.current) setError("This could not be read. Try again later."); },
+      );
+    return () => { mounted.current = false; };
+  }, []);
+  const change = async (next: boolean): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await window.agenc.marketSetReviewWarnings(next);
+      if (mounted.current) setOn(answer.on);
+    } catch {
+      if (mounted.current) setError("This could not be kept on this computer. Try again.");
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  return (
+    <div className="setting-row market-review-warnings" {...settingAttrs(MARKET_ROWS.reviewWarnings)}>
+      <div className="setting-text">
+        <div className="setting-title" id={`${id}-title`}>{REVIEW_WARNINGS_NAME}</div>
+        <div className="setting-desc" id={`${id}-line`}>{REVIEW_WARNINGS_NOTE}</div>
         {error !== null && <p className="settings-feedback is-error" role="alert">{error}</p>}
       </div>
       {on !== null && (
@@ -528,6 +588,7 @@ export function MarketSettings(): ReactNode {
       </div>
       <div className="settings-group-label">Deliveries</div>
       <div className="settings-group">
+        <ReviewWarningsRow />
         <TurnDownUnreadableRow />
       </div>
       <div className="settings-group-label">Advanced</div>

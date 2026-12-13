@@ -1,4 +1,5 @@
 import { jobTitle } from "../../../../shared/jobTitle.js";
+import { reviewTimeLeft } from "../../../../shared/reviewWarnings.js";
 import { useHeldPrice } from "./heldReward.js";
 import { JobMargin } from "./JobMargin.js";
 import { workingEmptyWords } from "./workingEmpty.js";
@@ -490,6 +491,12 @@ export function DisputeOffer({ job, agentName, now, confirming, busy, canAsk = t
   );
 }
 
+/** On a delivery waiting for the person: how long is left to review it, standing out under 12 hours. */
+export function ReviewTimeLeft({ dueAt, now }: { readonly dueAt: number; readonly now: number }) {
+  const left = reviewTimeLeft(dueAt, now);
+  return <span className={`market-review-left${left.warn ? " market-warn" : " market-muted"}`}>{left.text}</span>;
+}
+
 function JobRow({ job, features, agentName, focused, onFocused, refresh, walletNames, payers = [], workAsks }: {
   features: readonly string[];
   /** The worker cards waiting for the person: a held job's Submit card says its result is ready. */
@@ -675,6 +682,7 @@ function JobRow({ job, features, agentName, focused, onFocused, refresh, walletN
         <span className="market-job-main">
           <strong>{jobTitle(job.title)}</strong>
           <span className="market-muted">{workingJobText(seen, workAsks, jobStatusText(seen), now)}</span>
+          {buying && job.status === "delivered" && job.autoApproveAt !== null && <ReviewTimeLeft dueAt={job.autoApproveAt} now={now} />}
           {sellerRowStars(job) !== null && <span className="market-muted market-row-stars">{sellerRowStars(job)}</span>}
         </span>
         <span className="market-job-price">{price}</span>

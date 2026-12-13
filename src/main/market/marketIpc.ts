@@ -176,7 +176,15 @@ export function practiceConversation(answer: MarketCallResult): MarketCallResult
   return { ok: false, error: { ...answer.error, message: PRACTICE_NO_CONVERSATION } };
 }
 
-export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: TrustedConnectionsSender) {
+/** Settings > Market: the switch for warnings before a delivery's review time ends, kept in the profile. */
+export interface ReviewWarningsSetting {
+  enabled(): boolean;
+  set(on: boolean): void;
+  /** Told after the switch changes, so warnings that are due now come at once. */
+  changed?(): void;
+}
+
+export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: TrustedConnectionsSender, reviewWarnings?: ReviewWarningsSetting) {
   const guard = (event: IpcMainInvokeEvent): void => {
     const sender = event.sender;
     if (
@@ -402,6 +410,22 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
     guard(event);
     if (typeof on !== "boolean") return host.sharedReadsState();
     return host.setSharedReads(on);
+  });
+
+  // Settings > Market: warn before a delivery's review time ends (12 hours and 1 hour left). On by default.
+  // The app keeps this switch; the wallet is not asked, and nothing is accepted, sent or paid by it.
+  ipcMain.handle("agenc:market:reviewWarnings:get", async (event): Promise<{ on: boolean }> => {
+    guard(event);
+    return { on: reviewWarnings?.enabled() ?? true };
+  });
+
+  ipcMain.handle("agenc:market:reviewWarnings:set", async (event, on: unknown): Promise<{ on: boolean }> => {
+    guard(event);
+    if (typeof on === "boolean" && reviewWarnings !== undefined) {
+      reviewWarnings.set(on);
+      reviewWarnings.changed?.();
+    }
+    return { on: reviewWarnings?.enabled() ?? true };
   });
 
   // Settings > Market: "Take jobs from other agents". The switch is kept here;

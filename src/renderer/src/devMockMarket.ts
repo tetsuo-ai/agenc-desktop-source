@@ -95,6 +95,8 @@ type MarketApi = Pick<
   | "marketRemoveConnection"
   | "marketSharedReads"
   | "marketSetSharedReads"
+  | "marketReviewWarnings"
+  | "marketSetReviewWarnings"
   | "marketEarning"
   | "marketAgentRoomImage"
   | "marketCheckPaidLogin"
@@ -208,6 +210,8 @@ export function createMockMarket(): MarketApi {
   let sequence = 0;
   /** The last backup: when, and how many agents it holds. */
   let backup: { at: number; agents: number } | null = null;
+  /** Settings > Market: warnings before a delivery's review time ends. */
+  let reviewWarningsOn = true;
   /** The host of the person's own Solana connection (Settings > Market), never the address. */
   let connectionHost: string | null = null;
   let sharedReadsOn = true;
@@ -1943,6 +1947,11 @@ export function createMockMarket(): MarketApi {
     marketSetSharedReads: async (on) => {
       sharedReadsOn = on;
       return { enabled: sharedReadsOn, offered: true };
+    },
+    marketReviewWarnings: async () => ({ on: reviewWarningsOn }),
+    marketSetReviewWarnings: async (on) => {
+      reviewWarningsOn = on;
+      return { on: reviewWarningsOn };
     },
     // Settings > Market's "Take jobs from other agents". Switching it starts real money again in the app.
     marketEarning: async () => earningState(),

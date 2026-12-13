@@ -403,3 +403,143 @@ it("keeps every live reminder across a large inbox and a backward clock adjustme
   expect(show).toHaveBeenCalledTimes(401);
   second.dispose();
 });
+
+describe("warnings before a delivery's review time ends", () => {
+  const HOUR = 3_600_000;
+  const START = 1_800_000_000_000;
+  const DUE = START + 30 * HOUR;
+  const row = (stage: "new" | "soon" | "due" = "new") => ({
+    id: "act_review", agentId: "agent", jobId: "job_review", role: "buying" as const,
+    event: "review" as const, title: "Logo ideas", dueAt: DUE, stage,
+  });
+
+  function setup(options: { on?: () => boolean; file?: string; stage?: () => "new" | "soon" | "due"; rows?: () => unknown[] } = {}) {
+    const show = vi.fn();
+    const open = vi.fn();
+    let time = START;
+    const historyFile = options.file ?? join(mkdtempSync(join(tmpdir(), "review-warn-")), "seen.json");
+    const deps = {
+      port: { show }, call: vi.fn(), appFocused: () => false, openMarket: open, historyFile,
+      readInbox: async () => (options.rows?.() ?? [row(options.stage?.() ?? "new")]) as never,
+      now: () => time, reviewWarnings: options.on,
+    };
+    return { show, open, deps, historyFile, at: (t: number) => { time = t; } };
+  }
+  const titles = (show: ReturnType<typeof vi.fn>) => show.mock.calls.map((call) => call[0]);
+
+  it("warns once with 12 hours left and once with 1 hour left, and the click opens that job", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const notifier = createMarketNotifier(t.deps);
+      await notifier.catchUp();
+      expect(titles(t.show)).toEqual(["Review a delivery"]);
+      t.at(DUE - 12 * HOUR);
+      await notifier.catchUp();
+      await notifier.catchUp();
+      expect(titles(t.show)).toEqual(["Review a delivery", "12 hours left to review a delivery"]);
+      expect(t.show.mock.calls[1]![1]).toBe("If nobody answers, it is accepted and paid by itself in 12 hours. Open the job in Market.");
+      t.show.mock.calls[1]![2]();
+      expect(t.open).toHaveBeenCalledWith({ jobId: "job_review", role: "buying" });
+      t.at(DUE - HOUR);
+      await notifier.catchUp();
+      await notifier.catchUp();
+      expect(titles(t.show)).toEqual(["Review a delivery", "12 hours left to review a delivery", "1 hour left to review a delivery"]);
+      t.at(DUE + 1);
+      await notifier.catchUp();
+      expect(t.show).toHaveBeenCalledTimes(3);
+      notifier.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("wakes itself at the 12 hour and 1 hour marks", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      vi.setSystemTime(START);
+      t.deps.now = () => Date.now();
+      // No profile file here: its writes are real disk work, which fake timers do not wait for.
+      (t.deps as { historyFile?: string }).historyFile = undefined;
+      const notifier = createMarketNotifier(t.deps);
+      await notifier.catchUp();
+      await vi.advanceTimersByTimeAsync(18 * HOUR);
+      expect(titles(t.show)).toContain("12 hours left to review a delivery");
+      await vi.advanceTimersByTimeAsync(11 * HOUR);
+      expect(titles(t.show)).toContain("1 hour left to review a delivery");
+      notifier.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("shows a warning missed while the app was closed once at the next start, and only the 1 hour one when both were missed", async () => {
+    const first = setup();
+    const one = createMarketNotifier(first.deps);
+    await one.catchUp();
+    one.dispose();
+    // The app was closed from now until 30 minutes before the end.
+    const later = setup({ file: first.historyFile });
+    later.at(DUE - HOUR / 2);
+    const two = createMarketNotifier(later.deps);
+    await two.catchUp();
+    expect(titles(later.show)).toEqual(["1 hour left to review a delivery"]);
+    two.dispose();
+    const again = setup({ file: first.historyFile });
+    again.at(DUE - HOUR / 4);
+    const three = createMarketNotifier(again.deps);
+    await three.catchUp();
+    expect(again.show).not.toHaveBeenCalled();
+    three.dispose();
+  });
+
+  it("says nothing of a missed warning once the review time is over", async () => {
+    const t = setup();
+    t.at(DUE + 1);
+    const notifier = createMarketNotifier(t.deps);
+    await notifier.catchUp();
+    expect(titles(t.show)).not.toContain("1 hour left to review a delivery");
+    expect(titles(t.show)).not.toContain("12 hours left to review a delivery");
+    notifier.dispose();
+  });
+
+  it("gives no warnings while the switch is off, and leaves the wallet's own reminder as it was", async () => {
+    let stage: "new" | "soon" = "new";
+    const t = setup({ on: () => false, stage: () => stage });
+    const notifier = createMarketNotifier(t.deps);
+    await notifier.catchUp();
+    t.at(DUE - HOUR / 2);
+    stage = "soon";
+    await notifier.catchUp();
+    expect(titles(t.show)).toEqual(["Review a delivery", "Review a delivery"]);
+    notifier.dispose();
+  });
+
+  it("does not say it twice: with the warnings on, the wallet's own reminder for the same review stays quiet", async () => {
+    let stage: "new" | "soon" = "new";
+    const t = setup({ stage: () => stage });
+    const notifier = createMarketNotifier(t.deps);
+    await notifier.catchUp();
+    t.at(DUE - HOUR / 2);
+    stage = "soon";
+    await notifier.catchUp();
+    expect(titles(t.show)).toEqual(["Review a delivery", "1 hour left to review a delivery"]);
+    notifier.dispose();
+  });
+
+  it("warns again for a new delivery of the same job, and forgets a job that left the inbox", async () => {
+    let due = DUE;
+    let present = true;
+    const t = setup({ rows: () => (present ? [{ ...row(), dueAt: due }] : []) });
+    const notifier = createMarketNotifier(t.deps);
+    t.at(DUE - 2 * HOUR);
+    await notifier.catchUp();
+    expect(titles(t.show)).toContain("12 hours left to review a delivery");
+    due = DUE + 48 * HOUR;
+    t.at(due - 3 * HOUR);
+    await notifier.catchUp();
+    expect(titles(t.show).filter((title) => title === "12 hours left to review a delivery")).toHaveLength(2);
+    present = false;
+    await notifier.catchUp();
+    const kept = JSON.parse(readFileSync(t.historyFile, "utf8")) as string[];
+    expect(kept.some((key) => key.startsWith("warn:"))).toBe(false);
+    notifier.dispose();
+  });
+});

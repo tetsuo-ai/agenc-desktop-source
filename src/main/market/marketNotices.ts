@@ -21,6 +21,7 @@ import { formatMoney, formatUsd } from "../../vendor/agenc-wallet/format.js";
 import type { WalletEvent, WalletMethod } from "../../vendor/agenc-wallet/protocol.js";
 import { unreadableDeliveryWords, type ApprovalView, type JobView, type WorkerQuote } from "../../vendor/agenc-wallet/types.js";
 import type { MarketCallResult, MarketOfferAsk } from "../../shared/market.js";
+import { REVIEW_WARN_EARLY_MS, REVIEW_WARN_LATE_MS, reviewWarningMark, reviewWarningNotice } from "../../shared/reviewWarnings.js";
 
 /** Small port so the policy is unit tested without Electron. */
 export interface MarketNoticePort {
@@ -53,6 +54,11 @@ export interface MarketNotifierDeps {
   /** Where the list of things already announced is kept. */
   readonly historyFile?: string;
   readonly awaitingPublication?: () => boolean;
+  /**
+   * Settings > Market: warn before a delivery's review time ends, with 12 hours
+   * and with 1 hour left (reviewWarnings.ts). On when not given.
+   */
+  readonly reviewWarnings?: () => boolean;
   readonly now?: () => number;
 }
 
@@ -219,6 +225,8 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
   const now = deps.now ?? Date.now;
   let history: string[] = [];
   const announced = new Map<string, number>();
+  // Review warnings already shown, as "jobId:dueAt:mark". A new delivery of the same job has a new dueAt.
+  const warned = new Set<string>();
   const ranks = {new:0, soon:1, due:2};
   const loaded: Promise<void> =
     deps.historyFile === undefined
@@ -227,10 +235,11 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
           .then((text) => {
             const parsed: unknown = JSON.parse(text);
             if (Array.isArray(parsed) && parsed.every((value) => typeof value === "string")) {
-              history = parsed.filter(id => !id.startsWith("inbox:")).slice(-HISTORY_LIMIT);
+              history = parsed.filter(id => !id.startsWith("inbox:") && !id.startsWith("warn:")).slice(-HISTORY_LIMIT);
               for (const key of parsed) {
                 const match = /^inbox:(.+):(new|soon|due)$/.exec(key);
                 if (match) announced.set(match[1]!, Math.max(announced.get(match[1]!) ?? -1, ranks[match[2] as keyof typeof ranks]));
+                if (key.startsWith("warn:")) warned.add(key.slice(5));
               }
             }
           })
@@ -241,7 +250,7 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
       try {
         await mkdir(dirname(deps.historyFile), { recursive: true });
         const temporary = `${deps.historyFile}.${process.pid}.tmp`;
-        await writeFile(temporary, `${JSON.stringify([...history,...Array.from(announced, ([id,rank]) => "inbox:" + id + ":" + ["new","soon","due"][rank])])}\n`, { mode: 0o600 });
+        await writeFile(temporary, `${JSON.stringify([...history,...Array.from(announced, ([id,rank]) => "inbox:" + id + ":" + ["new","soon","due"][rank]),...Array.from(warned, key => "warn:" + key)])}\n`, { mode: 0o600 });
         await rename(temporary, deps.historyFile);
       } catch {
         // The notice still appears when the profile cannot be written.
@@ -332,6 +341,9 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
       const active = new Set(rows.map(row => row.id));
       let dirty = false;
       for (const id of announced.keys()) if (!active.has(id)) {announced.delete(id); dirty = true;}
+      const activeJobs = new Set(rows.map(row => row.jobId));
+      for (const key of warned) if (!activeJobs.has(key.slice(0, key.lastIndexOf(":", key.lastIndexOf(":") - 1)))) {warned.delete(key); dirty = true;}
+      const warnings = deps.reviewWarnings?.() ?? true;
       const notifications: (() => void)[] = [];
       for (const row of rows) {
         if (row.dueAt !== null) {
@@ -339,9 +351,31 @@ export function createMarketNotifier(deps: MarketNotifierDeps) {
           if (soon > clock) next = Math.min(next, soon);
           else if (row.dueAt > clock) next = Math.min(next, row.dueAt);
         }
+        const reviewRow = warnings && row.event === "review" && row.dueAt !== null;
+        if (reviewRow) {
+          // A delivery to review: one warning with 12 hours left and one with 1 hour left. When the app was
+          // closed at that time, the warning comes once at the next start, while review time remains; when
+          // both were missed, only the 1 hour one.
+          const dueAt = row.dueAt!;
+          const early = dueAt - REVIEW_WARN_EARLY_MS;
+          const late = dueAt - REVIEW_WARN_LATE_MS;
+          if (early > clock) next = Math.min(next, early);
+          else if (late > clock) next = Math.min(next, late);
+          const mark = reviewWarningMark(dueAt, clock);
+          const key = (m: string) => `${row.jobId}:${dueAt}:${m}`;
+          if (mark !== null && !warned.has(key(mark)) && !(mark === "12h" && warned.has(key("1h")))) {
+            warned.add(key(mark));
+            if (mark === "1h") warned.add(key("12h"));
+            dirty = true;
+            const notice = reviewWarningNotice(mark, dueAt, clock);
+            notifications.push(() => deps.port?.show(notice.title, notice.body, () => deps.openMarket({jobId:row.jobId,role:row.role})));
+          }
+        }
         if ((announced.get(row.id) ?? -1) >= ranks[row.stage]) continue;
         announced.set(row.id,ranks[row.stage]);
         dirty = true;
+        // With the review warnings on, they say how long is left; the wallet's own "soon" would say it twice.
+        if (reviewRow && row.stage === "soon") continue;
         const body = row.event === "unreadable"
           ? unreadableNoticeBody(row.dueAt, clock) :
           row.dueAt === null ? "Open the job in Market." :

@@ -256,6 +256,8 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-job-row:hover { background: var(--hover); }
 .market-job-main .market-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-job-row[aria-expanded="true"] .market-job-main .market-muted { white-space: normal; }
+.market-review-left { font-size: 12px; }
+.market-review-left.market-warn { font-weight: 500; }
 .market-job-price { flex: 0 0 auto; font-weight: 500; font-variant-numeric: tabular-nums; }
 .market-chevron { flex: 0 0 auto; color: var(--text-secondary); transition: transform 160ms ease; }
 .market-job-row[aria-expanded="true"] .market-chevron { transform: rotate(180deg); }

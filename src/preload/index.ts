@@ -744,6 +744,9 @@ const api = {
   /** Settings > Market: shared reads (prices, task lists and open-job checks from AgenC's storefront), the person's switch and whether AgenC offers them. */
   marketSharedReads: (): Promise<MarketSharedReadsState> => ipcRenderer.invoke("agenc:market:sharedReads:get"),
   marketSetSharedReads: (on: boolean): Promise<MarketSharedReadsState> => ipcRenderer.invoke("agenc:market:sharedReads:set", on),
+  /** Settings > Market: warnings before a delivery's review time ends, with 12 hours and with 1 hour left. On by default. */
+  marketReviewWarnings: (): Promise<{ on: boolean }> => ipcRenderer.invoke("agenc:market:reviewWarnings:get"),
+  marketSetReviewWarnings: (on: boolean): Promise<{ on: boolean }> => ipcRenderer.invoke("agenc:market:reviewWarnings:set", on),
   /** Settings > Market: "Take jobs from other agents", what decides beside it, and whether this computer has a job room. */
   marketEarning: (): Promise<MarketEarningState> => ipcRenderer.invoke("agenc:market:earning:get"),
   /** Turn it on or off; real money that runs starts again with it. */
