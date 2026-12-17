@@ -78,6 +78,7 @@ import {
 } from "../settingsData.js";
 import { AvatarPicker } from "./AvatarPicker.js";
 import { ModalOverlay } from "./ModalOverlay.js";
+import { sendKeys } from "../sendShortcut.js";
 import { Select } from "./Select.js";
 import { CARET_STYLES, resolveCaretStyle } from "../caretStyle.js";
 import { DropdownChevron } from "./DropdownChevron.js";
@@ -266,8 +267,6 @@ const ABOUT_ROWS = settingRows("about", {
 });
 
 const FIXED_SHORTCUTS: readonly { readonly keys: readonly string[]; readonly row: SettingRow }[] = [
-  { keys: ["Enter"], row: SHORTCUT_ROWS.send },
-  { keys: ["Shift", "Enter"], row: SHORTCUT_ROWS.newline },
   { keys: ["Ctrl/Cmd", "K"], row: SHORTCUT_ROWS.searchSessions },
   { keys: ["Ctrl/Cmd", "F"], row: SHORTCUT_ROWS.searchSettings },
 ];
@@ -1824,6 +1823,18 @@ export function SettingsView({
                   </Row>
                 </div>
                 {shortcutError && <p className="settings-feedback is-error" role="alert">{shortcutError}</p>}
+                <div className="settings-group-label">Messages</div>
+                <div className="settings-group">
+                  <Row setting={SHORTCUT_ROWS.send}>
+                    <Select ariaLabel="Send the message" value={settings.modifiedSend ? "modified" : "enter"}
+                      options={[{ value: "enter", label: "Enter" },
+                        { value: "modified", label: sendKeys(true, window.agenc.platform).join("+") }]}
+                      onChange={value => set("modifiedSend", value === "modified")} />
+                  </Row>
+                  <Row setting={SHORTCUT_ROWS.newline}>
+                    <span className="kbd-combo">{!settings.modifiedSend && <kbd>Shift</kbd>}<kbd>Enter</kbd></span>
+                  </Row>
+                </div>
                 <div className="settings-group-label">Fixed</div>
                 <div className="settings-group">
                   {FIXED_SHORTCUTS.map((shortcut) => (

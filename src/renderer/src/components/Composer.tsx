@@ -2,10 +2,11 @@
  * Message composer: the double white card from the Figma design. Left:
  * model and permission chips (defaults for new sessions, with an
  * apply-via-fork shortcut). Right: model controls and send/stop.
- * Enter sends, Shift+Enter inserts a newline.
+ * Enter sends by default. The Shortcuts setting can require Ctrl/Cmd+Enter.
  */
 
 import { isWindowVisible, onWindowVisibility } from "../windowVisibility.js";
+import { ModifiedSend, sendsMessage } from "../sendShortcut.js";
 import { useTypeToComposer } from "../typeToComposer.js";
 import type { LocalModelDetail } from "../../../shared/types.js";
 import { cachedLiveModels, LIVE_MODEL_FRESH_MS, liveModelKey, storeLiveModels } from "../liveModelCache.js";
@@ -42,6 +43,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useContext,
   useRef,
   useState,
   useSyncExternalStore,
@@ -1759,6 +1761,7 @@ export function Composer({
     }
   };
 
+  const modifiedSend = useContext(ModifiedSend);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (parity && menuOpen && event.key === "Escape") {
@@ -1779,8 +1782,12 @@ export function Composer({
       if ((event.key === "Enter" && (!parity || !event.shiftKey)) || event.key === "Tab") {
         event.preventDefault();
         const item = mentionMatches[activeMentionIndex] ?? mentionMatches[0];
-        // An agent's command typed whole runs on Enter, as in its own CLI; Tab still completes it.
-        if (agentSlashMenu && event.key === "Enter" && item?.slug === mention.query) { setMention(null); send(); return; }
+        // A whole command runs only on the configured send shortcut. Plain Enter otherwise completes it.
+        if (agentSlashMenu && item?.slug === mention.query && sendsMessage(event, modifiedSend, window.agenc.platform)) {
+          setMention(null);
+          send();
+          return;
+        }
         if (item !== undefined) applyMention(item);
         return;
       }
@@ -1790,7 +1797,7 @@ export function Composer({
         return;
       }
     }
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (sendsMessage(event, modifiedSend, window.agenc.platform)) {
       event.preventDefault();
       send();
     }

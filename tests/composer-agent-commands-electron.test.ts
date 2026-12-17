@@ -31,6 +31,7 @@ it("lists the chat's agent's own commands in the one menu, says nothing before i
       import React from 'react';
       import {createRoot} from 'react-dom/client';
       import {flushSync} from 'react-dom';
+      import {ModifiedSend} from './src/renderer/src/sendShortcut.ts';
       import {Composer} from './src/renderer/src/components/Composer.tsx';
       import {settingsCache} from './src/renderer/src/settingsData.ts';
       import './src/renderer/styles.css';
@@ -46,18 +47,19 @@ it("lists the chat's agent's own commands in the one menu, says nothing before i
       settingsCache.plugins={plugins:[{id:'review-tools',name:'review-tools',displayName:'Review tools',
         installed:true,enabled:true,verificationState:'unsigned-local',
         commands:[{name:'review-tools:check',description:'Check the current change',argumentHint:'<scope>'}]}],skills:[]};
-      let commands=null, seq=undefined, outside=true;
+      let modified=false, commands=null, seq=undefined, outside=true;
       window.agenc=new Proxy({timeline:true,platform:'linux',pluginStatus:async()=>settingsCache.plugins,
         outsideChatCommands:async(id)=>{calls.asked.push(id);return commands;}},
         {get:(target,key)=>key in target?target[key]:()=>Promise.resolve(undefined)});
       const root=createRoot(document.getElementById('root'));
-      const render=()=>flushSync(()=>root.render(<div className="app"><main className="main"><Composer
+      const render=()=>flushSync(()=>root.render(<ModifiedSend.Provider value={modified}><div className="app"><main className="main"><Composer
         projectCwd="/fixture/project" projectSessionId="oa-fixture" running={false} allowQueue disabled={false}
         onSend={(content)=>{calls.send.push(content);return true;}} onStop={()=>{}}
-        {...(outside?{outsideControls:{lead:null,trail:null,commandsSeq:seq}}:{})} /></main></div>));
+        {...(outside?{outsideControls:{lead:null,trail:null,commandsSeq:seq}}:{})} /></main></div></ModifiedSend.Provider>));
       render();
       const input=()=>document.querySelector('.composer textarea');
       window.fixture={calls,
+        shortcut(platform){modified=!!platform;window.agenc.platform=platform||'linux';render();},
         list(on){commands=on?COMMANDS:null;seq=on?(seq??0)+1:undefined;render();},
         core(){outside=false;render();},
         setText(text){const field=input();field.focus();Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text);
@@ -125,6 +127,13 @@ it("lists the chat's agent's own commands in the one menu, says nothing before i
           await set('/');key('Down');key('Down');await wait(60);results.arrows=await snap();key('Escape');await wait(60);results.escaped=await snap();
           results.sent=await js('return window.fixture.calls.send.slice();');
           results.asked=await js('return window.fixture.calls.asked.slice();');
+          results.completed=[];
+          for(const platform of ['linux','darwin']){
+            await js('window.fixture.shortcut('+JSON.stringify(platform)+');');
+            await set('x');await set('/compact');key('Enter');await wait(80);
+            results.completed.push(await snap());
+          }
+          await js('window.fixture.shortcut(null);');
           // A Core chat: Desktop's commands and Core's plugin commands, as before.
           await js('window.fixture.core();');await wait(80);
           await set('x');await set('/');results.core=await snap();
@@ -181,6 +190,8 @@ it("lists the chat's agent's own commands in the one menu, says nothing before i
     expect(result.picked.highlighted).toEqual(["/context"]);
     // A command typed whole runs on Enter, as in the agent's own CLI; Tab only completes it.
     expect(result.whole).toMatchObject({ value: "", menu: false });
+    expect(result.completed).toHaveLength(2);
+    for (const completed of result.completed) expect(completed).toMatchObject({ value: "/compact ", menu: false });
     expect(result.tabbed).toMatchObject({ value: "/compact ", ghost: "<optional custom summarization instructions>" });
     // A command that takes input shows the agent's own hint once its name is in.
     expect(result.hinted).toMatchObject({ value: "/greet ", ghost: "<name>" });

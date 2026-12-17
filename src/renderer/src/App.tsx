@@ -134,6 +134,7 @@ import { Sidebar } from "./components/Sidebar.js";
 import { RoutinesPane, type RoutineEditorState } from "./components/routines/RoutinesPane.js";
 import { MarketPane } from "./components/market/MarketPane.js";
 import { MarketApprovalToast } from "./components/market/MarketApprovalToast.js";
+import { ModifiedSend } from "./sendShortcut.js";
 import { MarketChatCardsContext, focusChatCard, keepChatCards, type MarketChatCards } from "./components/market/ChatMarketCard.js";
 import { selectMarketJob, useMarketApprovals } from "./market.js";
 import { waitingCount } from "./components/market/WaitingForYou.js";
@@ -6074,6 +6075,7 @@ export function App({
       />
   );
   return (
+    <ModifiedSend.Provider value={settings.modifiedSend}>
     <MarketChatCardsContext.Provider value={marketChatCards}>
     <div className={`app ${railCollapsed ? "sidebar-hidden" : ""}`}>
       {!chatTabOrder && sidebar}
@@ -6892,5 +6894,6 @@ export function App({
       )}
     </div>
     </MarketChatCardsContext.Provider>
+    </ModifiedSend.Provider>
   );
 }

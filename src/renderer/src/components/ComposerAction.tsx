@@ -1,5 +1,6 @@
 import { isWindowVisible, onWindowVisibility } from "../windowVisibility.js";
-import { useEffect, useRef, type ReactNode } from "react";
+import { ModifiedSend, sendKeys } from "../sendShortcut.js";
+import { useContext, useEffect, useRef, type ReactNode } from "react";
 import sendIcon from "../../assets/icon-send.svg";
 import microphoneIcon from "../../assets/icon-microphone-solid.svg";
 import { getWhisperLastSpeechAt, getWhisperSpeechActive, useWhisperMode, type WhisperConfig, type WhisperPhase } from "../whisperMode.js";
@@ -243,6 +244,8 @@ function WhisperStop({ active, config, phase, preparing }: {
 
 /** One stable action target; stopping capture always stays available. */
 export function ComposerAction({ running, hasContent, sendDisabled, voiceDisabled, typing, whisperAvailable, whisperPreparing, onSend, onStop, onToggleWhisper, look = false }: ComposerActionProps): ReactNode {
+  const modified = useContext(ModifiedSend);
+  const sendTitle = modified ? "Send (" + sendKeys(true, window.agenc.platform).join("+") + ")" : "Send (Enter)";
   const whisper = useWhisperMode();
   const preparing = whisperPreparing || whisper.starting === true;
   const whisperActive = whisperAvailable && (preparing || (whisper.enabled && whisper.phase !== "paused"));
@@ -275,7 +278,7 @@ export function ComposerAction({ running, hasContent, sendDisabled, voiceDisable
           data-running={running}
           data-typing={typing && !running && !sendOff}
           aria-label={running ? "Stop response" : "Send message"}
-          title={running ? "Stop turn" : "Send (Enter)"}
+          title={running ? "Stop turn" : sendTitle}
           disabled={sendOff}
           onMouseDown={event => event.preventDefault()}
           onClick={running ? onStop : onSend}
@@ -304,7 +307,7 @@ export function ComposerAction({ running, hasContent, sendDisabled, voiceDisable
       data-running={running}
       data-typing={typing && mode === "send" && !disabled}
       aria-label={label}
-      title={mode === "stop" ? "Stop turn" : mode === "send" ? "Send (Enter)" : label}
+      title={mode === "stop" ? "Stop turn" : mode === "send" ? sendTitle : label}
       disabled={disabled}
       onMouseDown={event => event.preventDefault()}
       onClick={onClick}
