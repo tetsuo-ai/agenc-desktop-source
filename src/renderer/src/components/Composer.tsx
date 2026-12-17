@@ -7,6 +7,7 @@
 
 import { isWindowVisible, onWindowVisibility } from "../windowVisibility.js";
 import { ModifiedSend, sendsMessage } from "../sendShortcut.js";
+import { recalledMessage, type Recall } from "../sentHistory.js";
 import { useTypeToComposer } from "../typeToComposer.js";
 import type { LocalModelDetail } from "../../../shared/types.js";
 import { cachedLiveModels, LIVE_MODEL_FRESH_MS, liveModelKey, storeLiveModels } from "../liveModelCache.js";
@@ -549,6 +550,7 @@ export function Composer({
   draftKey,
   projectCwd,
   projectSessionId,
+  sentMessages,
   onDraftChange,
   onFocus,
   draftTransfer,
@@ -582,6 +584,7 @@ export function Composer({
   /** Discovery is scoped to this chat, or to the welcome workspace. */
   readonly projectCwd?: string;
   readonly projectSessionId?: string;
+  readonly sentMessages?: () => readonly string[];
   /** Keep browser drafts scoped to their session while switching chats. */
   readonly draftKey?: string;
   /** Publish committed owned input before its welcome composer can unmount. */
@@ -659,7 +662,10 @@ export function Composer({
   const [localValue, setLocalValue] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const value = draftKey === undefined ? localValue : drafts[draftKey] ?? "";
+  const recall = useRef<Recall | null>(null);
+  useEffect(() => { recall.current = null; }, [projectSessionId, draftKey]);
   const setValue = (update: string | ((current: string) => string)): void => {
+    recall.current = null;
     if (draftKey === undefined) setLocalValue(update);
     else setDrafts(current => ({ ...current, [draftKey]: typeof update === "function" ? update(current[draftKey] ?? "") : update }));
   };
@@ -1796,6 +1802,17 @@ export function Composer({
         setMention(null);
         return;
       }
+    }
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && sentMessages && !menuOpen && !mention
+      && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+      && !attachments.length && !pendingAttachments) {
+      const next = recalledMessage(event.key, value, recall.current, sentMessages);
+      if (next) {
+        event.preventDefault();
+        setValue(next.messages[next.index] ?? "");
+        recall.current = next.index < next.messages.length ? next : null;
+      }
+      return;
     }
     if (sendsMessage(event, modifiedSend, window.agenc.platform)) {
       event.preventDefault();
