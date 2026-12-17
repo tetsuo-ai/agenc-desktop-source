@@ -6826,6 +6826,7 @@ export function App({
       {view === "main" && sessionMenuAt !== null && activeSession !== null && (
         <SessionMenu
           session={activeSession}
+          running={runningSessionMap[activeSession.sessionId] === true}
           meta={sessionMeta[activeSession.sessionId]}
           anchor={sessionMenuAt}
           trigger={sessionMenuAt.trigger}

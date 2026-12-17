@@ -35,7 +35,8 @@ it("dismisses all sidebar context menus in capture without swallowing outside ac
             avatarImage={avatar}
             onOpenSettings={()=>calls.actions.push('settings')}/>
           :<><button id="trigger" type="button" ref={trigger} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>Options</button>
-          {open&&(kind==='session'?<SessionMenu session={{sessionId:'fixture-session',cwd:'/fixture/project'}} meta={{title:'Fixture'}}
+          {open&&(kind==='session'?<SessionMenu session={{sessionId:'fixture-session',cwd:'/fixture/project',
+            status:'active',outsideAgent:'codex',title:'Outside chat\nSecond line'}} running={window.busy} meta={undefined}
             trigger={trigger.current} anchor={{top:140,left:20}} onMetaChange={()=>calls.actions.push('pin')}
             onForkSession={()=>calls.actions.push('fork')} onTerminateSession={()=>calls.actions.push('delete')} onClose={close}/>
             :<ProjectMenu name="Fixture" cwd="/fixture/project" trigger={trigger.current} anchor={{top:140,left:20}}
@@ -91,7 +92,17 @@ it("dismisses all sidebar context menus in capture without swallowing outside ac
             win.webContents.sendInputEvent({type:'mouseMove',...point});win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point});win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point});await wait();const native=await snap();
             results.push({kind,outside,insideBlank,insideAction,toggled,escaped,blurred,once,native});
           }
-          await new Promise(done=>process.stdout.write('CONTEXT_RESULT:'+JSON.stringify({results,network,errors})+'\n',done));
+          const confirmations=[];
+          for(const busy of [true,false]){
+            await js('window.agenc.timeline=true;window.busy='+busy);
+            await open('session');
+            await call('document.querySelector(".session-menu-action.danger").click()');
+            const question=await js('return document.querySelector("dialog p").textContent');
+            await call(busy?'document.querySelector("dialog").dispatchEvent(new Event("cancel",{cancelable:true}))'
+              :'document.querySelector("dialog").click()');
+            confirmations.push({question,...await snap()});
+          }
+          await new Promise(done=>process.stdout.write('CONTEXT_RESULT:'+JSON.stringify({results,network,errors,confirmations})+'\n',done));
         }catch(error){process.stderr.write(String(error.stack||error)+'\n');app.exit(1);return;}finally{if(!win.isDestroyed())win.destroy()}app.quit();
       });
     `);
@@ -108,6 +119,13 @@ it("dismisses all sidebar context menus in capture without swallowing outside ac
     const line = output.split("\n").find(row => row.startsWith("CONTEXT_RESULT:"));
     if (!line) throw new Error("Missing context-menu fixture result");
     const result = JSON.parse(line.slice("CONTEXT_RESULT:".length));
+    for (const [index, dialog] of result.confirmations.entries()) {
+      expect(dialog.question).toContain("Outside chat");
+      expect(dialog.question).not.toContain("Second line");
+      expect(dialog.question.includes("running turn will stop")).toBe(index === 0);
+      expect(dialog.triggerFocus).toBe(true);
+      expect(dialog.calls.actions).toEqual([]);
+    }
     for (const menu of result.results) {
       for (const outside of menu.outside) {
         expect(outside.opened.menu, `${menu.kind}/${outside.mode} opens`).toBe(true);

@@ -47,7 +47,7 @@ import { ChatNavigationControls } from "./ChatNavigationControls.js";
 import { HeaderIcon } from "./HeaderIcons.js";
 import { ProjectMenu } from "./ProjectMenu.js";
 import { SidebarToggleIcon } from "./SidebarToggle.js";
-import { SESSION_MENU_ID, SessionMenu } from "./SessionMenu.js";
+import { SESSION_MENU_ID, SessionMenu, sessionRowTitle } from "./SessionMenu.js";
 import { SidebarProfileMenu } from "./SidebarProfileMenu.js";
 import { SidebarUpdateCard } from "./SidebarUpdateCard.js";
 
@@ -264,15 +264,6 @@ function SessionTime({ session, meta }: { session: SessionInfo; meta: SessionMet
 }
 
 /**
- * A chat row's title: its first line, whole. The chat look fades a long one out at the row's edge
- * (look/lead.css) instead of cutting it with "…" (product decision, 2026-11-18); 120 characters is only a guard.
- */
-function shortChatTitle(title: string): string {
-  const line = title.trim().split(/\r?\n/, 1)[0] ?? "";
-  return Array.from(line).slice(0, 120).join("");
-}
-
-/**
  * One row per session. Memoized: the sidebar re-renders on every store
  * change, and with hundreds of sessions the rows are most of that work. The
  * callbacks take the session so the parent can pass the same two functions
@@ -300,11 +291,7 @@ const SessionRow = memo(function SessionRow({
   readonly onMenu: (session: SessionInfo, anchor: HTMLElement) => void;
 }): ReactNode {
   const compact = timelineEnabled();
-  const fullTitle =
-    meta?.title !== undefined && !isLeakedPrefixTitle(meta.title)
-      ? displayTitle(meta.title)
-      : (compact && (session.title || session.objective)) || sessionLabel(session);
-  const label = compact ? shortChatTitle(fullTitle) : fullTitle;
+  const { fullTitle, label } = sessionRowTitle(session, meta, compact);
   const statusLabel =
     attention === "input"
       ? "Waiting for your input"
@@ -1498,6 +1485,7 @@ export const Sidebar = memo(function Sidebar({
       {menu !== null && menuSession !== null && (
         <SessionMenu
           session={menuSession}
+          running={runningSessions[menuSession.sessionId] === true}
           meta={menuMeta}
           anchor={{ top: menu.top, left: menu.left }}
           trigger={menu.trigger}

@@ -866,9 +866,22 @@ async function runHarness() {
       await startTurn('First message', 1);
       await submit('Second message');
       await until(queuedIs(['Second message']) + ' && window.qaQueue.snapshot().stored.includes("mock-session-1")', 'second queued and saved');
-      await click('[data-session-id="mock-session-1"] .session-menu-btn');
-      await until('!!document.querySelector(".session-menu-action.danger")', 'session menu');
-      await click('.session-menu-action.danger');
+      const askToDelete = async selector => {
+        await click(selector);
+        await until('!!document.querySelector(".session-menu-action.danger")', 'session menu');
+        await click('.session-menu-action.danger');
+        await until('!!document.querySelector("dialog.routine-confirm[open]")', 'delete confirmation');
+        const question = await js('return document.querySelector("dialog.routine-confirm p").textContent');
+        assert.ok(question.includes('Queue conversation') && question.includes('running turn will stop'), question);
+        assert.equal(await js('return document.activeElement.textContent'), 'Keep');
+        assert.deepEqual((await snapshot()).terminated, []);
+        assert.deepEqual((await snapshot()).queued, ['Second message']);
+      };
+      await askToDelete('.session-header-menu-btn');
+      await click('dialog.routine-confirm .routine-button:not(.routine-delete)');
+      await until('document.activeElement.matches(".session-header-menu-btn")', 'focus back on header menu');
+      await askToDelete('[data-session-id="mock-session-1"] .session-menu-btn');
+      await click('dialog.routine-confirm .routine-delete');
       await until('window.qaQueue.snapshot().terminated.includes("mock-session-1")', 'session terminated');
       await pause(500);
       const deleted = await snapshot();
