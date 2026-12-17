@@ -42,7 +42,7 @@ describe("audio message player", () => {
     expect(transcript).toContain('className={`msg-user-wrap${hasVoice ? " has-voice"');
     // A voice note without typed copy gets no bubble; typed copy is the only text in it.
     expect(transcript).toContain("const bubble = hasVisibleCopy || pictures.length > 0 ? (");
-    expect(transcript).toContain('{hasVisibleCopy && <div className="msg-user-text">');
+    expect(transcript).toContain('{hasVisibleCopy && <SentText>');
     expect(transcript).not.toContain('className="msg-voice-transcript"');
     expect(transcript).not.toContain("presentation.transcript");
     expect(styles).toMatch(/\.msg-user-wrap\.has-voice\s*\{[\s\S]*?gap: 6px;/);

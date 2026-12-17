@@ -31,6 +31,41 @@ it("renders rich content in the real Transcript, survives streaming and narrow t
         import {Transcript} from './src/renderer/src/components/Transcript.tsx';
         const root=createRoot(document.getElementById('root'));
         window.agenc={clipboardWrite:async()=>{}, readLocalPageTitle:async()=>null};
+        window.checkSentCopy=async timeline=>{
+          const text=Array.from({length:30},(_,i)=>'line '+i).join(String.fromCharCode(10));
+          let copied;
+          window.agenc.clipboardWrite=async value=>{copied=value;};
+          const items=[{kind:'user',id:'sent',delivery:'committed',text}];
+          flushSync(()=>root.render(<Transcript key={String(timeline)} items={items} streaming={false} sessionKey="sent" findInChat timeline={timeline}/>));
+          const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+          await wait(150);
+          const node=document.querySelector('.msg-user-text');
+          const toggle=node.nextElementSibling;
+          const results=[];
+          for(const expanded of [false,true]){
+            copied=null;
+            const range=document.createRange();
+            range.selectNodeContents(node);
+            range.setEnd(node.firstChild,3);
+            const selection=window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            node.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+            await wait(100);
+            [...document.querySelectorAll('.sel-menu-item')].find(b=>b.textContent==='Copy message').click();
+            results.push({label:toggle.textContent,expanded:toggle.getAttribute('aria-expanded'),
+              clipped:node.scrollHeight>node.clientHeight,complete:copied===text});
+            await wait(500);
+            toggle.click();
+            await wait(100);
+          }
+          window.dispatchEvent(new KeyboardEvent('keydown',{key:'f',ctrlKey:true,bubbles:true}));
+          const field=document.querySelector('.chat-find-host input');
+          field.value='line 29';
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          await wait(150);
+          return {results,found:toggle.getAttribute('aria-expanded')};
+        };
         window.richRender=(text,live=false)=>flushSync(()=>root.render(React.createElement(Transcript,{items:[{kind:'assistant',id:'rich-answer',text}],streaming:live,sessionKey:'rich-test',cwd:'/tmp/rich-fixture',onRetry:()=>true})));
         window.richRender(${JSON.stringify(example)});
         window.richSnapshot=()=>{
@@ -73,7 +108,8 @@ it("renders rich content in the real Transcript, survives streaming and narrow t
           const fence=String.fromCharCode(96).repeat(3);
           const hostile=fence+'chart\n'+JSON.stringify({version:1,kind:'timeseries',title:'![trap](/tmp/never-read.png)',series:[{type:'line',name:'https://example.invalid/x.png',data:[{time:'2026-09-23',value:1}]}]})+'\n'+fence+'\n\n$$\\includegraphics{https://example.invalid/image.png}$$\n\n<script>window.__executed=true</script>';
           await js('window.richRender('+JSON.stringify(hostile)+',false);');await settle();const security=await js('return {...window.richSnapshot(),executed:window.__executed===true,chartTitle:document.querySelector(".financial-chart figcaption strong")?.textContent};');
-          process.stdout.write('RICH_UI:'+JSON.stringify({cases,narrow,zoomed,refitted,partial,complete,security,requests})+'\n');
+          const sentCopy=[await js('return window.checkSentCopy(false)'),await js('return window.checkSentCopy(true)')];
+          process.stdout.write('RICH_UI:'+JSON.stringify({cases,narrow,zoomed,refitted,partial,complete,security,requests,sentCopy})+'\n');
           app.quit();
         }catch(error){console.error(error);app.exit(1);}
       });
@@ -95,6 +131,10 @@ it("renders rich content in the real Transcript, survives streaming and narrow t
     expect(result.partial).toMatchObject({ math: 0, pending: 1 });
     expect(result.complete).toMatchObject({ math: 1, pending: 0, matrixStacked: true });
     expect(result.security).toMatchObject({ active: 0, executed: false, chart: 1, chartTitle: "![trap](/tmp/never-read.png)" });
+    for (const states of result.sentCopy) expect(states).toEqual({ found: "true", results: [
+      { label: "Show more", expanded: "false", clipped: true, complete: true },
+      { label: "Show less", expanded: "true", clipped: false, complete: true },
+    ] });
     expect(result.requests).toEqual([]);
     if (keep) console.log(`Rich UI screenshots: ${dir}`);
   } finally { if (!keep) await rm(dir, { recursive: true, force: true }); }

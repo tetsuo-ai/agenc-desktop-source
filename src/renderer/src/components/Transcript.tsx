@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { SentText } from "./SentText.js";
 import { settingsCache } from "../settingsData.js";
 import { useBrowserSuspension } from "../useBrowserSuspension.js";
 
@@ -1411,14 +1412,16 @@ function SelectionMenu({
             ? range.commonAncestorContainer
             : range.commonAncestorContainer.parentElement;
         const messageEl = anchor?.closest("[data-item-id]") ?? null;
+        // The sent bubble also contains controls. Copy only its complete, unclipped text.
+        const plain = messageEl?.querySelector(".msg-user-text")?.textContent ?? messageEl?.textContent ?? text;
         const itemId = messageEl?.getAttribute("data-item-id") ?? "";
         const rect = range.getBoundingClientRect();
         setMenu({
           top: Math.min(rect.bottom + 8, window.innerHeight - 200),
           left: Math.max(8, Math.min(rect.left, window.innerWidth - 250)),
           text,
-          messagePlain: messageEl?.textContent ?? text,
-          messageRaw: rawTextById.get(itemId) ?? messageEl?.textContent ?? text,
+          messagePlain: plain,
+          messageRaw: rawTextById.get(itemId) ?? plain,
         });
       }, 0);
     };
@@ -1813,7 +1816,7 @@ const ChatUserMessage = memo(function ChatUserMessage({ item, mediaPaths, onRetr
       />
       {hasVisibleCopy && (
         <div className={`msg-user${item.delivery === "failed" ? " failed" : ""}`}>
-          <div className="msg-user-text">{renderUserTextWithMentions(presentation.text)}</div>
+          <SentText>{renderUserTextWithMentions(presentation.text)}</SentText>
         </div>
       )}
       {item.delivery === "failed" && !sendFailureHidden && (
@@ -2895,7 +2898,7 @@ export function Transcript({
               <div
                 className={`msg-user${item.delivery === "failed" ? " failed" : ""}`}
               >
-                {hasVisibleCopy && <div className="msg-user-text">{renderUserTextWithMentions(presentation.text)}</div>}
+                {hasVisibleCopy && <SentText>{renderUserTextWithMentions(presentation.text)}</SentText>}
                 {pictures.length > 0 && <PictureStrip compact part={{ id: item.id, paths: pictures, origin: "attached" }} onOpen={openPicture} />}
               </div>
             ) : null;
