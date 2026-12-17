@@ -93,6 +93,8 @@ type MarketApi = Pick<
   | "marketConnection"
   | "marketSetConnection"
   | "marketRemoveConnection"
+  | "marketReviewWarnings"
+  | "marketSetReviewWarnings"
   | "marketSharedReads"
   | "marketSetSharedReads"
   | "marketEarning"
@@ -210,6 +212,7 @@ export function createMockMarket(): MarketApi {
   let backup: { at: number; agents: number } | null = null;
   /** The host of the person's own Solana connection (Settings > Market), never the address. */
   let connectionHost: string | null = null;
+  let reviewWarnings = true;
   let sharedReadsOn = true;
   /** AgenC's connection refuses this install for the rest of the day. */
   let agencLimit = false;
@@ -1942,6 +1945,8 @@ export function createMockMarket(): MarketApi {
       for (const listener of stateListeners) listener(host());
       return { ok: true, state: { saved: null, environment: null } };
     },
+    marketReviewWarnings: async () => reviewWarnings,
+    marketSetReviewWarnings: async (on) => { reviewWarnings = on; return on; },
     marketSharedReads: async () => ({ enabled: sharedReadsOn, offered: true }),
     marketSetSharedReads: async (on) => {
       sharedReadsOn = on;

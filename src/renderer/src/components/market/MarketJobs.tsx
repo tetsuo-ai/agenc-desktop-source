@@ -490,6 +490,24 @@ export function DisputeOffer({ job, agentName, now, confirming, busy, canAsk = t
   );
 }
 
+export function reviewRowWarning(job: Pick<JobView, "role" | "status" | "autoApproveAt">, now: number): boolean {
+  return job.role === "buying" && job.status === "delivered" && job.autoApproveAt != null
+    && job.autoApproveAt > now && job.autoApproveAt - now < 12 * 3_600_000;
+}
+
+export function ReviewTimeLeft({ job, now }: {
+  job: Pick<JobView, "role" | "status" | "autoApproveAt">;
+  now: number;
+}) {
+  if (job.role !== "buying" || job.status !== "delivered" || job.autoApproveAt == null) return null;
+  const left = job.autoApproveAt - now;
+  if (left <= 0) return <span className="market-muted">Review time ended</span>;
+  const minutes = Math.ceil(left / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const time = hours ? hours + "h" + (minutes % 60 ? " " + minutes % 60 + "m" : "") : minutes + "m";
+  return <span className={reviewRowWarning(job, now) ? "market-warn" : "market-muted"}>Review time left: {time}</span>;
+}
+
 /**
  * What differs between an opened job's row in the list and the same job read whole (`jobs.get`), or null when they
  * agree. A list read while the window rested can be older than the whole read (0.1.30: a delivered job's row still said
@@ -694,11 +712,12 @@ function JobRow({ job, stale, features, agentName, focused, onFocused, refresh, 
 
   return (
     <li className={`market-job${open ? " open" : ""}`} ref={row}>
-      <button type="button" className="market-job-row" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+      <button type="button" className={reviewRowWarning(seen, now) ? "market-job-row market-warn" : "market-job-row"} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
         <span className={`market-status market-status-${statusTone(seen, now)}`}>{statusLabel(seen, now)}</span>
         <span className="market-job-main">
           <strong>{jobTitle(job.title)}</strong>
           <span className="market-muted">{workingJobText(seen, workAsks, jobStatusText(seen), now)}</span>
+          <ReviewTimeLeft job={seen} now={now} />
           {sellerRowStars(job) !== null && <span className="market-muted market-row-stars">{sellerRowStars(job)}</span>}
         </span>
         <span className="market-job-price">{price}</span>

@@ -56,6 +56,11 @@ export const MARKET_ROWS = settingRows("market", {
     desc: TAKE_JOBS_NOTE,
     also: ["sell", "selling", "earn", "earning", "earns", "paid jobs", "services", "offer", "income", "make money", "job room", "download", "virtual computer"],
   },
+  reviewWarnings: {
+    name: "Delivery review reminders",
+    desc: "Notify me 12 hours and 1 hour before a delivery’s review time ends.",
+    also: ["warning", "deadline", "notifications"],
+  },
   turnDownUnreadable: {
     name: TURN_DOWN_UNREADABLE_NAME,
     desc: TURN_DOWN_UNREADABLE_NOTE,
@@ -353,6 +358,47 @@ export function SharedReadsRow(): ReactNode {
   );
 }
 
+function ReviewWarningsRow(): ReactNode {
+  const id = useId();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => window.agenc.marketReviewWarnings())
+      .then(value => { if (live) setOn(value); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  const change = async () => {
+    if (busy || on === null) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setOn(await window.agenc.marketSetReviewWarnings(!on));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const row = MARKET_ROWS.reviewWarnings;
+  return (
+    <div className="setting-row" {...settingAttrs(row)}>
+      <div className="setting-text">
+        <div className="setting-title" id={id}>{row.name}</div>
+        <div className="setting-desc" id={id + "-desc"}>{row.desc}</div>
+        {failed && <p className="settings-feedback is-error" role="alert">Could not access this setting. Try again.</p>}
+      </div>
+      {on !== null && <div className="setting-control">
+        <button type="button" className={on ? "switch on" : "switch"} role="switch" aria-checked={on}
+          aria-labelledby={id} aria-describedby={id + "-desc"} disabled={busy} onClick={() => void change()}>
+          <span className="knob" />
+        </button>
+      </div>}
+    </div>
+  );
+}
+
 export function MarketSettings(): ReactNode {
   const id = useId();
   const [state, setState] = useState<MarketConnectionState | null>(null);
@@ -528,6 +574,7 @@ export function MarketSettings(): ReactNode {
       </div>
       <div className="settings-group-label">Deliveries</div>
       <div className="settings-group">
+        <ReviewWarningsRow />
         <TurnDownUnreadableRow />
       </div>
       <div className="settings-group-label">Advanced</div>

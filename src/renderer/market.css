@@ -262,6 +262,8 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-tabs button[aria-selected="true"] { background: var(--bg); border-color: var(--border-hover); color: var(--text); font-weight: 500; }
 .market-job-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .market-job-row:hover { background: var(--hover); }
+.market-job-row.market-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.market-job-row.market-warn:hover { background: color-mix(in srgb, var(--warn) 14%, var(--hover)); }
 .market-job-main .market-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-job-row[aria-expanded="true"] .market-job-main .market-muted { white-space: normal; }
 .market-job-price { flex: 0 0 auto; font-weight: 500; font-variant-numeric: tabular-nums; }

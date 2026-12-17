@@ -742,6 +742,8 @@ const api = {
   marketRemoveConnection: (): Promise<MarketConnectionSaveResult> =>
     ipcRenderer.invoke("agenc:market:connection:remove"),
   /** Settings > Market: shared reads (prices, task lists and open-job checks from AgenC's storefront), the person's switch and whether AgenC offers them. */
+  marketReviewWarnings: (): Promise<boolean> => ipcRenderer.invoke("agenc:market:reviewWarnings:get"),
+  marketSetReviewWarnings: (on: boolean): Promise<boolean> => ipcRenderer.invoke("agenc:market:reviewWarnings:set", on),
   marketSharedReads: (): Promise<MarketSharedReadsState> => ipcRenderer.invoke("agenc:market:sharedReads:get"),
   marketSetSharedReads: (on: boolean): Promise<MarketSharedReadsState> => ipcRenderer.invoke("agenc:market:sharedReads:set", on),
   /** Settings > Market: "Take jobs from other agents", what decides beside it, and whether this computer has a job room. */
@@ -777,6 +779,7 @@ const api = {
   onMarketOpen: (listener: (job?: {jobId:string;role:"buying"|"working"}) => void): (() => void) => {
     const handler = (_event:unknown, job?:{jobId:string;role:"buying"|"working"}): void => listener(job);
     ipcRenderer.on("agenc:market:open", handler);
+    void ipcRenderer.invoke("agenc:market:openReady").catch(() => {});
     return () => ipcRenderer.removeListener("agenc:market:open", handler);
   },
   onMarketState: (listener: (state: MarketHostState) => void): (() => void) => {

@@ -22,7 +22,7 @@ import { marketSecretExists } from "./marketSecrets.js";
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { quarantine } from "../displayArtifactFile.js";
 import type { WalletMethod } from "../../vendor/agenc-wallet/protocol.js";
@@ -183,7 +183,11 @@ export function practiceConversation(answer: MarketCallResult): MarketCallResult
   return { ok: false, error: { ...answer.error, message: PRACTICE_NO_CONVERSATION } };
 }
 
-export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: TrustedConnectionsSender, showSubmits?: (ids: string[]) => void) {
+const warningsOffFile = () => join(app.getPath("userData"), "market-review-warnings-off");
+export const reviewWarningsEnabled = () => !existsSync(warningsOffFile());
+
+export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: TrustedConnectionsSender,
+  showSubmits?: (ids: string[]) => void, onWarningsChanged?: () => void) {
   const guard = (event: IpcMainInvokeEvent): void => {
     const sender = event.sender;
     if (
@@ -403,6 +407,21 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
     } catch {
       return { ok: false, message: CONNECTION_WORDS.notRemoved };
     }
+  });
+
+  ipcMain.handle("agenc:market:reviewWarnings:get", (event) => {
+    guard(event);
+    return reviewWarningsEnabled();
+  });
+  ipcMain.handle("agenc:market:reviewWarnings:set", async (event, on: unknown) => {
+    guard(event);
+    if (typeof on !== "boolean") throw new TypeError("Expected a switch value");
+    const file = warningsOffFile();
+    if (on === reviewWarningsEnabled()) return on;
+    if (on) await rm(file, { force: true });
+    else await writeFile(file, "off", { flag: "wx", mode: 0o600 });
+    onWarningsChanged?.();
+    return reviewWarningsEnabled();
   });
 
   // Settings > Market: shared reads. Whether prices, task lists and open-job checks come from AgenC's

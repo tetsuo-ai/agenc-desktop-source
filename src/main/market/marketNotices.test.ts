@@ -11,7 +11,7 @@ vi.mock("electron", () => ({ Notification: { isSupported: () => false } }));
 
 import type { ApprovalView, JobView } from "../../vendor/agenc-wallet/types.js";
 import type { MarketCallResult, MarketOfferAsk } from "../../shared/market.js";
-import { approvalNotice, createMarketNotifier, jobNotice, offerAskNotice, plainWait } from "./marketNotices.js";
+import { approvalNotice, createMarketNotifier, marketNoticeTarget, jobNotice, offerAskNotice, plainWait } from "./marketNotices.js";
 import { readMarketBackupInfo } from "./marketHost.js";
 
 const NOW = 1_800_000_000_000;
@@ -474,4 +474,112 @@ it("keeps every live reminder across a large inbox and a backward clock adjustme
   await second.catchUp();
   expect(show).toHaveBeenCalledTimes(401);
   second.dispose();
+});
+describe("buyer delivery reminders", () => {
+  const hour = 3_600_000;
+  function fixture() {
+    const row = { id: "delivery", jobId: "j", agentId: "a", role: "buying" as const,
+      title: "Example", event: "review" as const, dueAt: NOW + 13 * hour };
+    const show = vi.fn();
+    const deps = { port: { show }, call: vi.fn(), openMarket: vi.fn(), appFocused: () => false,
+      readInbox: async () => [{ ...row, stage: Date.now() >= row.dueAt - hour ? "soon" as const : "new" as const }] };
+    return { deps, show };
+  }
+
+  it("wakes at both thresholds without a wallet event and opens the buyer job", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(NOW);
+      const { deps, show } = fixture();
+      const notify = createMarketNotifier(deps);
+      await notify.catchUp();
+      show.mockClear();
+      await vi.advanceTimersByTimeAsync(hour - 1);
+      expect(show).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(show.mock.calls[0]?.[1]).toContain("12 hours");
+      await vi.advanceTimersByTimeAsync(11 * hour);
+      await notify.catchUp();
+      expect(show).toHaveBeenCalledTimes(2);
+      show.mock.calls[1]![2]();
+      expect(deps.openMarket).toHaveBeenCalledWith({ jobId: "j", role: "buying" });
+      expect(deps.call).not.toHaveBeenCalled();
+      notify.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("catches up across restarts only while review is open, respecting the switch", async () => {
+    const { deps, show } = fixture();
+    const historyFile = join(mkdtempSync(join(tmpdir(), "review-")), "seen.json");
+    const run = async (enabled: boolean, now: number) => {
+      const notify = createMarketNotifier({ ...deps, historyFile, now: () => now, reviewWarnings: () => enabled,
+        readInbox: async () => (await deps.readInbox()).map(row => ({ ...row, stage: "soon" as const })) });
+      await notify.catchUp();
+      notify.dispose();
+    };
+    await run(false, NOW + 12 * hour);
+    await run(false, NOW + 12 * hour);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0]?.[0]).toBe("Review a delivery");
+    show.mockClear();
+    await run(true, NOW + 13 * hour);
+    expect(show).not.toHaveBeenCalled();
+    await run(true, NOW + 12 * hour);
+    await run(true, NOW + 12 * hour);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0]?.[0]).toContain("Final hour");
+  });
+
+  it("sends one notice on first sight, even after an empty snapshot and restart", async () => {
+    const { deps, show } = fixture();
+    const historyFile = join(mkdtempSync(join(tmpdir(), "review-")), "seen.json");
+    const run = async (visible: boolean, hours: number) => {
+      const notify = createMarketNotifier({ ...deps, historyFile, now: () => NOW + hours * hour,
+        readInbox: async () => visible ? (await deps.readInbox()).map(row => ({ ...row, stage: "new" as const })) : [] });
+      await notify.catchUp();
+      notify.dispose();
+    };
+    await run(true, 2);
+    await run(false, 3);
+    await run(true, 4);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0]?.[0]).toBe("Delivery review reminder");
+    await run(true, 12);
+    expect(show).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])("keeps the unreadable alert in the final hour with reminders %s", async enabled => {
+    const { deps, show } = fixture();
+    let visible = true;
+    const notify = createMarketNotifier({ ...deps, now: () => NOW + 12 * hour, reviewWarnings: () => enabled,
+      readInbox: async () => !visible ? [] : (await deps.readInbox()).map(row => ({ ...row, event: "unreadable" as const, stage: "soon" as const })) });
+    await notify.catchUp();
+    visible = false;
+    await notify.catchUp();
+    visible = true;
+    await notify.catchUp();
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0]?.[0]).toContain("can't be read");
+    notify.dispose();
+  });
+});
+
+it("keeps a click until the new page subscribes and sends it only once", async () => {
+  const open = vi.fn(async () => {});
+  const send = vi.fn();
+  const target = marketNoticeTarget(open, send);
+  const job = { jobId: "j", role: "buying" as const };
+  await target.open(job);
+  expect(open).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  target.subscribed();
+  target.subscribed();
+  expect(send).toHaveBeenCalledExactlyOnceWith(job);
+  await target.open(job);
+  expect(send).toHaveBeenCalledTimes(2);
+  target.reset();
+  await target.open(job);
+  expect(send).toHaveBeenCalledTimes(2);
+  target.subscribed();
+  expect(send).toHaveBeenCalledTimes(3);
 });
