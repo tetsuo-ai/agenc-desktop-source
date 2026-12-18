@@ -964,6 +964,13 @@ const api = {
       ipcRenderer.removeListener("agenc:event", wrapped);
     };
   },
+  onMenuUiSize: (listener: (delta: -1 | 0 | 1) => void): (() => void) => {
+    const wrapped = (_event: unknown, delta: unknown): void => {
+      if (delta === -1 || delta === 0 || delta === 1) listener(delta);
+    };
+    ipcRenderer.on("menu:ui-size", wrapped);
+    return () => ipcRenderer.removeListener("menu:ui-size", wrapped);
+  },
   onMenuNewSession: (listener: () => void): (() => void) => {
     const wrapped = (): void => listener();
     ipcRenderer.on("menu:new-session", wrapped);

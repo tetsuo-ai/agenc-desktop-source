@@ -14,6 +14,7 @@ export const DEFAULT_MENU_SHORTCUTS: MenuShortcuts = {
 };
 
 interface ApplicationMenuActions {
+  readonly resizeUi?: (delta: -1 | 0 | 1) => void;
   readonly newSession: () => void;
   readonly modelPicker: () => void;
   readonly reconnect: () => void;
@@ -116,6 +117,10 @@ export function buildApplicationMenuTemplate({
     {
       label: "View",
       submenu: [
+          { label: "Zoom In", accelerator: "CommandOrControl+=", click: () => actions.resizeUi?.(1) },
+          { label: "Zoom In", visible: false, accelerator: "CommandOrControl+Plus", click: () => actions.resizeUi?.(1) },
+          { label: "Zoom Out", accelerator: "CommandOrControl+-", click: () => actions.resizeUi?.(-1) },
+          { label: "Actual Size", accelerator: "CommandOrControl+0", click: () => actions.resizeUi?.(0) },
         // Reconnect owns Cmd/Ctrl+R; window reload must not steal it.
         { role: "reload", accelerator: "" },
         { role: "forceReload", accelerator: "" },
