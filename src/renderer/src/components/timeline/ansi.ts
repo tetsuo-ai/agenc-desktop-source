@@ -58,3 +58,8 @@ export function ansiSpans(text: string): AnsiSpan[] {
   append(safe.slice(cursor));
   return spans;
 }
+
+/** The text ansiSpans shows, joined: colour codes and control sequences removed. */
+export function ansiPlainText(input: string): string {
+  return ansiSpans(input).map(span => span.text).join("");
+}
