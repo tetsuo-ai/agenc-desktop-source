@@ -827,6 +827,8 @@ export function installDevMock(): void {
     for (const listener of appUpdateListeners) listener(next);
   };
   const api: AgencPreloadApi = {
+    setChatBadge: async () => {},
+    focusChat: async () => { window.focus(); },
     // Market: a pretend wallet, so the panel works in the browser preview.
     ...createMockMarket(),
     // The git panel (?timeline=1): a pretend project with a few changes.

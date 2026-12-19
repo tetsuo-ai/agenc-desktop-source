@@ -159,3 +159,10 @@ export function buildSidebarActivityGroups({
   }
   return groups;
 }
+
+export function countAttentionSessions(
+  sessions: readonly { readonly sessionId: string }[],
+  attention: Readonly<Record<string, "input" | "done">>,
+): number {
+  return sessions.filter(({ sessionId }) => Object.hasOwn(attention, sessionId)).length;
+}

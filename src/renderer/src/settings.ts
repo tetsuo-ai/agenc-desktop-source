@@ -64,6 +64,7 @@ export interface AppSettings {
   /** Desktop notification when a turn finishes or a tool needs approval
    *  while the window is in the background. */
   readonly notifications: boolean;
+  readonly appIconCount: boolean;
   readonly linkPreviews: boolean;
   /** Opt-in dollar amounts in Goal views; absent keys migrate existing users to off. */
   readonly showCostInGoals: boolean;
@@ -154,6 +155,7 @@ const KEYS = {
   codeLineNumbers: "agenc-desktop:code-linenos",
   palette: "agenc-desktop:palette",
   notifications: "agenc-desktop:notifications",
+  appIconCount: "agenc-desktop:app-icon-count",
   // Link previews fetch whatever host an answer names, so they are off until
   // the person turns them on. A new key: every save wrote the old one, so its
   // "1" was the old default and not a choice.
@@ -269,6 +271,7 @@ export function loadSettings(): AppSettings {
     palette:
       palette !== null && PALETTE_IDS.includes(palette) ? palette : "forest",
     notifications: read(KEYS.notifications) !== "0",
+    appIconCount: read(KEYS.appIconCount) !== "0",
     linkPreviews: read(KEYS.linkPreviews) === "1",
     showCostInGoals: read(KEYS.showCostInGoals) === "1",
     modifiedSend: read(KEYS.modifiedSend) === "1",
@@ -342,6 +345,7 @@ export function saveSettings(settings: AppSettings): boolean {
     write(KEYS.codeLineNumbers, settings.codeLineNumbers ? "1" : "0"),
     write(KEYS.palette, settings.palette),
     write(KEYS.notifications, settings.notifications ? "1" : "0"),
+    write(KEYS.appIconCount, settings.appIconCount ? "1" : "0"),
     write(KEYS.linkPreviews, settings.linkPreviews ? "1" : "0"),
     write(KEYS.showCostInGoals, settings.showCostInGoals ? "1" : "0"),
     write(KEYS.modifiedSend, settings.modifiedSend ? "1" : "0"),

@@ -37,6 +37,7 @@ import {
   type SidebarProject,
 } from "../sidebarModel.js";
 import {
+  countAttentionSessions,
   buildSidebarActivityGroups,
   type SidebarActivityStatus,
 } from "../sidebarActivity.js";
@@ -1071,9 +1072,7 @@ export const Sidebar = memo(function Sidebar({
     [attentionSessions, runningSessions, sessions],
   );
   const priorityActivity = activityGroups.find(({ priority }) => priority);
-  const attentionCount = Object.keys(attentionSessions).filter((sessionId) =>
-    sessions.some((session) => session.sessionId === sessionId),
-  ).length;
+  const attentionCount = countAttentionSessions(sessions, attentionSessions);
   const runningActivityCount = (priorityActivity?.entries ?? []).filter(
     (entry) => entry.status === "running",
   ).length;
