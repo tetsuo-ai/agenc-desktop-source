@@ -22,6 +22,7 @@ import { RichChart } from "./RichChart.js";
 import { FinancialChart } from "./FinancialChart.js";
 import { RichDiagram } from "./RichDiagram.js";
 import { CopyIcon } from "./ActionIcons.js";
+import { announceCopy } from "../announce.js";
 import { compactRunOutput, runOutputLabel, runOutputText, runWaitingForInput, unsafeRunText } from "../../../shared/runCommand.js";
 
 const lowlight = createLowlight(common);
@@ -321,6 +322,14 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
   const header = useContext(TimelineAnswerContext) || runnable;
   const look = useProseLook();
   const copyLabel = copied ? "Copied" : "Copy";
+  // The mark changes on screen; announceCopy says it to screen readers, once, from the app's live region.
+  const copy = (): void => {
+    void announceCopy(() => navigator.clipboard.writeText(code)).then(ok => {
+      if (!ok) return;
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    });
+  };
   const unsafe = unsafeRunText(code);
   // Unknown availability (not reported yet, or an older bridge) leaves Run
   // enabled: the main process still refuses a missing shell with a clear error.
@@ -367,12 +376,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
                 updateRun({ ...result, text: "", running: true, startedAt });
               }).catch((error: unknown) => updateRun({ text: "", running: false, error: String(error), startedAt }));
             }}>Run</button></span>}
-          <button className="code-copy" {...(look ? { "aria-label": copyLabel, title: copyLabel } : {})} onClick={() => {
-            void navigator.clipboard.writeText(code).then(() => {
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1200);
-            });
-          }}>{look ? copied ? <CopiedIcon /> : <CopyIcon /> : copied ? "copied" : "copy"}</button>
+          <button className="code-copy" {...(look ? { "aria-label": copyLabel, title: copyLabel } : {})} onClick={copy}>{look ? copied ? <CopiedIcon /> : <CopyIcon /> : copied ? "copied" : "copy"}</button>
         </div>
       </div>}
       <pre>
@@ -393,12 +397,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
       </pre>
       {!header && <div className="code-actions"><button
         className="code-copy"
-        onClick={() => {
-          void navigator.clipboard.writeText(code).then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1200);
-          });
-        }}
+        onClick={copy}
       >
         {copied ? "copied" : "copy"}
       </button>

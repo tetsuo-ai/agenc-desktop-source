@@ -6,6 +6,7 @@ import { displayTableCsv, parseDisplayChart, parseDisplayTable, type DisplayTabl
 import { formatChartNumber, type ChartFormat } from "../richChart.js";
 import { FinancialChart } from "./FinancialChart.js";
 import { RichChartData } from "./RichChart.js";
+import { announceCopy } from "../announce.js";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const FILE_TYPES = ["application/octet-stream", "text/plain", "text/csv", "text/calendar", "application/pdf", "application/zip"];
@@ -146,7 +147,7 @@ export function formatDisplayCell(value: unknown, token?: string): string {
 function TableView({ table }: { table: DisplayTable }): JSX.Element {
   const [copied, setCopied] = useState(false);
   return <div className="display-table">
-    <div className="display-table-toolbar"><button type="button" onClick={() => void window.agenc.clipboardWrite(displayTableCsv(table)).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); })}>{copied ? "Copied" : "Copy CSV"}</button></div>
+    <div className="display-table-toolbar"><button type="button" onClick={() => void announceCopy(() => window.agenc.clipboardWrite(displayTableCsv(table))).then(ok => { if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); } })}>{copied ? "Copied" : "Copy CSV"}</button></div>
     <div className="display-table-scroll" role="region" aria-label={`${table.title} table`} tabIndex={0}><table><caption>{table.title}</caption><thead><tr>{table.columns.map(column => <th scope="col" key={column.key}>{column.label}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{table.columns.map(column => <td key={column.key}>{formatDisplayCell(ownValue(row, column.key), column.format)}</td>)}</tr>)}</tbody></table></div>
   </div>;
 }

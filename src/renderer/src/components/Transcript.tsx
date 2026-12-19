@@ -47,6 +47,7 @@ import { GoalApply } from "./GoalApply.js";
 import { activateMessagePath, candidatePathsFromText, type ResolvedMessagePath } from "../filePathLinks.js";
 import { LinkCard, linkTargetKey } from "./LinkCard.js";
 import { DisplayAttachment } from "./DisplayAttachment.js";
+import { announceCopy } from "../announce.js";
 import {
   ChatPromptNavigationRail,
   PromptNavigationRail,
@@ -1339,7 +1340,8 @@ function CopyButton({ text }: { readonly text: string }): ReactNode {
         // activation-gated navigator API) never quietly rejects.
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1200);
-        void window.agenc.clipboardWrite(text).catch(() => {});
+        // The tick is on screen only; screen readers hear "Copied" or "Copy failed" from the app's live region.
+        void announceCopy(() => window.agenc.clipboardWrite(text));
       }}
     >
       {copied ? (
@@ -1458,17 +1460,17 @@ function SelectionMenu({
   }[] = [
     {
       label: "Copy",
-      run: () => void window.agenc.clipboardWrite(menu.text).catch(() => {}),
+      run: () => void announceCopy(() => window.agenc.clipboardWrite(menu.text)),
     },
     {
       label: "Copy message",
       run: () =>
-        void window.agenc.clipboardWrite(menu.messagePlain).catch(() => {}),
+        void announceCopy(() => window.agenc.clipboardWrite(menu.messagePlain)),
     },
     {
       label: "Copy as Markdown",
       run: () =>
-        void window.agenc.clipboardWrite(menu.messageRaw).catch(() => {}),
+        void announceCopy(() => window.agenc.clipboardWrite(menu.messageRaw)),
     },
     ...(onAttach !== undefined
       ? [

@@ -32,6 +32,7 @@ import {
 } from "react";
 import { Fragment } from "react";
 import { flushSync } from "react-dom";
+import { Announcer } from "./announce.js";
 import { executeDesktopUiCommand } from "./desktopControl.js";
 import { createRoutineOwnerReconciler, establishRoutineOwner, routineOwnedSessions, type RoutineOwnerRecord } from "./routineOwner.js";
 import { saveSessionMeta } from "./sessionMeta.js";
@@ -423,7 +424,19 @@ function stableRecord<T extends Readonly<Record<string, unknown>>>(ref: { curren
 /** The composer's words in a chat Core could not reopen (TranscriptSnapshot.notContinuable). */
 export const CHAT_NOT_CONTINUABLE = "this chat can't be continued here, start a new session to keep working";
 
-export function App({
+/**
+ * The app, and beside every view the one hidden live region for short
+ * messages such as "Copied" (announce.tsx). It sits outside the chat, so
+ * chat markup stays as it is, and stays mounted when the view changes.
+ */
+export function App(props: {
+  /** True only when setup finished in this launch. Gates the model choices. */
+  readonly justOnboarded?: boolean;
+} = {}): ReactNode {
+  return <><AppView {...props} /><Announcer /></>;
+}
+
+function AppView({
   justOnboarded = false,
 }: {
   /** True only when setup finished in this launch. Gates the model choices. */

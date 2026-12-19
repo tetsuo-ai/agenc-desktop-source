@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from "react";
 import { formatChartNumber, layoutRichChart, nearestMarksByPixel, parseRichChart, RICH_CHART_MAX_SOURCE, type ChartLayout, type ChartPoint, type RichChartSpec } from "../richChart";
 import { chartColor, chartStaticLayers, drawsEveryPoint } from "./richChartLayers";
+import { announceCopy } from "../announce";
 import "../chart-theme.css";
 import "./rich-chart.css";
 
@@ -83,7 +84,8 @@ function ChartPreview({ chart }: { chart: RichChartSpec }): JSX.Element {
   };
   const onKey = (e: KeyboardEvent<SVGSVGElement>) => { if (e.key === "Escape") { setIndex(null); return; } if (!xSlots.length) return; let next = index ?? 0; if (e.key === "ArrowRight" || e.key === "ArrowDown") next++; else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next--; else if (e.key === "Home") next = 0; else if (e.key === "End") next = xSlots.length - 1; else return; e.preventDefault(); setIndex(bound(next, 0, xSlots.length - 1)); };
   const toggle = (i: number) => setVisible(previous => previous.filter(Boolean).length === 1 && previous[i] ? previous : previous.map((v, j) => j === i ? !v : v));
-  const copy = async () => { try { const text = csv(chart); if (window.agenc) await window.agenc.clipboardWrite(text); else await navigator.clipboard.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { setCopied(false); } };
+  // The button's words change on screen; announceCopy says "Copied" or "Copy failed" from the app's live region.
+  const copy = async () => { const ok = await announceCopy(async () => { const text = csv(chart); if (window.agenc) await window.agenc.clipboardWrite(text); else await navigator.clipboard.writeText(text); }); setCopied(ok); if (ok) window.setTimeout(() => setCopied(false), 1500); };
   const xText = hovered === null ? "" : chart.kind === "category" ? chart.categories[hovered]! : chart.kind === "pie" ? layout.pieSlices[hovered]?.label ?? "" : formatChartNumber(hovered, chart.xFormat, true);
   return <figure className="rich-chart" aria-labelledby={`${id}-caption`}>
     <header className="rich-chart-header"><div><figcaption id={`${id}-caption`} className="rich-chart-caption">{chart.title}</figcaption>{chart.subtitle && <p className="rich-chart-subtitle">{chart.subtitle}</p>}</div><div className="rich-chart-actions"><button type="button" aria-pressed={showData} onClick={() => setShowData(v => !v)}>Data</button><button type="button" onClick={copy}>{copied ? "Copied" : "Copy CSV"}</button></div></header>

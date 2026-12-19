@@ -18,6 +18,7 @@ import { Select, type SelectOption } from "../Select.js";
 import { timelineEnabled } from "../../timeline.js";
 import { durationWords } from "./plainWords.js";
 import { offerUnpriced } from "./offerUnpriced.js";
+import { announceCopy } from "../../announce.js";
 import { IF_NEEDED_LABEL, POST_LIMIT_WORDS, requiredFileSettlementNote } from "./chatCardWords.js";
 import { CREATOR_RENT_LABEL, CREATOR_STAKE_LABEL, DEPOSIT_LABEL, FIRST_RECORD_LABEL } from "./approvalSplit.js";
 
@@ -263,7 +264,9 @@ export function CopyButton({ text, label = "Copy" }: { readonly text: string; re
       type="button"
       className="market-button"
       onClick={() => {
-        void window.agenc.clipboardWrite(text).then(() => {
+        // The words change on screen; announceCopy says "Copied" or "Copy failed" from the app's live region.
+        void announceCopy(() => window.agenc.clipboardWrite(text)).then((ok) => {
+          if (!ok) return;
           setCopied(true);
           if (timer.current !== null) clearTimeout(timer.current);
           timer.current = setTimeout(() => setCopied(false), 1_600);

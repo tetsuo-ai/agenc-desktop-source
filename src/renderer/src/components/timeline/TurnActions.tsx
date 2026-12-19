@@ -5,6 +5,7 @@
  * its usage. Where the rows sit and when they show is look/turn.css.
  */
 import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { announceCopy } from "../../announce.js";
 
 function CopyGlyph(): ReactNode {
   return (
@@ -39,7 +40,8 @@ export function CopyAction({ text, label }: { readonly text: string; readonly la
         setCopied(true);
         window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => setCopied(false), 1200);
-        void window.agenc.clipboardWrite(text).catch(() => {});
+        // The check is on screen only; screen readers hear "Copied" or "Copy failed" from the app's live region.
+        void announceCopy(() => window.agenc.clipboardWrite(text));
       }}
     >
       {copied ? <CheckGlyph /> : <CopyGlyph />}
