@@ -7886,6 +7886,37 @@ html.theme-dark .tool-line-wrap.open {
   margin-bottom: 14px;
 }
 
+/* Copy and save as prompt under the person's message (classic look; the
+   chat look styles its own row in look/turn.css). Quiet until hovered. */
+:root:not(.tl-look) .msg-user-wrap > .tl-person-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 28px;
+  margin-top: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+:root:not(.tl-look) .msg-user-wrap:is(:hover, :focus-within) > .tl-person-actions {
+  opacity: 1;
+}
+:root:not(.tl-look) .tl-person-actions .tl-action {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-compact);
+  cursor: pointer;
+}
+:root:not(.tl-look) .tl-person-actions .tl-action:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
 .msg-user-wrap.has-voice > .msg-user,
 .msg-user-wrap.has-voice > .msg-media {
   margin-top: 0;

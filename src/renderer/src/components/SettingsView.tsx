@@ -117,6 +117,7 @@ import {
   type SettingRow,
 } from "../settingsSearch.js";
 import { SettingsSearch, revealSetting } from "./SettingsSearch.js";
+import { PROMPT_ROWS, PromptsSettings, type PromptDraft } from "./PromptsSettings.js";
 
 export type SettingsSection =
   | "whisper"
@@ -131,6 +132,7 @@ export type SettingsSection =
   | "providers"
   | "profile"
   | "appearance"
+  | "prompts"
   | "about";
 
 export const SECTIONS: readonly { readonly id: SettingsNavSection; readonly label: string; readonly icon: string }[] = [
@@ -140,6 +142,7 @@ export const SECTIONS: readonly { readonly id: SettingsNavSection; readonly labe
   { id: "connections", label: "Connections", icon: icons.computer },
   { id: "whisper", label: "Whisper", icon: whisperIcon },
   { id: "appearance", label: "Appearance", icon: icons.image },
+  { id: "prompts", label: "Prompts", icon: icons.document },
   { id: "shortcuts", label: "Shortcuts", icon: icons.zsh },
   { id: "git", label: "Git", icon: icons.archive },
   // Drawn with the sidebar's own Market icon (SectionIcon).
@@ -253,6 +256,7 @@ const SHORTCUT_ROWS = settingRows("shortcuts", {
   newline: { name: "Insert a newline", also: ["shift enter", "line break"] },
   searchSessions: { name: "Search sessions", also: ["ctrl k", "cmd k"] },
   searchSettings: { name: "Search settings", also: ["ctrl f", "cmd f", "find"] },
+  savedPrompts: { name: "Open saved prompts", desc: "In the message box, list your saved prompts.", also: ["ctrl p", "cmd p", "prompts", "templates"] },
 });
 
 const ABOUT_ROWS = settingRows("about", {
@@ -271,6 +275,7 @@ const FIXED_SHORTCUTS: readonly { readonly keys: readonly string[]; readonly row
   { keys: ["↑", "↓"], row: SHORTCUT_ROWS.history },
   { keys: ["Ctrl/Cmd", "K"], row: SHORTCUT_ROWS.searchSessions },
   { keys: ["Ctrl/Cmd", "F"], row: SHORTCUT_ROWS.searchSettings },
+  { keys: ["Ctrl/Cmd", "P"], row: SHORTCUT_ROWS.savedPrompts },
 ];
 
 /** The sections the nav lists. `configuration` and `daemon` open Advanced. */
@@ -283,6 +288,7 @@ const SECTION_WORDS: Partial<Record<SettingsNavSection, readonly string[]>> = {
   connections: ["telegram", "ssh", "remote"],
   whisper: ["voice", "speech", "microphone", "mic", "dictation"],
   appearance: ["theme", "colors", "dark mode"],
+  prompts: ["templates", "snippets", "saved"],
   shortcuts: ["keyboard", "keys", "hotkeys"],
   git: ["github", "repository"],
   advanced: ["config", "mcp", "plugins"],
@@ -303,6 +309,7 @@ export const SETTINGS_SEARCH_ROWS: Readonly<Record<SettingsNavSection, readonly 
   connections: rowsOf(CONNECTION_ROWS),
   whisper: rowsOf(WHISPER_ROWS),
   appearance: rowsOf(APPEARANCE_ROWS, INTERFACE_COLOR_ROWS, CODE_ROWS),
+  prompts: rowsOf(PROMPT_ROWS),
   shortcuts: rowsOf(SHORTCUT_ROWS),
   git: rowsOf(GIT_ROWS, GIT_PROJECT_ROWS),
   market: rowsOf(MARKET_ROWS),
@@ -868,6 +875,7 @@ export function SettingsView({
   avatarChoice,
   initialSection,
   initialSetting,
+  initialPromptDraft = null,
   onChangeSettings,
   onChangeAvatar,
   onReconnect,
@@ -899,6 +907,8 @@ export function SettingsView({
   readonly initialSection?: SettingsSection;
   /** Opens on this row (its `data-setting` key) as if the search had picked it. */
   readonly initialSetting?: string;
+  /** A new saved prompt handed in from a sent message, opened unsaved. */
+  readonly initialPromptDraft?: PromptDraft | null;
   readonly onChangeSettings: (settings: AppSettings) => void;
   readonly onChangeAvatar: (choice: AvatarChoice) => void;
   readonly onReconnect: () => Promise<void>;
@@ -1858,6 +1868,7 @@ export function SettingsView({
               </>
             )}
 
+            {section === "prompts" && <PromptsSettings initialDraft={initialPromptDraft} />}
             {section === "git" && <GitSettings projectCwd={projectCwd} onSignIn={() => setSecretTarget({ kind: "github" })} />}
             {section === "connections" && <ConnectionsSettings projectCwd={projectCwd} onOpenSettings={() => setSection("general")} />}
             {section === "whisper" && isWhisperAvailable() && <WhisperSettings />}

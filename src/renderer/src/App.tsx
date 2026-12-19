@@ -91,6 +91,8 @@ import {
   togglePinnedModel,
   type AppSettings,
 } from "./settings.js";
+import { SAVED_PROMPT_DRAFT_EVENT } from "./savedPrompts.js";
+import type { PromptDraft } from "./components/PromptsSettings.js";
 import { imageAttachmentPathsFromContent } from "./audioNotes.js";
 import { cleanIpcError, prefetchSettingsData, setPluginStatus, settingsCache } from "./settingsData.js";
 import { matchesShortcut } from "./shortcutValidation.js";
@@ -1465,6 +1467,20 @@ export function App({
   useEffect(() => {
     if (view !== "settings") setSettingsRow(undefined);
   }, [view]);
+  // "Save as prompt" under a sent message: Settings > Prompts opens on
+  // the message as a new, unsaved draft.
+  const [promptDraft, setPromptDraft] = useState<PromptDraft | null>(null);
+  useEffect(() => {
+    const openPromptDraft = (event: Event): void => {
+      const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
+      if (typeof text !== "string" || text.length === 0) return;
+      setPromptDraft((last) => ({ text, seq: (last?.seq ?? 0) + 1 }));
+      setSettingsSection("prompts");
+      setView("settings");
+    };
+    window.addEventListener(SAVED_PROMPT_DRAFT_EVENT, openPromptDraft);
+    return () => window.removeEventListener(SAVED_PROMPT_DRAFT_EVENT, openPromptDraft);
+  }, []);
   useEffect(() => {
     if (!isWhisperAvailable()) return;
     const openWhisperSettings = (): void => {
@@ -5220,6 +5236,7 @@ export function App({
       <SettingsView
         initialSection={settingsSection}
         initialSetting={settingsRow}
+        initialPromptDraft={promptDraft}
         defaultsSaving={defaultsSaving}
         defaultsError={defaultsError}
         onRetryDefaults={() => {

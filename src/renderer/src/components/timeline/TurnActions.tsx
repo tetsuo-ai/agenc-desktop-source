@@ -1,10 +1,13 @@
 /**
- * The chat look (timeline switch): the small rows of icon buttons a turn
- * carries. Under the person's message: copy and, where the turn has a
- * checkpoint, restore. Under the answer: copy, the time the turn ended and
- * its usage. Where the rows sit and when they show is look/turn.css.
+ * The small rows of icon buttons a turn carries. Under the person's
+ * message: copy, save as prompt and, where the turn has a checkpoint,
+ * restore. Under the answer: copy, the time the turn ended and its
+ * usage. The chat look styles them in look/turn.css; the classic look
+ * draws the person's row too, styled in styles.css.
  */
 import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+
+import { requestPromptDraft } from "../../savedPrompts.js";
 
 function CopyGlyph(): ReactNode {
   return (
@@ -47,12 +50,36 @@ export function CopyAction({ text, label }: { readonly text: string; readonly la
   );
 }
 
-/** Under the person's message, on hover or keyboard focus: copy, then restore. */
+function BookmarkGlyph(): ReactNode {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <path d="M4.5 2.5h7v11l-3.5-2.6L4.5 13.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Opens Settings > Prompts on this message as a new, unsaved prompt. */
+export function SavePromptAction({ text }: { readonly text: string }): ReactNode {
+  return (
+    <button
+      type="button"
+      className="tl-action"
+      title="Save as prompt"
+      aria-label="Save as prompt"
+      onClick={() => requestPromptDraft(text)}
+    >
+      <BookmarkGlyph />
+    </button>
+  );
+}
+
+/** Under the person's message, on hover or keyboard focus: copy, save as prompt, then restore. */
 export function PersonActions({ text, restore }: { readonly text: string; readonly restore?: ReactNode }): ReactNode {
   if (text.length === 0 && !restore) return null;
   return (
     <div className="tl-person-actions">
       {text.length > 0 && <CopyAction text={text} label="Copy" />}
+      {text.length > 0 && <SavePromptAction text={text} />}
       {restore}
     </div>
   );

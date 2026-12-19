@@ -1,0 +1,96 @@
+/* Settings > Prompts: the saved-prompt rows and their editor. */
+
+.prompts-intro,
+.prompts-empty {
+  margin: 0;
+  padding: 14px 0 4px;
+  color: var(--text-2, var(--ui-text));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.prompt-row + .prompt-row {
+  border-top: 1px solid var(--ui-border, var(--border));
+}
+
+.prompt-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.prompt-row-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ui-text, var(--text));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-row-preview {
+  font-size: 13px;
+  color: var(--text-2, var(--ui-text));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.prompt-row-actions .ghost-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.prompts-add {
+  padding: 12px 0 16px;
+}
+
+.prompt-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--ui-border, var(--border));
+}
+
+.prompt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2, var(--ui-text));
+}
+
+.prompt-field input,
+.prompt-field textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border, var(--border));
+  border-radius: var(--radius-compact);
+  background: var(--ui-surface-0, var(--bg));
+  color: var(--ui-text, var(--text));
+  font: inherit;
+  font-size: 14px;
+}
+
+.prompt-field textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.prompt-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

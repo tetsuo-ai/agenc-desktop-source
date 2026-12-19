@@ -1,0 +1,69 @@
+/* The composer's saved-prompts list: the mention menu's sheet, with a
+   search field of its own on top. */
+
+.composer-prompts-menu {
+  max-height: min(52vh, 420px);
+}
+
+.composer-prompts-search {
+  margin: 6px 10px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.composer-prompts-note {
+  padding: 10px 14px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary, var(--text));
+}
+
+.composer-prompts-menu .add-item {
+  height: auto;
+  min-height: 34px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.composer-prompt-name {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 560;
+}
+
+.composer-prompt-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary, var(--text));
+  font-size: 13px;
+}
+
+.composer-prompts-btn {
+  padding: 6px 10px;
+  border-radius: var(--radius-compact);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.composer-prompts-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border-hover);
+}
+
+.composer-prompts-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
