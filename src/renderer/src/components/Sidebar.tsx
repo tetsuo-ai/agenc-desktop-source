@@ -49,6 +49,7 @@ import { ProjectMenu } from "./ProjectMenu.js";
 import { SidebarToggleIcon } from "./SidebarToggle.js";
 import { SESSION_MENU_ID, SessionMenu, sessionRowTitle } from "./SessionMenu.js";
 import { SidebarProfileMenu } from "./SidebarProfileMenu.js";
+import { useSidebarResize } from "./SidebarResize.js";
 import { SidebarUpdateCard } from "./SidebarUpdateCard.js";
 
 const PROJECT_SESSION_LIMIT = 5;
@@ -1082,6 +1083,7 @@ export const Sidebar = memo(function Sidebar({
     menuSession !== null ? sessionMeta[menuSession.sessionId] : undefined;
   const usesIntegratedWindowChrome =
     window.agenc.platform === "darwin" || window.agenc.platform === "linux" || window.agenc.platform === "win32";
+  const resize = useSidebarResize(collapsed);
   const sidebarToggleButton = (
     <button
       className="side-icon-button sidebar-toggle-button"
@@ -1095,7 +1097,8 @@ export const Sidebar = memo(function Sidebar({
   );
 
   return (
-    <aside className="sidebar app-sidebar" aria-label="AgenC navigation" data-chat-sidebar={timelineEnabled() || undefined} inert={collapsed} aria-hidden={collapsed ? true : undefined}>
+    <>
+    <aside className="sidebar app-sidebar" aria-label="AgenC navigation" ref={resize.ref} {...resize.props} data-chat-sidebar={timelineEnabled() || undefined} inert={collapsed} aria-hidden={collapsed ? true : undefined}>
       {usesIntegratedWindowChrome && (
         <div className="side-window-chrome">
           {sidebarToggleButton}
@@ -1508,6 +1511,8 @@ export const Sidebar = memo(function Sidebar({
         />
       )}
     </aside>
+    {resize.handle}
+    </>
   );
 });
 
