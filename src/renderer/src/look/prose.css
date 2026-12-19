@@ -293,6 +293,19 @@
 :root.tl-look .timeline-transcript-row .md .code-block:not(.has-header, .has-run) > pre {
   padding-top: var(--look-code-pad-y);
 }
+/* Show all / Show less sits inside the raised block, under its last line. */
+:root.tl-look .timeline-transcript-row .md .code-fold {
+  margin: 0;
+  padding: 0 var(--look-code-pad-x) var(--look-code-pad-y);
+  color: var(--look-ink-2);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+}
+:root.tl-look .timeline-transcript-row .md .code-fold:hover { color: var(--look-ink); }
+:root.tl-look .timeline-transcript-row .md .code-fold:focus-visible {
+  outline: var(--look-focus-ring);
+  outline-offset: calc(var(--look-hairline) * -2);
+}
 :root.tl-look .timeline-transcript-row .md .code-run-output {
   margin: 0;
   border: 0;

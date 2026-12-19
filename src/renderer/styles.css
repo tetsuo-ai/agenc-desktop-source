@@ -2885,6 +2885,23 @@ html:root .prompt-navigation-rail .prompt-navigation-marker:focus-visible {
 .md .code-copy:active,
 .md .code-run:active:not(:disabled) { background: var(--hover); }
 .md .code-run:disabled { cursor: not-allowed; }
+
+/* A long finished block shows its first 25 lines (Markdown.tsx measures
+   where line 26 starts) and the top of the next one, fading out. Every
+   line stays in the page for find and copy. */
+.md .code-block.code-folded > pre {
+  max-height: calc(var(--code-fold-height, calc(25lh + 11px)) + 0.6lh);
+  overflow-y: hidden;
+  mask-image: linear-gradient(black calc(100% - 0.6lh), transparent);
+}
+.md .code-fold {
+  display: block;
+  margin-top: 4px;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.md .code-fold:hover { color: var(--text); }
 .md .code-run-output {
   margin-top: 4px;
   border: 1px solid var(--border);

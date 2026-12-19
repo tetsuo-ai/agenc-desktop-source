@@ -6,7 +6,7 @@
 import { MessageErrorBoundary } from "./MessageErrorBoundary.js";
 import { ownValue } from "../../../shared/ownValue.js";
 
-import { type MouseEvent as ReactMouseEvent, type ReactNode, createContext, useContext, memo, useLayoutEffect, useMemo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type MouseEvent as ReactMouseEvent, type ReactNode, createContext, useContext, useId, memo, useLayoutEffect, useMemo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { common, createLowlight } from "lowlight";
 import type { ElementContent } from "hast";
 import { InlineScan, inlineCodeAt, inlineMathAt, isEscaped, markdownLinkAt, safeMarkdownHref, splitRichTextBlocks, type RichTextBlock } from "../richText.js";
@@ -303,11 +303,140 @@ function CopiedIcon(): ReactNode {
   );
 }
 
-function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessionId, runKey, runPlatform, terminalAvailable, runShells, allowRun = true }: {
-  code: string; lang?: string; plain?: boolean; streamingCode?: boolean; runSessionId?: string; runKey?: string;
+/**
+ * A finished block over FOLD_OVER lines shows its first FOLD_SHOWN until
+ * Show all, the way SentText folds a long sent message.
+ */
+const FOLD_OVER = 40;
+const FOLD_SHOWN = 25;
+/** Enough of a block to know it again, kept small for big blocks. */
+const OPEN_HEAD = 2_000;
+const OPEN_MAX = 64;
+
+/**
+ * Long blocks the reader has seen open: written in view, or opened. A message
+ * can remount when its last chunk lands; the block must not fold under the
+ * reader then. A block still being written is a prefix of its final text.
+ */
+const seenOpen = new Set<string>();
+
+function sameBlock(a: string, b: string): boolean {
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+function keepOpen(code: string): void {
+  const head = code.slice(0, OPEN_HEAD);
+  // Earlier states of the same block give way to this one.
+  for (const seen of seenOpen) if (sameBlock(seen, head)) seenOpen.delete(seen);
+  seenOpen.add(head);
+  if (seenOpen.size > OPEN_MAX) seenOpen.delete(seenOpen.values().next().value!);
+}
+
+function forgetOpen(code: string): void {
+  const head = code.slice(0, OPEN_HEAD);
+  for (const seen of seenOpen) if (sameBlock(seen, head)) seenOpen.delete(seen);
+}
+
+function wasOpen(code: string): boolean {
+  const head = code.slice(0, OPEN_HEAD);
+  for (const seen of seenOpen) if (sameBlock(seen, head)) return true;
+  return false;
+}
+
+function lineCount(code: string): number {
+  let lines = 1;
+  for (let index = code.indexOf("\n"); index !== -1; index = code.indexOf("\n", index + 1)) lines += 1;
+  return lines;
+}
+
+/**
+ * Where line `shown + 1` starts, from the top of the block's <pre>. Measured
+ * so wrapping, line numbers, fonts and padding all count, as SentText does.
+ */
+function foldHeight(pre: HTMLElement, shown: number): number {
+  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  let breaks = 0;
+  let after: { node: Text; offset: number } | null = null;
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (after) {
+      if (!node.length) continue;
+      after = { node, offset: 0 };
+      break;
+    }
+    for (let index = node.data.indexOf("\n"); index !== -1; index = node.data.indexOf("\n", index + 1)) {
+      if (++breaks < shown) continue;
+      after = { node, offset: index + 1 };
+      break;
+    }
+    if (after && after.offset < after.node.length) break;
+  }
+  if (!after || after.offset >= after.node.length) return 0;
+  const range = document.createRange();
+  range.setStart(after.node, after.offset);
+  range.setEnd(after.node, after.offset + 1);
+  const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+  return Math.max(0, rect.top - pre.getBoundingClientRect().top);
+}
+
+function CodeBlock({ code, lang, plain = false, streamingCode = false, fold = false, writing = false, runSessionId, runKey, runPlatform, terminalAvailable, runShells, allowRun = true }: {
+  code: string; lang?: string; plain?: boolean; streamingCode?: boolean;
+  /** May fold when long. Off for approval previews, which must show everything they approve. */
+  fold?: boolean;
+  /** This block, or an answer that remounts it, is still being written. */
+  writing?: boolean;
+  runSessionId?: string; runKey?: string;
   runPlatform?: string; terminalAvailable?: boolean; runShells?: Record<string, { available: boolean; reason?: string }>; allowRun?: boolean;
 }): ReactNode {
   const [copied, setCopied] = useState(false);
+  const blockRef = useRef<HTMLDivElement>(null);
+  const preRef = useRef<HTMLPreElement>(null);
+  const foldId = useId();
+  const long = useMemo(() => fold && !plain && hasMoreLinesThan(code, FOLD_OVER), [fold, plain, code]);
+  const total = useMemo(() => long ? lineCount(code) : 0, [long, code]);
+  // Only a block finished before it first shows starts folded. One the reader
+  // watched being written stays open, so nothing folds under them.
+  const [open, setOpen] = useState(() => writing || wasOpen(code));
+  const folded = long && !open && !writing;
+  const revealTop = useRef(false);
+  useEffect(() => {
+    if (long && writing) keepOpen(code);
+  }, [long, writing, code]);
+  useEffect(() => {
+    const node = blockRef.current;
+    if (!node || !long) return;
+    // Find in chat opens a folded block that holds its match (chatFind.ts).
+    const expand = (): void => {
+      keepOpen(code);
+      setOpen(true);
+    };
+    node.addEventListener("chat-find-expand", expand);
+    return () => node.removeEventListener("chat-find-expand", expand);
+  }, [long, code]);
+  useLayoutEffect(() => {
+    const block = blockRef.current;
+    const pre = preRef.current;
+    if (!folded || !block || !pre) return;
+    const measure = (): void => {
+      const height = foldHeight(pre, FOLD_SHOWN);
+      if (height > 0) block.style.setProperty("--code-fold-height", `${height}px`);
+    };
+    measure();
+    // Show less: keep the block's top in view once the lines below it go.
+    if (revealTop.current) {
+      revealTop.current = false;
+      block.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    const resize = new ResizeObserver(measure);
+    resize.observe(pre);
+    // The wrap, font size and look settings move lines without resizing the box.
+    const settings = new MutationObserver(measure);
+    settings.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    return () => {
+      resize.disconnect();
+      settings.disconnect();
+      block.style.removeProperty("--code-fold-height");
+    };
+  }, [folded, code]);
   const run = useSyncExternalStore(
     (listener) => runKey ? subscribeBlockRun(runKey, listener) : () => {},
     () => runKey ? blockRuns.get(runKey) ?? null : null,
@@ -354,7 +483,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
     ? null : highlightLines(code, language, plain), [code, language, plain, streamingCode]);
   const preview = streamingCode && code.length <= LABELED_HIGHLIGHT_MAX_LENGTH && !hasMoreLinesThan(code, 128) ? code.split("\n") : null;
   return (
-    <div className={`code-block${runnable ? " has-run" : header ? " has-header" : ""}`}>
+    <div ref={blockRef} id={long ? foldId : undefined} className={`code-block${runnable ? " has-run" : header ? " has-header" : ""}${folded ? " code-folded" : ""}`}>
       {header && <div className="code-header">
         <span className="code-header-language">{label || lang || "text"}</span>
         <div className="code-actions">
@@ -375,7 +504,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
           }}>{look ? copied ? <CopiedIcon /> : <CopyIcon /> : copied ? "copied" : "copy"}</button>
         </div>
       </div>}
-      <pre>
+      <pre ref={preRef}>
         {preview ? preview.map((line, i) => <StreamingCodeLine key={i} text={line} language={i + 1 < preview.length ? language : null} />) : lines === null ? `${code}\n` : lines.map((runs, index) => (
           <span className="code-line" key={index}>
             {runs.map((run, runIndex) =>
@@ -391,6 +520,19 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
           </span>
         ))}
       </pre>
+      {/* While a long block is written its button keeps its row, unseen, so
+          the text below does not move when the button shows. */}
+      {long && writing && <button type="button" className="code-fold" disabled aria-hidden="true" tabIndex={-1}
+        style={{ visibility: "hidden" }}>Show less</button>}
+      {long && !writing && <button type="button" className="code-fold" aria-controls={foldId} aria-expanded={!folded}
+        onClick={() => {
+          if (folded) keepOpen(code);
+          else {
+            forgetOpen(code);
+            revealTop.current = true;
+          }
+          setOpen(folded);
+        }}>{folded ? `Show all ${total} lines` : "Show less"}</button>}
       {!header && <div className="code-actions"><button
         className="code-copy"
         onClick={() => {
@@ -1045,7 +1187,7 @@ function renderRichBlock(block: RichTextBlock, index: number, live: boolean, inc
       {math ? "Receiving equation…" : "Receiving visualization…"}
       <details><summary>Source{block.text.length > 16000 ? " (preview truncated)" : ""}</summary><pre>{block.text.slice(0, 16000)}</pre></details>
     </div>
-  ) : <CodeBlock key={key} code={block.text} lang={block.lang ?? "tex"} />;
+  ) : <CodeBlock key={key} code={block.text} lang={block.lang ?? "tex"} fold={!inertLinks && !literalRich} />;
   if (literalRich && visual) return <CodeBlock key={key} code={block.text} lang={block.lang ?? "tex"} />;
   if (math) return <MathEquation key={key} source={block.text} display />;
   if (language === "chart") {
@@ -1057,7 +1199,10 @@ function renderRichBlock(block: RichTextBlock, index: number, live: boolean, inc
     return <RichChart key={key} source={block.text} />;
   }
   if (language === "mermaid" || language === "diagram" || language === "model") return <RichDiagram key={key} source={block.text} language={language} />;
+  // `live` is this block being written (incremental), or the whole answer
+  // (otherwise: a new chunk remounts the block, so it may fold only once the answer ends).
   return <CodeBlock key={incremental ? key : `${key}:${block.text}`} streamingCode={incremental && live && !block.complete} code={block.text} lang={block.lang}
+    fold={!inertLinks && !literalRich} writing={live}
     {...(!inertLinks && !literalRich && block.complete ? { runSessionId, runKey: `${runSessionId}:${runMessageId}:${index}:${block.text}`,
       runPlatform, terminalAvailable, runShells, allowRun: !live && runTurnComplete } : {})} />;
 }

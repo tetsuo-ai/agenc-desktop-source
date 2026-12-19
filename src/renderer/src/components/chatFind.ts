@@ -152,7 +152,8 @@ export function attachFind(transcript: HTMLElement, host: HTMLElement, onJump: (
     const current = hits[index];
     count.textContent = current ? (index + 1) + " of " + hits.length : field.value ? "No matches" : "";
     if (!current) return;
-    current.startContainer.parentElement?.closest(".msg-user-text")
+    // A folded sent message (SentText) or code block (Markdown) opens to show it.
+    current.startContainer.parentElement?.closest(".msg-user-text,.code-block")
       ?.dispatchEvent(new Event("chat-find-expand"));
     const highlight = new Highlight(current);
     highlight.priority = 1;
