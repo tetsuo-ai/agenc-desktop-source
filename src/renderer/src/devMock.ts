@@ -1223,6 +1223,7 @@ export function installDevMock(): void {
         model: "gpt-4o-transcribe",
         provider: "openai",
       }),
+    exportChatMarkdown: async () => null,
     downloadFile: (source: string) =>
       Promise.resolve(`/home/demo/Downloads/${source.split("/").pop() ?? "file"}`),
     browserBounds: () => Promise.resolve(),
