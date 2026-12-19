@@ -4196,6 +4196,14 @@ html:root .settings-app .settings-group.xp-group > .xp-head {
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.06);
 }
 
+/* Settings > Appearance > Reset to defaults: the question's two answers, side by side. */
+.setting-reset-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .setting-cwd {
   display: flex;
   gap: 8px;

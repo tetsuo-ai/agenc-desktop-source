@@ -35,6 +35,7 @@ import {
   DEFAULT_SHORTCUT_RECONNECT,
   DEFAULT_SHORTCUT_MODEL_PICKER,
   PALETTES,
+  resetAppearance,
 } from "../settings.js";
 import { cleanPersonName, PERSON_NAME_MAX_LENGTH } from "../../../shared/personName.js";
 import type { AvatarChoice } from "../avatar.js";
@@ -244,6 +245,10 @@ const CODE_ROWS = settingRows("appearance", {
   wrap: { name: "Wrap long lines", desc: "Wrap long code lines instead of scrolling horizontally.", also: ["word wrap"] },
 });
 
+const APPEARANCE_RESET_ROWS = settingRows("appearance", {
+  reset: { name: "Reset to defaults", desc: "Put every Appearance and Code setting back to how a new install has it.", also: ["reset", "restore", "defaults", "undo theme"] },
+});
+
 const SHORTCUT_ROWS = settingRows("shortcuts", {
   newSession: { name: "New session", desc: "Start with your session defaults.", also: ["new chat"] },
   reconnect: { name: "Reconnect to the daemon", desc: "Reconnect without restarting the daemon." },
@@ -302,7 +307,7 @@ export const SETTINGS_SEARCH_ROWS: Readonly<Record<SettingsNavSection, readonly 
   providers: rowsOf(PROVIDER_ROWS, PROVIDER_PANE_ROWS, PROVIDER_CARD_ROWS, SUBAGENT_ROWS),
   connections: rowsOf(CONNECTION_ROWS),
   whisper: rowsOf(WHISPER_ROWS),
-  appearance: rowsOf(APPEARANCE_ROWS, INTERFACE_COLOR_ROWS, CODE_ROWS),
+  appearance: rowsOf(APPEARANCE_ROWS, INTERFACE_COLOR_ROWS, CODE_ROWS, APPEARANCE_RESET_ROWS),
   shortcuts: rowsOf(SHORTCUT_ROWS),
   git: rowsOf(GIT_ROWS, GIT_PROJECT_ROWS),
   market: rowsOf(MARKET_ROWS),
@@ -436,6 +441,58 @@ function Row({ setting, note, title, desc, children }: RowProps): ReactNode {
         <div className="setting-control">{children}</div>
       )}
     </div>
+  );
+}
+
+/**
+ * Settings > Appearance's last row. The first press only asks; Reset then puts
+ * every Appearance and Code setting back to settings.ts's APPEARANCE_DEFAULTS,
+ * and Cancel (or Escape) leaves everything as it was.
+ */
+function ResetAppearanceRow({ onReset }: { readonly onReset: () => void }): ReactNode {
+  const [asking, setAsking] = useState(false);
+  const askRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (asking) cancelRef.current?.focus();
+    else if (answered.current) askRef.current?.focus();
+  }, [asking]);
+  const close = (reset: boolean): void => {
+    answered.current = true;
+    setAsking(false);
+    if (reset) onReset();
+  };
+  return (
+    <Row
+      setting={APPEARANCE_RESET_ROWS.reset}
+      desc={asking ? "Reset every Appearance and Code setting? Your other settings stay as they are." : undefined}
+    >
+      {asking ? (
+        <div
+          className="setting-reset-confirm"
+          role="group"
+          aria-label="Reset Appearance settings to defaults?"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              close(false);
+            }
+          }}
+        >
+          <button ref={cancelRef} type="button" className="btn-secondary" onClick={() => close(false)}>
+            Cancel
+          </button>
+          <button type="button" className="btn-danger" onClick={() => close(true)}>
+            Reset
+          </button>
+        </div>
+      ) : (
+        <button ref={askRef} type="button" className="btn-secondary" onClick={() => setAsking(true)}>
+          Reset to defaults…
+        </button>
+      )}
+    </Row>
   );
 }
 
@@ -1786,6 +1843,9 @@ export function SettingsView({
                       onChange={(value) => set("codeWrap", value)}
                     />
                   </Row>
+                </div>
+                <div className="settings-group">
+                  <ResetAppearanceRow onReset={() => onChangeSettings(resetAppearance(settings))} />
                 </div>
               </>
             )}

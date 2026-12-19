@@ -131,6 +131,41 @@ export const PALETTES: readonly { readonly id: PaletteId; readonly label: string
   { id: "mono", label: "Mono" },
 ];
 
+/**
+ * What every Settings > Appearance and Code control holds on a new install.
+ * loadSettings falls back to these, and Reset to defaults puts them back, so
+ * there is no second copy to drift.
+ */
+export const APPEARANCE_DEFAULTS = {
+  appTheme: "dark",
+  showCostInGoals: false,
+  caretStyle: resolveCaretStyle(null),
+  uiFontSize: 13,
+  glassTheme: false,
+  palette: "forest",
+  interfaceColors: resolveInterfaceColors(null),
+  codeFontSize: 12,
+  codeLineNumbers: false,
+  codeWrap: false,
+} as const satisfies Pick<
+  AppSettings,
+  | "appTheme"
+  | "showCostInGoals"
+  | "caretStyle"
+  | "uiFontSize"
+  | "glassTheme"
+  | "palette"
+  | "interfaceColors"
+  | "codeFontSize"
+  | "codeLineNumbers"
+  | "codeWrap"
+>;
+
+/** The settings with every Appearance and Code choice back at its new-install value; the rest kept. */
+export function resetAppearance(settings: AppSettings): AppSettings {
+  return { ...settings, ...APPEARANCE_DEFAULTS };
+}
+
 const KEYS = {
   personName: "agenc-desktop:person-name",
   defaultCwd: "agenc-desktop:last-cwd",
@@ -258,19 +293,19 @@ export function loadSettings(): AppSettings {
     // On unless the user turned it off; Light is the default session mode.
     defaultLightMode: read(KEYS.defaultLightMode) !== "0",
     quickStart: read(KEYS.quickStart) !== "0",
-    glassTheme: read(KEYS.glassTheme) === "1",
+    glassTheme: readFlag(KEYS.glassTheme, APPEARANCE_DEFAULTS.glassTheme),
     appTheme: readAppTheme(),
     interfaceColors,
-    uiFontSize: readNumber(KEYS.uiFontSize, 13, 12, 18),
+    uiFontSize: readNumber(KEYS.uiFontSize, APPEARANCE_DEFAULTS.uiFontSize, 12, 18),
     caretStyle: resolveCaretStyle(read(KEYS.caretStyle)),
-    codeFontSize: readNumber(KEYS.codeFontSize, 12, 10, 18),
-    codeWrap: read(KEYS.codeWrap) === "1",
-    codeLineNumbers: read(KEYS.codeLineNumbers) === "1",
+    codeFontSize: readNumber(KEYS.codeFontSize, APPEARANCE_DEFAULTS.codeFontSize, 10, 18),
+    codeWrap: readFlag(KEYS.codeWrap, APPEARANCE_DEFAULTS.codeWrap),
+    codeLineNumbers: readFlag(KEYS.codeLineNumbers, APPEARANCE_DEFAULTS.codeLineNumbers),
     palette:
-      palette !== null && PALETTE_IDS.includes(palette) ? palette : "forest",
+      palette !== null && PALETTE_IDS.includes(palette) ? palette : APPEARANCE_DEFAULTS.palette,
     notifications: read(KEYS.notifications) !== "0",
     linkPreviews: read(KEYS.linkPreviews) === "1",
-    showCostInGoals: read(KEYS.showCostInGoals) === "1",
+    showCostInGoals: readFlag(KEYS.showCostInGoals, APPEARANCE_DEFAULTS.showCostInGoals),
     modifiedSend: read(KEYS.modifiedSend) === "1",
     shortcutNewSession:
       read(KEYS.shortcutNewSession) ?? DEFAULT_SHORTCUT_NEW_SESSION,
@@ -408,7 +443,13 @@ function readAppTheme(): "system" | "light" | "dark" {
   const legacy = read(KEYS.darkMode);
   if (legacy === "1") return "dark";
   if (legacy === "0") return "system";
-  return "dark";
+  return APPEARANCE_DEFAULTS.appTheme;
+}
+
+/** A switch saved as "1" or "0"; anything else, or nothing, is its default. */
+function readFlag(key: string, fallback: boolean): boolean {
+  const raw = read(key);
+  return raw === "1" ? true : raw === "0" ? false : fallback;
 }
 
 function readNumber(key: string, fallback: number, min: number, max: number): number {
