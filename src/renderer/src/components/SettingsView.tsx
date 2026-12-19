@@ -232,6 +232,7 @@ const SUBAGENT_ROWS = settingRows("providers", {
 const APPEARANCE_ROWS = settingRows("appearance", {
   theme: { name: "App theme", desc: "Choose light, dark, or follow the system theme.", also: ["dark mode", "light mode", "night", "color scheme"] },
   goalCost: { name: "Show cost in Goals", desc: "Show dollar amounts and estimated costs in Goal views.", also: ["price", "money"] },
+  messageTimes: { name: "Show message times", desc: "Show the time above every message you send, not only the first and after a 30-minute pause.", also: ["timestamps", "clock", "date", "sent"] },
   caret: { name: "Writing cursor", desc: "Choose the cursor used in chat.", also: ["caret"] },
   uiSize: { name: "UI size", desc: "Scales the whole interface (14 px = 100%).", also: ["zoom", "scale", "font size", "text size"] },
   glass: { name: "Glass surfaces", desc: "Frosted translucent panels over the ambient backdrop. Turn off for the flat theme.", also: ["transparency", "blur"] },
@@ -1711,6 +1712,10 @@ export function SettingsView({
                   <Row setting={APPEARANCE_ROWS.goalCost}>
                     <Switch label="Show cost in Goals" checked={settings.showCostInGoals}
                       onChange={(value) => set("showCostInGoals", value)} />
+                  </Row>
+                  <Row setting={APPEARANCE_ROWS.messageTimes}>
+                    <Switch label="Show message times" checked={settings.showMessageTimes}
+                      onChange={(value) => set("showMessageTimes", value)} />
                   </Row>
                   <Row setting={APPEARANCE_ROWS.caret}>
                     <Select

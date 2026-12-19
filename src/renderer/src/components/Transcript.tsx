@@ -1916,6 +1916,7 @@ export function Transcript({
   onContinueGoal,
   linkPreviews = true,
   showCostInGoals = false,
+  showMessageTimes = false,
   snapshotTruncated = false,
   timeline = false,
   timelineExtras,
@@ -1953,6 +1954,8 @@ export function Transcript({
   readonly cwd?: string;
   readonly linkPreviews?: boolean;
   readonly showCostInGoals?: boolean;
+  /** Timeline: a time line over every message the person sent (Settings > Appearance), not only the first and after a pause. */
+  readonly showMessageTimes?: boolean;
   readonly snapshotTruncated?: boolean;
   /**
    * Timeline basics (AGENC_DESKTOP_TIMELINE=1): a cleanly ended turn's work
@@ -2297,9 +2300,14 @@ export function Transcript({
       into.set(place.id, [...into.get(place.id) ?? [], <Fragment key={`market-${at ?? ""}`}>{cards}</Fragment>]);
     }
   }
-  // Timeline: a time line over the chat's first message and after a long pause.
+  // Timeline: a time line over the chat's first message and after a long pause,
+  // or over every message with Show message times on.
   const times = plan !== null
-    ? turnTimes(plan.turns, { live: streaming ? turnStartedAt : undefined, continued: Array.isArray(history) ? history.length > 0 : Boolean(history) })
+    ? turnTimes(plan.turns, {
+        live: streaming ? turnStartedAt : undefined,
+        continued: Array.isArray(history) ? history.length > 0 : Boolean(history),
+        every: showMessageTimes,
+      })
     : undefined;
   const turnPictures = new Map<string, TurnPicturePaths>();
   const groupedTools = new Set<string>();

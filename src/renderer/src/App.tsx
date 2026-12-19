@@ -6254,6 +6254,7 @@ export function App({
               {...(timelineEnabled() ? { askActions: { permission: respondPermission, question: respondElicitation } } : {})}
               linkPreviews={settings.linkPreviews && linkPreviewsReady}
               showCostInGoals={settings.showCostInGoals}
+              showMessageTimes={settings.showMessageTimes}
               headerHost={usesIntegratedTopbar ? sessionHeaderHost : undefined}
               onOpenModelPicker={timelineEnabled() ? openGlobalModelPicker : () => setGlobalPicker(true)}
               {...(timelineEnabled() ? { onReloadChat: (id: string) => { void hydrateSessionRef.current?.(id, true); } } : {})}
@@ -6284,6 +6285,7 @@ export function App({
               {...(timelineEnabled() ? { askActions: { permission: respondPermission, question: respondElicitation } } : {})}
               linkPreviews={settings.linkPreviews && linkPreviewsReady}
               showCostInGoals={settings.showCostInGoals}
+              showMessageTimes={settings.showMessageTimes}
               headerHost={null}
               session={{ sessionId: localModelChat.id }}
               items={localModelChat.items}
@@ -6416,6 +6418,7 @@ export function App({
               {...(timelineEnabled() ? { askActions: { permission: respondPermission, question: respondElicitation } } : {})}
               linkPreviews={settings.linkPreviews && linkPreviewsReady}
               showCostInGoals={settings.showCostInGoals}
+              showMessageTimes={settings.showMessageTimes}
               headerHost={usesIntegratedTopbar ? sessionHeaderHost : undefined}
               readOnly={!!sessionMeta[activeSession.sessionId]?.routineId}
               {...(state.sessions[activeSession.sessionId]?.notContinuable === true
@@ -6672,7 +6675,8 @@ export function App({
           return session ? <AgentChatPane key={id} session={session} items={transcriptForSession(state, id)}
             running={sessionIsBusy(state, id)} open={() => visitSession(session)}
             close={() => setGroupChats(current => current.filter(chat => chat !== id))}
-            askActions={{ permission: respondPermission, question: respondElicitation }} /> : null;
+            askActions={{ permission: respondPermission, question: respondElicitation }}
+            showMessageTimes={settings.showMessageTimes} /> : null;
         })}
         {sessionContextMode === "docked" && sessionContextPanel !== null && (
           <section className="session-context-dock">

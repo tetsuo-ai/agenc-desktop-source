@@ -8,7 +8,9 @@ import { timelineStepTitle } from "./TimelineWork.js";
 import { Transcript } from "./Transcript.js";
 
 /** Render the archived engine's own rows with its own session identity. */
-export function HistorySegment({ segment, linkPreviews }: { segment: ChatSegment; linkPreviews: boolean }) {
+export function HistorySegment({ segment, linkPreviews, showMessageTimes = false }: {
+  segment: ChatSegment; linkPreviews: boolean; showMessageTimes?: boolean;
+}) {
   const data = useMemo(() => {
     const { snapshot, outsideTurns } = segment;
     if (outsideTurns?.length) {
@@ -24,5 +26,5 @@ export function HistorySegment({ segment, linkPreviews }: { segment: ChatSegment
     return { items: materializeTranscript(loaded), ...(extras ? { timelineExtras: extras } : {}) };
   }, [segment]);
   return <div className="previous-chat-segment"><Transcript {...data} sessionKey={segment.snapshot.sessionId}
-    streaming={false} timeline linkPreviews={linkPreviews} /></div>;
+    streaming={false} timeline linkPreviews={linkPreviews} showMessageTimes={showMessageTimes} /></div>;
 }

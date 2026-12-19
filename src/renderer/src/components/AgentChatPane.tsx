@@ -7,9 +7,9 @@ import { timelineStepTitle } from "./TimelineWork.js";
 import { useAskHistory, type AskActions } from "./timeline/askHistory.js";
 import { Transcript } from "./Transcript.js";
 
-export function AgentChatPane({ session, items, running, open, close, askActions }: {
+export function AgentChatPane({ session, items, running, open, close, askActions, showMessageTimes = false }: {
   session: SessionInfo; items: readonly TranscriptItem[]; running: boolean;
-  open: () => void; close: () => void; askActions: AskActions;
+  open: () => void; close: () => void; askActions: AskActions; showMessageTimes?: boolean;
 }) {
   const agent = session.outsideAgent ?? "agenc";
   const label = agent === "agenc" ? "AgenC" : agentLabel(agent);
@@ -22,7 +22,7 @@ export function AgentChatPane({ session, items, running, open, close, askActions
       <button className="btn-secondary" onClick={close} aria-label={`Close ${label} pane`}>×</button>
     </header>
     <Transcript items={outside?.items.length ? outside.items : items} sessionKey={session.sessionId} streaming={running}
-      timeline timelineExtras={extras} asks={asks} askActions={askActions}
+      timeline timelineExtras={extras} asks={asks} askActions={askActions} showMessageTimes={showMessageTimes}
       {...(session.cwd ? { cwd: session.cwd } : {})} {...(outside?.turns.length ? { timelineTurns: outside.turns } : {})} />
   </section>;
 }

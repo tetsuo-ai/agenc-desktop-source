@@ -67,6 +67,8 @@ export interface AppSettings {
   readonly linkPreviews: boolean;
   /** Opt-in dollar amounts in Goal views; absent keys migrate existing users to off. */
   readonly showCostInGoals: boolean;
+  /** The chat look: a time line over every sent message, not only the first and after a pause. Off by default. */
+  readonly showMessageTimes: boolean;
   /** Electron accelerator for the New Session menu action. */
   readonly modifiedSend: boolean;
   readonly shortcutNewSession: string;
@@ -159,6 +161,7 @@ const KEYS = {
   // "1" was the old default and not a choice.
   linkPreviews: "agenc-desktop:link-previews-on",
   showCostInGoals: "agenc-desktop:show-cost-in-goals",
+  showMessageTimes: "agenc-desktop:show-message-times",
   modifiedSend: "agenc-desktop:modified-send",
   shortcutNewSession: "agenc-desktop:shortcut-new-session",
   shortcutReconnect: "agenc-desktop:shortcut-reconnect",
@@ -271,6 +274,7 @@ export function loadSettings(): AppSettings {
     notifications: read(KEYS.notifications) !== "0",
     linkPreviews: read(KEYS.linkPreviews) === "1",
     showCostInGoals: read(KEYS.showCostInGoals) === "1",
+    showMessageTimes: read(KEYS.showMessageTimes) === "1",
     modifiedSend: read(KEYS.modifiedSend) === "1",
     shortcutNewSession:
       read(KEYS.shortcutNewSession) ?? DEFAULT_SHORTCUT_NEW_SESSION,
@@ -344,6 +348,7 @@ export function saveSettings(settings: AppSettings): boolean {
     write(KEYS.notifications, settings.notifications ? "1" : "0"),
     write(KEYS.linkPreviews, settings.linkPreviews ? "1" : "0"),
     write(KEYS.showCostInGoals, settings.showCostInGoals ? "1" : "0"),
+    write(KEYS.showMessageTimes, settings.showMessageTimes ? "1" : "0"),
     write(KEYS.modifiedSend, settings.modifiedSend ? "1" : "0"),
     write(KEYS.shortcutNewSession, settings.shortcutNewSession),
     write(KEYS.shortcutReconnect, settings.shortcutReconnect),

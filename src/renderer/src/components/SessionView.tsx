@@ -94,6 +94,7 @@ export function SessionView({
   running,
   linkPreviews = true,
   showCostInGoals = false,
+  showMessageTimes = false,
   snapshotTruncated = false,
   activeWork,
   onOpenModelPicker,
@@ -184,6 +185,8 @@ export function SessionView({
   readonly running: boolean;
   readonly linkPreviews?: boolean;
   readonly showCostInGoals?: boolean;
+  /** Settings > Appearance: a time line over every sent message (the chat look). */
+  readonly showMessageTimes?: boolean;
   readonly snapshotTruncated?: boolean;
   /** The work the session is on, so a card from earlier work stops pulsing. */
   readonly activeWork?: { readonly turnId?: string; readonly operationId?: string };
@@ -707,7 +710,7 @@ export function SessionView({
               ? { label: "Back to chat", run: () => window.agenc.outsideChatBack(session.sessionId) }
               : { label: "Sign in", run: turnId => window.agenc.outsideChatOpenCli(session.sessionId, turnId) } } : {})}
         opening={opening || loadingHistory}
-        history={segments?.map(segment => <HistorySegment key={segment.snapshot.sessionId} segment={segment} linkPreviews={linkPreviews} />)}
+        history={segments?.map(segment => <HistorySegment key={segment.snapshot.sessionId} segment={segment} linkPreviews={linkPreviews} showMessageTimes={showMessageTimes} />)}
         {...(timelineOn && !opening && !running && !loadingHistory && !items.length && !segments?.some(s => s.snapshot.entries.length) ? { emptyLabel:
           historyError === session.sessionId ? "Earlier messages unavailable" :
           [session.outsideAgent ? agentLabel(session.outsideAgent) : "AgenC",
@@ -721,6 +724,7 @@ export function SessionView({
         {...(!readOnly ? { onContinue: () => continueInterruptedTurn(onContinue) } : {})}
         linkPreviews={linkPreviews}
         showCostInGoals={showCostInGoals}
+        showMessageTimes={showMessageTimes}
         {...(!readOnly && onContinueGoal !== undefined ? { onContinueGoal } : {})}
         {...(!(readOnly && running) && !session.outsideChat?.signingIn ? { onRetry: (item) => {
           const original = outsideView && item.clientMessageId ? projectionItems.find(entry => entry.kind === "user" && entry.clientMessageId === item.clientMessageId) : undefined;
