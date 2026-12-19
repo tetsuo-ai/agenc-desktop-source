@@ -57,6 +57,14 @@ export function keptMarketPlace(): KeptMarketPlace | null { return keptPlace; }
 export function keepMarketPlace(place: KeptMarketPlace): void { keptPlace = place; }
 
 /**
+ * Cmd+K's "Post a request": Market opens on Hire with the request form open, the same form Hire's own
+ * Post a request button opens. Only a flag: nothing is filled in or sent, and the form is used as usual.
+ */
+let postAsked = false;
+export function askToPost(asked: boolean): void { postAsked = asked; }
+export function postAskedFor(): boolean { return postAsked; }
+
+/**
  * What Market says above everything until the person dismisses it, kept the same way (0.1.23): a yes on a worker
  * card is answered after its card left Waiting for you, often minutes later on mainnet, and a person who went to a
  * chat meanwhile found nothing said when Market came back.
@@ -83,6 +91,7 @@ export const keepMarketNotice: MarketNotice = (text, follow) => {
 export function resetOpenJobsMemoryForTest(): void {
   kept.clear();
   keptPlace = null;
+  postAsked = false;
   keptNotice = null;
 }
 

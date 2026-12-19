@@ -87,6 +87,7 @@ import {
   composerModelsFor,
   configuredProjectCwd,
   loadSettings,
+  resolveDark,
   saveSettings,
   togglePinnedModel,
   type AppSettings,
@@ -121,6 +122,8 @@ import {
 } from "./sidebarModel.js";
 import type { SettingsSection } from "./components/SettingsView.js";
 import { SearchPalette } from "./components/SearchPalette.js";
+import { REPORT_PROBLEM_URL, paletteActions, toggledTheme } from "./paletteActions.js";
+import { askToPost, keepMarketPlace, keptMarketPlace } from "./components/market/openJobsMemory.js";
 import { OpenSourceNoticesDialog } from "./components/InfoDialogs.js";
 import { BrowserPane } from "./components/BrowserPane.js";
 import { SidebarReveal } from "./components/SidebarToggle.js";
@@ -6085,6 +6088,28 @@ export function App({
           sessions={navigableSessions}
           {...(searchModels ? { models: gpModels, onPickModel: activeChips.onPickModel } : {})}
           sessionMeta={sessionMeta}
+          actions={paletteActions({
+            "new-chat": () => { setView("main"); startNewSession(); },
+            "open-market": () => { askToPost(false); openMarketView(); },
+            "open-market-jobs": () => {
+              askToPost(false);
+              keepMarketPlace({ place: "jobs", role: keptMarketPlace()?.role ?? "buying" });
+              openMarketView();
+            },
+            "post-request": () => {
+              askToPost(true);
+              keepMarketPlace({ place: "hire", role: keptMarketPlace()?.role ?? "buying" });
+              openMarketView();
+            },
+            "open-settings": () => { setSettingsSection("general"); setView("settings"); },
+            "open-shortcuts": () => { setSettingsSection("shortcuts"); setView("settings"); },
+            "open-plugins": openPluginsView,
+            "toggle-theme": () => {
+              const current = settingsRef.current;
+              void changeSettings({ ...current, appTheme: toggledTheme(resolveDark(current.appTheme)) });
+            },
+            "report-problem": () => { void window.agenc.openExternal(REPORT_PROBLEM_URL); },
+          }, { newSession: settings.shortcutNewSession })}
           onPick={(session) => {
             setView("main");
             visitSession(session);

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ComponentType } from "react";
 import type { AgentView, JobView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { matchesDisplayedHire } from "./displayedHire.js";
 import { MarketError, marketCall, marketDollars, timeAgo, useNow } from "../../market.js";
+import { askToPost, postAskedFor } from "./openJobsMemory.js";
 import type { HireForm, PostRequestForm } from "./MarketHire.js";
 import { MarketTicker } from "./MarketTicker.js";
 import { ServiceSummary, ServiceDetails, ServiceMeta, categoryLabel, hireable } from "./ServiceDetails.js";
@@ -58,7 +59,9 @@ export function ServiceBrowser({ usdcEnabled, walletScope, search, agents, chatA
     setShowFilters(false);
   };
   /** The request form, open with what the person had typed so far. */
-  const [posting, setPosting] = useState<string | null>(null);
+  // Cmd+K's "Post a request" opens Market with this form already open (`askToPost`).
+  const [posting, setPosting] = useState<string | null>(() => (postAskedFor() ? "" : null));
+  useEffect(() => askToPost(false), []);
   const post = (text: string): void => {
     setOpenListing(null);
     setPosting(text);
