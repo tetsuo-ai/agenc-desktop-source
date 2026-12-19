@@ -698,6 +698,7 @@ export function SessionView({
       {composerFirst && input}
       <Transcript
         findInChat
+        rememberPlace
         {...(timelineOn && notice?.tone === "error" ? { announcedError: notice.text } : {})}
         {...(timelineOn ? { asks, sentMessage, ...(askActions ? { askActions } : {}), ...(emptyTurnShown && emptyTurnUser !== undefined ? { unanswered: emptyTurnUser.id } : {}) } : {})}
         {...(timelineOn && !readOnly ? { onStopForRecovery, recoveryModel: model ?? undefined, onChangeModel: onOpenModelPicker } : {})}

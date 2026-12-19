@@ -79,6 +79,7 @@ import type { ChildPart } from "../turnModel.js";
 import { createTurnModelCache, type ChatTurn } from "../turnModel.js";
 import type { SessionExtras } from "../turnExtras.js";
 import { motionEnabled, useFollowScroll } from "../motion.js";
+import { anchorTopIn, chatPlaceOf, hasRows, readChatPlace, rememberChatPlace, restorePlace, type ChatPlace } from "./chatPlace.js";
 
 export /**
  * Sent mentions render as the capability's display name in the mention
@@ -1906,6 +1907,7 @@ export function Transcript({
   cwd,
   sessionKey,
   findInChat = false,
+  rememberPlace = false,
   sentMessage,
   onAttachSelection,
   onRetry,
@@ -1976,6 +1978,8 @@ export function Transcript({
   readonly sessionKey?: string;
   /** Only the active session owns the Find shortcut. */
   readonly findInChat?: boolean;
+  /** The main chat view: a chat opened again starts where the person left it, until the app closes (chatPlace.ts). */
+  readonly rememberPlace?: boolean;
   readonly sentMessage?: number;
   /** Hands a text selection to the composer as quoted context. */
   readonly onAttachSelection?: (text: string) => void;
@@ -2036,6 +2040,7 @@ export function Transcript({
   useEffect(() => {
     if (!findInChat || !findHost.current || !containerRef.current) return;
     return attachFind(containerRef.current, findHost.current, () => {
+      stopRestoring();
       sendAnchor.release();
       stickRef.current = false;
       setAtBottom(false);
@@ -2052,6 +2057,65 @@ export function Transcript({
   // How many of the person's messages a send already held; whether this render opened the chat.
   const heldMessagesRef = useRef(0);
   const openedRef = useRef(true);
+  // Where the person left this chat (rememberPlace): kept as they scroll, while
+  // the DOM is still this chat's; by the time the next chat's effects run, its
+  // rows are gone. A place being put back holds the keeping off, so the opening
+  // itself is never kept as the place.
+  const restoringRef = useRef<{ place: Extract<ChatPlace, { atEnd: false }>; frame: number; frames: number } | null>(null);
+  const openingRef = useRef(opening);
+  openingRef.current = opening;
+  const keepPlace = (): void => {
+    const container = containerRef.current;
+    if (!rememberPlace || sessionKey === undefined || container === null) return;
+    if (restoringRef.current !== null || sessionKeyRef.current !== sessionKey) return;
+    rememberChatPlace(sessionKey, readChatPlace(container, stickRef.current));
+  };
+  /** Stop putting a place back: the person, a send, a jump or a link took the view. */
+  const stopRestoring = (): void => {
+    const restoring = restoringRef.current;
+    if (restoring === null) return;
+    window.cancelAnimationFrame(restoring.frame);
+    restoringRef.current = null;
+  };
+  const putPlaceBack = (): void => {
+    const restoring = restoringRef.current;
+    const container = containerRef.current;
+    if (restoring === null || container === null) return;
+    window.cancelAnimationFrame(restoring.frame);
+    restoring.frame = 0;
+    const target = restorePlace(restoring.place, container, anchorTopIn(container, restoring.place.anchorId),
+      openingRef.current || !hasRows(container));
+    if (target.kind === "wait") return;
+    if (target.kind === "end") {
+      stopRestoring();
+      stickRef.current = true;
+      setAtBottom(true);
+      container.scrollTop = container.scrollHeight;
+      return;
+    }
+    stickRef.current = false;
+    setAtBottom(false);
+    if (Math.abs(container.scrollTop - target.scrollTop) > 0.5) container.scrollTop = target.scrollTop;
+    // Long chats skip drawing rows off screen (content-visibility); drawn, their
+    // heights change over a few paints. The row is aligned again on each.
+    if (target.exact && --restoring.frames > 0) {
+      restoring.frame = window.requestAnimationFrame(putPlaceBack);
+      return;
+    }
+    restoringRef.current = null;
+    keepPlace();
+  };
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container === null) return;
+    // The person's own wheel, touch, press or keys: the view is theirs from here.
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const event of events) container.addEventListener(event, stopRestoring, { passive: true });
+    return () => {
+      for (const event of events) container.removeEventListener(event, stopRestoring);
+      stopRestoring();
+    };
+  }, []);
   const [terminalAvailable, setTerminalAvailable] = useState(false);
   const [runShells, setRunShells] = useState<Record<string, { available: boolean; reason?: string }>>({});
   useEffect(() => {
@@ -2454,6 +2518,7 @@ export function Transcript({
       ).find((element) => element.dataset.itemId === id);
       if (target === undefined) return false;
 
+      stopRestoring();
       sendAnchor.release();
       stickRef.current = false;
       promptNavigationInFlightRef.current = true;
@@ -2554,6 +2619,7 @@ export function Transcript({
   // Timeline: the newest of `count` messages of the person's moves near the top
   // and stays there, followed again only once the person scrolls to the end.
   const holdNewestMessage = (count: number): void => {
+    stopRestoring();
     stickRef.current = false;
     setAtBottom(true);
     setJumpGoing(false);
@@ -2562,8 +2628,10 @@ export function Transcript({
 
   // Entering a session starts at its latest message with a fresh scroll
   // state: the arrow from another chat must not linger here, least of all
-  // in one too short to scroll at all.
+  // in one too short to scroll at all. With rememberPlace, a chat the person
+  // left above its end starts where they left it instead.
   useEffect(() => {
+    stopRestoring();
     promptNavigationInFlightRef.current = false;
     if (promptNavigationTimerRef.current !== null) {
       window.clearTimeout(promptNavigationTimerRef.current);
@@ -2585,9 +2653,18 @@ export function Transcript({
     openedRef.current = true;
     heldMessagesRef.current = 0;
     sendAnchor.reset();
+    setJumpGoing(false);
+    const place = rememberPlace && opened && sessionKey !== undefined ? chatPlaceOf(sessionKey) : undefined;
+    if (place !== undefined && !place.atEnd) {
+      // Above the end: the latest button shows, and new text does not pull the view down.
+      stickRef.current = false;
+      setAtBottom(false);
+      restoringRef.current = { place, frame: 0, frames: 10 };
+      putPlaceBack();
+      return;
+    }
     stickRef.current = true;
     setAtBottom(true);
-    setJumpGoing(false);
     const container = containerRef.current;
     if (container !== null) container.scrollTop = container.scrollHeight;
     if (timeline && streaming && personMessages === 1 && awaitingAnswer) {
@@ -2596,6 +2673,10 @@ export function Transcript({
       holdNewestMessage(1);
     }
   }, [sessionKey, sentMessage]);
+  // After the effect above: a place waiting for its chat's rows (still loading) tries again once they are drawn.
+  useEffect(() => {
+    if (restoringRef.current !== null && restoringRef.current.frame === 0) putPlaceBack();
+  });
   // After the effect above. A message of the person's that arrives without a send from this
   // composer (sent from the queue, a retry, a new chat's first message once the chat exists)
   // is held the same way, when the view was following the chat or held at the last one.
@@ -2622,6 +2703,7 @@ export function Transcript({
       else container.scrollTop = container.scrollHeight;
     }
     setOverflowing(container.scrollHeight - container.clientHeight > 8);
+    keepPlace();
   }, [items, askLayoutKey]);
 
   useEffect(() => {
@@ -2640,6 +2722,7 @@ export function Transcript({
     // The press plays the button's exit while the scroll glides down;
     // arrival (nearBottom) unmounts it and clears the flag.
     setJumpGoing(true);
+    stopRestoring();
     sendAnchor.release();
     stickRef.current = true;
     if (followMotion) { follow.glide(); return; }
@@ -2813,6 +2896,8 @@ export function Transcript({
       className={`transcript ${overflowing ? "overflowing" : ""}`}
       ref={containerRef}
       onScroll={(event) => {
+        // Kept once the lines below have settled whether the view follows.
+        queueMicrotask(keepPlace);
         const element = event.currentTarget;
         const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
         const nearBottom = distance < 90;
