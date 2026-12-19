@@ -39,7 +39,7 @@ import { reviewPayers, reviewShortfall, type ReviewPayer } from "./reviewMoney.j
 import { sellerTurnDownView } from "./sellerTurnDown.js";
 import { decisionOffered, decisionTermsWords, unsentDecision } from "./unsentDecision.js";
 import { ReviewNeedsMoney } from "./ReviewNeedsMoney.js";
-import { ActionError, Stars, openWebAddress, useAction } from "./parts.js";
+import { ActionError, CopyValue, Stars, openWebAddress, useAction } from "./parts.js";
 import { DeliveryAddresses, DeliveryText } from "./DeliveryText.js";
 import { approveAndPayLabel } from "./plainWords.js";
 import { approveBlocked, CHECKING_FILES, TERMS_UNREAD } from "./approveBlocked.js";
@@ -461,7 +461,7 @@ export function TurnDownFacts({ job, now }: { readonly job: JobView; readonly no
         <details className="market-details">
           <summary>Details</summary>
           <dl className="market-facts">
-            {job.task !== null && <div><dt>Job</dt><dd><code>{job.task}</code></dd></div>}
+            {job.task !== null && <div><dt>Job</dt><dd><CopyValue text={job.task} /></dd></div>}
             {fingerprint !== null && <div><dt>Delivery fingerprint</dt><dd><code>{fingerprint}</code></dd></div>}
           </dl>
         </details>

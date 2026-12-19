@@ -107,6 +107,11 @@ html:root :is(.market-workspace, .market-toast) :is(button, input, textarea, sel
 .market-address code { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 7px; background: var(--section); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
 .market-address-small { flex: 1 1 320px; }
 .market-address-small code { font-size: 11px; }
+/* A task address or receipt with its Copy button (CopyValue). The value takes the room it has and wraps; under about
+   16 characters wide the button goes under it, so a narrow card never squeezes the value to a column of letters. */
+.market-copy-value { flex-wrap: wrap; margin: 4px 0; text-align: left; }
+.market-copy-value > span { flex: 0 0 auto; color: var(--text-secondary); }
+.market-copy-value code { flex: 1 1 16ch; font-size: 11px; }
 .market-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .market-field { display: flex; flex-direction: column; gap: 5px; color: var(--text-secondary); font-size: 12px; }
 .market-field-row { flex-direction: row; align-items: center; gap: 8px; }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CopyValue } from "./parts.js";
 import type { ExchangeReceipt, PrivateFileView, RecipientGrantPreview } from "../../../../vendor/agenc-wallet/job-exchange.js";
 
 export interface PrivateInputsProps {
@@ -77,7 +78,7 @@ export function PrivateInputs({ brief, criteria, recipient, processing, supporte
       <p className="market-delivery-address">Room · {grant.preview.parties.room}</p>
       <details>
         <summary>Recipient details</summary>
-        <p className="market-delivery-address">Task · {grant.preview.parties.task}</p>
+        <CopyValue label="Task" text={grant.preview.parties.task} />
         <p className="market-delivery-address">Worker agent · {grant.preview.parties.worker}</p>
         <p>Claim opened {new Date(Number(grant.preview.parties.claimedAt) * 1000).toLocaleString()}.</p>
         <p className="market-delivery-address">Signed room key · {grant.preview.keySignature}</p>

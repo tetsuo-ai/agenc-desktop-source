@@ -275,6 +275,21 @@ export function CopyButton({ text, label = "Copy" }: { readonly text: string; re
   );
 }
 
+/**
+ * A task address or a receipt in full, with a Copy button beside it. The
+ * button copies the whole value, never a shortened one. When the row is
+ * narrow, the value wraps first and then the button goes under it.
+ */
+export function CopyValue({ text, label }: { readonly text: string; readonly label?: string }) {
+  return (
+    <div className="market-address market-copy-value">
+      {label !== undefined && <span>{label}</span>}
+      <code>{text}</code>
+      <CopyButton text={text} />
+    </div>
+  );
+}
+
 /** "1 rating", "12 ratings" */
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;

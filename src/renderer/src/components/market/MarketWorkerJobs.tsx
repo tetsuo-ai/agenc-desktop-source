@@ -9,7 +9,7 @@ import { HeldResult } from "./HeldResult.js";
 import { emptyOpenJobsLine, nextWorkPage } from "./workPages.js";
 import { businessCall, marketCall, marketDollars, MarketError, scheduleMarketRead, whenMarketShown } from "../../market.js";
 import { boundaryRetryMs } from "./readPace.js";
-import { ActionError, MarketSelect, useAction } from "./parts.js";
+import { ActionError, CopyValue, MarketSelect, useAction } from "./parts.js";
 import { dailyAmountYesWords, durationWords, partyWords, workApprovalLabel } from "./plainWords.js";
 import { whenWords } from "./JobTerms.js";
 import { releaseNoticeWords } from "./releaseWords.js";
@@ -51,7 +51,7 @@ function JobTerms({ job, itemized = false }: { job: WorkerJobView; itemized?: bo
     {job.brief && <details><summary>Full verified brief</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.brief}</pre></details>}
     {job.request && <p>{job.request}</p>}
     {job.criteria.length > 0 && <ul>{job.criteria.map((item, i) => <li key={i}>{item}</li>)}</ul>}
-    <details><summary>Task address</summary><code style={{ overflowWrap: "anywhere" }}>{job.task}</code></details>
+    <details><summary>Task address</summary><CopyValue text={job.task} /></details>
   </>;
 }
 

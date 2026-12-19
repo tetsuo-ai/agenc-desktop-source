@@ -12,6 +12,7 @@ import { marketDollars } from "../../market.js";
 import { whenWords } from "./JobTerms.js";
 import { receiptAmount } from "../../../../shared/market.js";
 import { formatDuration } from "../../../../vendor/agenc-wallet/format.js";
+import { CopyValue } from "./parts.js";
 
 const sol = (lamports: string) => {
   const amount = BigInt(lamports);
@@ -85,7 +86,7 @@ export function ChildShareConsent({
   return (
     <section aria-label="Private supplier approval">
       <h4>Share with this supplier</h4>
-      <p>Parent order {parentTask}</p>
+      <CopyValue label="Parent order" text={parentTask} />
       <p>
         {supplier} · {request.listing}
       </p>
@@ -194,10 +195,10 @@ function EscrowRow({ label, escrow, open }: { label: string; escrow: ChildEscrow
         {escrow.status.replaceAll("_", " ")}
         {escrow.deadline ? " · Due " + time(escrow.deadline) : ""}
       </p>
-      {escrow.task && <p>{escrow.task}</p>}
+      {escrow.task && <CopyValue text={escrow.task} />}
       {escrow.reviewEndsAt && <p>Review ends {time(escrow.reviewEndsAt)}</p>}
-      {escrow.fundingSignature && <p>Funding receipt {escrow.fundingSignature}</p>}
-      {escrow.signature && <p>Settlement receipt {escrow.signature}</p>}
+      {escrow.fundingSignature && <CopyValue label="Funding receipt" text={escrow.fundingSignature} />}
+      {escrow.signature && <CopyValue label="Settlement receipt" text={escrow.signature} />}
       {escrow.action && <p>{escrow.action}</p>}
       {escrow.task && (
         <button type="button" onClick={() => open(escrow.jobId)}>
