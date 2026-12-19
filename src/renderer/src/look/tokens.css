@@ -66,6 +66,16 @@
   --look-send-ink: #171717;
 }
 
+/* Chat width and line spacing (Settings > Appearance). Default keeps the values above,
+   so an untouched profile looks exactly as before. Full lets the column take the panel:
+   every surface already caps itself at the panel minus the side gutters, so the edges
+   stay shared and the gutters stay. */
+:root.tl-look[data-chat-width="narrow"] { --look-read: 600px; }
+:root.tl-look[data-chat-width="wide"] { --look-read: 900px; }
+:root.tl-look[data-chat-width="full"] { --look-read: 100%; }
+:root.tl-look[data-line-spacing="compact"] { --look-prose-line: 19px; }
+:root.tl-look[data-line-spacing="relaxed"] { --look-prose-line: 26px; }
+
 /* Surfaces that follow the reading column (notices, permission sheets, the goal line, the git rail)
    read the app's own --content-w: give it the column's width. */
 :root.tl-look { --content-w: var(--look-read); }

@@ -34,7 +34,11 @@ import {
   DEFAULT_SHORTCUT_NEW_SESSION,
   DEFAULT_SHORTCUT_RECONNECT,
   DEFAULT_SHORTCUT_MODEL_PICKER,
+  CHAT_WIDTHS,
+  LINE_SPACINGS,
   PALETTES,
+  resolveChatWidth,
+  resolveLineSpacing,
 } from "../settings.js";
 import { cleanPersonName, PERSON_NAME_MAX_LENGTH } from "../../../shared/personName.js";
 import type { AvatarChoice } from "../avatar.js";
@@ -233,6 +237,8 @@ const APPEARANCE_ROWS = settingRows("appearance", {
   theme: { name: "App theme", desc: "Choose light, dark, or follow the system theme.", also: ["dark mode", "light mode", "night", "color scheme"] },
   goalCost: { name: "Show cost in Goals", desc: "Show dollar amounts and estimated costs in Goal views.", also: ["price", "money"] },
   caret: { name: "Writing cursor", desc: "Choose the cursor used in chat.", also: ["caret"] },
+  chatWidth: { name: "Chat width", desc: "How wide the chat column is.", also: ["column", "reading width", "narrow", "wide", "full width"] },
+  lineSpacing: { name: "Line spacing", desc: "Space between lines in chat answers.", also: ["line height", "compact", "relaxed"] },
   uiSize: { name: "UI size", desc: "Scales the whole interface (14 px = 100%).", also: ["zoom", "scale", "font size", "text size"] },
   glass: { name: "Glass surfaces", desc: "Frosted translucent panels over the ambient backdrop. Turn off for the flat theme.", also: ["transparency", "blur"] },
   palette: { name: "Backdrop palette", desc: "Colors behind the glass surfaces.", also: ["background", "wallpaper"] },
@@ -1718,6 +1724,22 @@ export function SettingsView({
                       value={settings.caretStyle}
                       options={CARET_STYLES}
                       onChange={(value) => set("caretStyle", resolveCaretStyle(value))}
+                    />
+                  </Row>
+                  <Row setting={APPEARANCE_ROWS.chatWidth}>
+                    <Select
+                      ariaLabel="Chat width"
+                      value={settings.chatWidth}
+                      options={CHAT_WIDTHS}
+                      onChange={(value) => set("chatWidth", resolveChatWidth(value))}
+                    />
+                  </Row>
+                  <Row setting={APPEARANCE_ROWS.lineSpacing}>
+                    <Select
+                      ariaLabel="Line spacing"
+                      value={settings.lineSpacing}
+                      options={LINE_SPACINGS}
+                      onChange={(value) => set("lineSpacing", resolveLineSpacing(value))}
                     />
                   </Row>
                   <Row setting={APPEARANCE_ROWS.uiSize}>
