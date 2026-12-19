@@ -195,6 +195,7 @@ const GENERAL_ROWS = settingRows("general", {
   permissionMode: { name: "Permission mode", desc: "New sessions only; existing permissions stay unchanged.", also: ["permissions", "approvals", "ask", "bypass"] },
   goalSpend: { name: "Spend limit", desc: "A goal stops when it has cost this much. 0 removes the limit.", also: ["goals", "budget", "cost", "dollars"] },
   goalTime: { name: "Time limit", desc: "A goal stops when it has run this long. 0 removes the limit.", also: ["goals", "hours"] },
+  spellcheck: { name: "Check spelling while typing", desc: "Underline misspelled words and offer corrections in the context menu.", also: ["spellcheck", "dictionary"] },
   linkPreviews: { name: "Link previews", desc: "Show the title, text and image of links in chats. Pages are fetched from this computer.", also: ["links", "url"] },
   notifications: { name: "Desktop notifications", desc: "Task completion and approvals while the app is in the background.", also: ["notify", "alerts"] },
 });
@@ -1455,14 +1456,15 @@ export function SettingsView({
                     />
                   </Row>
                 </div>
-                {linkPreviewsRowShown() ? (<>
                 <div className="settings-group-label">Chat</div>
                 <div className="settings-group">
-                  <Row setting={GENERAL_ROWS.linkPreviews}>
-                    <Switch label="Link previews" checked={settings.linkPreviews} onChange={(value) => set("linkPreviews", value)} />
+                  <Row setting={GENERAL_ROWS.spellcheck}>
+                    <Switch label="Check spelling while typing" checked={settings.spellcheck} onChange={(value) => set("spellcheck", value)} />
                   </Row>
+                  {linkPreviewsRowShown() ? <Row setting={GENERAL_ROWS.linkPreviews}>
+                    <Switch label="Link previews" checked={settings.linkPreviews} onChange={(value) => set("linkPreviews", value)} />
+                  </Row> : null}
                 </div>
-                </>) : null}
                 <div className="settings-group-label">Notifications</div>
                 <div className="settings-group">
                   <Row setting={GENERAL_ROWS.notifications}>

@@ -15,6 +15,7 @@ import { marketBridgePath } from "./outsideAgents/outsideAgentsBoot.js";
  * exactly like the built-in TUI.
  */
 
+import { installWindowContextMenu } from "./windowContextMenu.js";
 import { httpsLink } from "../shared/httpsLink.js";
 import { installVoicePermission } from "./voicePermission.js";
 // Then the product switches' defaults, before any module reads them.
@@ -352,6 +353,7 @@ async function createWindowOnce(): Promise<void> {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: true,
       // Chat and terminal updates still need the renderer's frame callbacks
       // when the OS window is hidden, minimized or covered.
       backgroundThrottling: false,
@@ -467,14 +469,22 @@ async function createWindowOnce(): Promise<void> {
 
   // Links go to the OS browser, never an in-app Electron shell, unless the
   // user asked for the browser panel to catch them.
-  createdWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (browserPane.openLinksInPanel && /^https?:\/\//i.test(url)) {
+  const opensInPanel = (url: string): boolean => browserPane.openLinksInPanel && /^https?:\/\//i.test(url);
+  const openLink = (url: string): void => {
+    if (opensInPanel(url)) {
       browserPane.setVisible(true);
       void browserPane.navigate(url).catch(() => {});
     } else {
       const target = httpsLink(url);
-      if (target) void shell.openExternal(target);
+      if (target) void shell.openExternal(target).catch(() => {});
     }
+  };
+  installWindowContextMenu(createdWindow, shellUrl, {
+    openLink,
+    canOpenLink: url => opensInPanel(url) || httpsLink(url) !== undefined,
+  });
+  createdWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openLink(url);
     return { action: "deny" };
   });
 
@@ -572,6 +582,11 @@ if (!gotLock) {
         if (shortcuts.suspended !== true) Menu.setApplicationMenu(buildMenu(shortcuts));
       },
     );
+    ipcMain.handle("agenc:setSpellcheck", (event, enabled: unknown) => {
+      if (trustedMainWindow(event) && typeof enabled === "boolean") {
+        event.sender.session.setSpellCheckerEnabled(enabled);
+      }
+    });
     ipcMain.handle("agenc:firstRunState", () => getFirstRunStore().state());
     ipcMain.handle("agenc:runtimeReadiness", () => bridge.runtimeReadiness);
     ipcMain.handle("agenc:completeFirstRun", async (event) => {

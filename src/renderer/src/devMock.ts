@@ -952,6 +952,7 @@ export function installDevMock(): void {
     reconnect: () => Promise.resolve(),
     linkTitle: () => Promise.resolve("Mock page"),
     linkPreview: (url: string) => Promise.resolve(mockLinkPreview(url)),
+    setSpellcheck: async () => {},
     linkPreviewsEnabled: (_enabled: boolean) => Promise.resolve(),
     // The preview opens nothing; it remembers what it was asked to open, for the checks.
     openExternal: (target: string) => {
