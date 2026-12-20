@@ -6,7 +6,7 @@
 import { MessageErrorBoundary } from "./MessageErrorBoundary.js";
 import { ownValue } from "../../../shared/ownValue.js";
 
-import { type MouseEvent as ReactMouseEvent, type ReactNode, createContext, useContext, memo, useLayoutEffect, useMemo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type MouseEvent as ReactMouseEvent, type ReactNode, createContext, createRef, useContext, memo, useLayoutEffect, useMemo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { common, createLowlight } from "lowlight";
 import type { ElementContent } from "hast";
 import { InlineScan, inlineCodeAt, inlineMathAt, isEscaped, markdownLinkAt, safeMarkdownHref, splitRichTextBlocks, type RichTextBlock } from "../richText.js";
@@ -22,6 +22,7 @@ import { RichChart } from "./RichChart.js";
 import { FinancialChart } from "./FinancialChart.js";
 import { RichDiagram } from "./RichDiagram.js";
 import { CopyIcon } from "./ActionIcons.js";
+import { AnswerTableActions } from "./timeline/AnswerTable.js";
 import { compactRunOutput, runOutputLabel, runOutputText, runWaitingForInput, unsafeRunText } from "../../../shared/runCommand.js";
 
 const lowlight = createLowlight(common);
@@ -728,8 +729,9 @@ function renderTable(
   // A stats table often ships with an empty header row; an empty band on
   // top reads as a rendering fault, so drop it.
   const hasHeader = header.some((cell) => cell.length > 0);
+  const tableRef = options.look ? createRef<HTMLTableElement>() : undefined;
   const table = (
-    <table>
+    <table ref={tableRef}>
       {hasHeader && (
         <thead>
           <tr>
@@ -766,9 +768,10 @@ function renderTable(
     next: cursor,
     // The look scrolls the table in an inner box (its edges fade), inside the column; the outer keeps
     // its class, which the stream motion counts as one block.
-    node: options.look ? (
+    node: numbers && tableRef ? (
       <div className="md-table-wrap" key={`${keyPrefix}-table-${start}`}>
         <div className="md-table-scroll">{table}</div>
+        <AnswerTableActions numbers={numbers} table={tableRef} />
       </div>
     ) : (
       <div className="md-table-wrap" key={`${keyPrefix}-table-${start}`}>
