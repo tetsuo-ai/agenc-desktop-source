@@ -16183,6 +16183,38 @@ html.theme-glass.theme-dark .app-sidebar .side-primary-item.active {
   padding-top: 7px;
 }
 
+/* Keep an empty announcement region out of the footer's flex layout. */
+.archive-status:empty { position: absolute; }
+.app.sidebar-hidden > .archive-status {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 30;
+  box-shadow: var(--ui-shadow);
+  border-radius: var(--radius-control);
+}
+.archive-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px 4px 10px;
+  background: var(--ui-surface-0);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+.archive-undo button {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-compact);
+  color: var(--link);
+  font-weight: 550;
+}
+.archive-undo button:hover { background: var(--ui-surface-2); }
+.archive-undo button:focus-visible { outline: 2px solid var(--ui-accent); }
+
 .app-sidebar .side-connection {
   display: flex;
   flex-direction: column;

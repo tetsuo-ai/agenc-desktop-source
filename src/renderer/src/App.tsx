@@ -131,6 +131,7 @@ import { AgentsPane } from "./components/AgentsPane.js";
 import { SessionMenu } from "./components/SessionMenu.js";
 import { editQueuedMessage } from "./components/QueuedMessages.js";
 import { Sidebar } from "./components/Sidebar.js";
+import { useArchiveUndo } from "./components/ArchiveUndo.js";
 import { RoutinesPane, type RoutineEditorState } from "./components/routines/RoutinesPane.js";
 import { MarketPane } from "./components/market/MarketPane.js";
 import { MarketApprovalToast } from "./components/market/MarketApprovalToast.js";
@@ -1776,6 +1777,8 @@ export function App({
     },
     [],
   );
+
+  const { changeFromMenu, notice: archiveNotice } = useArchiveUndo(sessionMeta, changeSessionMeta);
 
   /**
    * Switch the model of a LIVE session: the daemon stages it and the session
@@ -6048,7 +6051,8 @@ export function App({
         attentionSessions={attentionSessions}
         knownWorkspaces={sidebarWorkspaces}
         archivedSessions={archivedSessions}
-        onMetaChange={changeSessionMeta}
+        archiveNotice={railCollapsed ? null : archiveNotice}
+        onMetaChange={changeFromMenu}
         onForkSession={forkSession}
         projectCwd={activeProjectCwd}
         pluginsActive={view === "plugins"}
@@ -6079,6 +6083,8 @@ export function App({
     <MarketChatCardsContext.Provider value={marketChatCards}>
     <div className={`app ${railCollapsed ? "sidebar-hidden" : ""}`}>
       {!chatTabOrder && sidebar}
+      {/* The chat header menu can archive while the rail is inert. */}
+      {railCollapsed && archiveNotice}
       {noticesOpen && <OpenSourceNoticesDialog onClose={closeNotices} />}
       {searchOpen && (
         <SearchPalette
@@ -6832,7 +6838,7 @@ export function App({
           meta={sessionMeta[activeSession.sessionId]}
           anchor={sessionMenuAt}
           trigger={sessionMenuAt.trigger}
-          onMetaChange={changeSessionMeta}
+          onMetaChange={changeFromMenu}
           onForkSession={forkSession}
           onTerminateSession={terminateSession}
           onClose={() => setSessionMenuAt(null)}
