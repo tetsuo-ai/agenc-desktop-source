@@ -7,6 +7,7 @@ import { MessageErrorBoundary } from "./MessageErrorBoundary.js";
 import { ownValue } from "../../../shared/ownValue.js";
 
 import { type MouseEvent as ReactMouseEvent, type ReactNode, createContext, useContext, memo, useLayoutEffect, useMemo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { common, createLowlight } from "lowlight";
 import type { ElementContent } from "hast";
 import { InlineScan, inlineCodeAt, inlineMathAt, isEscaped, markdownLinkAt, safeMarkdownHref, splitRichTextBlocks, type RichTextBlock } from "../richText.js";
@@ -22,6 +23,8 @@ import { RichChart } from "./RichChart.js";
 import { FinancialChart } from "./FinancialChart.js";
 import { RichDiagram } from "./RichDiagram.js";
 import { CopyIcon } from "./ActionIcons.js";
+import { displayTableCsv, type DisplayTable } from "../displaySpec.js";
+import { useBrowserSuspension } from "../useBrowserSuspension.js";
 import { compactRunOutput, runOutputLabel, runOutputText, runWaitingForInput, unsafeRunText } from "../../../shared/runCommand.js";
 
 const lowlight = createLowlight(common);
@@ -419,7 +422,7 @@ interface InlineOptions {
   readonly insideLink?: boolean;
   readonly filePaths?: Readonly<Record<string, ResolvedMessagePath>>;
   readonly onFileClick?: (path: ResolvedMessagePath) => void;
-  /** The chat's look (useProseLook): file icons, nested lists, number columns, table scroller. */
+  /** The chat's look (useProseLook): file icons, nested lists, number columns, table scroller, copy and open. */
   readonly look?: boolean;
 }
 
@@ -658,6 +661,164 @@ export function numberColumns(rows: readonly (readonly string[])[], columns: num
   });
 }
 
+/** One column's sort. Up, then down, then no sort (the rows' original order). */
+export interface TableSort {
+  readonly column: number;
+  readonly direction: "up" | "down";
+}
+
+/** Header activation, by click or by Enter or Space on its button. A new column starts up. */
+export function cycleTableSort(current: TableSort | null, column: number): TableSort | null {
+  if (current?.column !== column) return { column, direction: "up" };
+  if (current.direction === "up") return { column, direction: "down" };
+  return null;
+}
+
+const DURATION_SCALE: Readonly<Record<string, number>> = {
+  ns: 1e-9, us: 1e-6, µs: 1e-6, μs: 1e-6, ms: 1e-3,
+  s: 1, sec: 1, secs: 1, second: 1, seconds: 1,
+  m: 60, min: 60, mins: 60, minute: 60, minutes: 60,
+  h: 3600, hr: 3600, hrs: 3600, hour: 3600, hours: 3600,
+  d: 86400, day: 86400, days: 86400,
+  w: 604800, wk: 604800, wks: 604800, week: 604800, weeks: 604800,
+};
+
+/** Seconds for a duration cell numberColumns accepted, or null when it is not one. */
+function durationSeconds(text: string): number | null {
+  const body = text.replace(/^[~≈<>≤≥]?\s?/u, "");
+  const clock = /^(\d{1,3}):(\d{2})(?::(\d{2}))?(?:\.(\d+))?$/u.exec(body);
+  if (clock) {
+    const fraction = clock[4] === undefined ? 0 : Number(`0.${clock[4]}`);
+    const head = Number(clock[1]);
+    const mid = Number(clock[2]);
+    return clock[3] === undefined ? head * 60 + mid + fraction : head * 3600 + mid * 60 + Number(clock[3]) + fraction;
+  }
+  // Longer units first: `secs?` would otherwise swallow the start of "seconds".
+  const part = /(\d+(?:\.\d+)?)\s?(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|ns|[µμu]s|ms|[smhdw])/gu;
+  let total = 0;
+  let cursor = 0;
+  for (const match of body.matchAll(part)) {
+    if (!/^\s?$/u.test(body.slice(cursor, match.index))) return null;
+    const scale = DURATION_SCALE[match[2] ?? ""];
+    if (scale === undefined || !Number.isFinite(Number(match[1]))) return null;
+    total += Number(match[1]) * scale;
+    cursor = (match.index ?? 0) + match[0].length;
+  }
+  return cursor === body.length && cursor > 0 ? total : null;
+}
+
+/** The magnitude numberColumns saw: the written number, with size and duration units applied. */
+function numericValue(cell: string): number | null {
+  const text = cellValue(cell);
+  if (text.length > 40 || NO_VALUE.test(text)) return null;
+  if (DURATION.test(text)) return durationSeconds(text);
+  if (!QUANTITY.test(text)) return null;
+  const ratio = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/u.exec(text);
+  if (ratio) {
+    const den = Number(ratio[2]);
+    return den === 0 ? null : Number(ratio[1]) / den;
+  }
+  let rest = text.replace(/^[~≈<>≤≥]\s?/u, "");
+  let sign = 1;
+  const signed = /^([+\-−±])\s?/u.exec(rest);
+  if (signed) {
+    if (signed[1] === "-" || signed[1] === "−") sign = -1;
+    rest = rest.slice(signed[0].length);
+  }
+  rest = rest.replace(/^[$€£¥₹₩₽]\s?/u, "");
+  const match = /^(?:(?:\d{1,3}(?:[,\u00a0\u202f]\d{3})+|\d+)(?:\.\d+)?(?:e[+-]?\d+)?|\.\d+)/iu.exec(rest);
+  if (!match) return null;
+  const value = Number(match[0].replace(/[,\u00a0\u202f]/g, ""));
+  if (!Number.isFinite(value)) return null;
+  const unit = rest.slice(match[0].length).trim();
+  const bytes = /^([KMGTP])(i)?B$/u.exec(unit);
+  const power = bytes ? { K: 1, M: 2, G: 3, T: 4, P: 5 }[bytes[1] as "K" | "M" | "G" | "T" | "P"] : undefined;
+  const scale = unit === "" || unit === "%" || unit === "‰" || unit === "x" || unit === "×"
+    || /^(?:USD|EUR|GBP|JPY|SOL|BTC|ETH|USDC)$/u.test(unit) ? 1
+    : unit === "k" || unit === "K" ? 1e3
+      : unit === "M" ? 1e6
+        : unit === "B" || unit === "bn" ? 1e9
+          : unit === "T" ? 1e12
+            : power === undefined ? null : (bytes?.[2] ? 1024 : 1000) ** power;
+  return scale === null ? null : sign * value * scale;
+}
+
+/**
+ * Original row indexes in the order a header asks for. Missing number cells
+ * stay last either way, and ties keep the order the answer wrote.
+ */
+export function tableRowOrder(
+  rows: readonly (readonly string[])[],
+  sort: TableSort | null,
+  numeric: readonly boolean[],
+): readonly number[] {
+  const order = rows.map((_, index) => index);
+  if (sort === null) return order;
+  const numericColumn = numeric[sort.column] === true;
+  order.sort((left, right) => {
+    const compared = compareTableCells(rows[left]?.[sort.column] ?? "", rows[right]?.[sort.column] ?? "", numericColumn, sort.direction);
+    return compared === 0 ? left - right : compared;
+  });
+  return order;
+}
+
+function compareTableCells(left: string, right: string, numeric: boolean, direction: "up" | "down"): number {
+  if (numeric) {
+    const a = numericValue(left);
+    const b = numericValue(right);
+    if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+    if (a === b) return 0;
+    const order = a < b ? -1 : 1;
+    return direction === "up" ? order : -order;
+  }
+  const a = cellValue(left);
+  const b = cellValue(right);
+  if (a.length === 0 || b.length === 0) return a.length === b.length ? 0 : a.length === 0 ? 1 : -1;
+  if (a === b) return 0;
+  const order = a < b ? -1 : 1;
+  return direction === "up" ? order : -order;
+}
+
+/** A markdown table as CSV: marks dropped, then the same quoting as displayTableCsv. */
+export function markdownTableCsv(
+  header: readonly string[],
+  rows: readonly (readonly string[])[],
+  columns?: number,
+): string {
+  let width = columns ?? header.length;
+  if (columns === undefined) for (const row of rows) if (row.length > width) width = row.length;
+  if (width === 0) return "";
+  const labels = Array.from({ length: width }, (_, index) => cellValue(header[index] ?? ""));
+  const records = rows.map((row) => {
+    const record: Record<string, string> = {};
+    for (let index = 0; index < width; index += 1) record[`c${index}`] = cellValue(row[index] ?? "");
+    return record;
+  });
+  const table: DisplayTable = {
+    version: 1,
+    title: "Table",
+    columns: labels.map((label, index) => ({ key: `c${index}`, label })),
+    rows: records,
+  };
+  return displayTableCsv(table);
+}
+
+function copyTableCsv(text: string, onCopied: () => void): void {
+  const write = window.agenc?.clipboardWrite;
+  if (!write) return;
+  void write(text).then(() => onCopied()).catch(() => {});
+}
+
+function CopyCsvButton({ text }: { readonly text: string }): ReactNode {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button type="button" onClick={() => copyTableCsv(text, () => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    })}>{copied ? "Copied" : "Copy CSV"}</button>
+  );
+}
+
 /**
  * Every row is padded out to the widest row's column count, so a table
  * with a wide header but narrow body rows multiplies far past what its
@@ -676,6 +837,158 @@ const TABLE_MAX_CELLS = 40_000;
 /** Cells the rest of one message's tables may still build. */
 interface TableBudget {
   remaining: number;
+}
+
+interface MarkdownGrid {
+  readonly header: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly order: readonly number[];
+  readonly columns: number;
+  readonly hasHeader: boolean;
+  readonly alignOf: (column: number) => CellAlign;
+  readonly classOf: (column: number, text?: string) => string | undefined;
+  readonly keyPrefix: string;
+  readonly start: number;
+  readonly options: InlineOptions;
+  /** Set on the large view, where each header is a button. The inline table leaves this off. */
+  readonly sort?: TableSort | null;
+  readonly onSort?: (column: number) => void;
+}
+
+function markdownGrid({
+  header, rows, order, columns, hasHeader, alignOf, classOf, keyPrefix, start, options, sort = null, onSort,
+}: MarkdownGrid): ReactNode {
+  const sortable = onSort !== undefined;
+  return (
+    <table>
+      {(hasHeader || sortable) && (
+        <thead>
+          <tr>
+            {Array.from({ length: columns }, (_, column) => {
+              const label = header[column] ?? "";
+              const plain = cellValue(label);
+              const direction = sort?.column === column ? sort.direction : null;
+              return (
+                <th key={column} className={classOf(column)} style={{ textAlign: alignOf(column) }}
+                  scope={sortable ? "col" : undefined}
+                  aria-sort={sortable ? direction === "up" ? "ascending" : direction === "down" ? "descending" : "none" : undefined}>
+                  {sortable ? (
+                    <button type="button" className="md-sort" onClick={() => onSort(column)}
+                      aria-label={plain.length === 0 ? `Sort column ${column + 1}` : undefined}>
+                      {plain}
+                      {direction !== null && <span aria-hidden="true">{direction === "up" ? " ↑" : " ↓"}</span>}
+                    </button>
+                  ) : renderInline(label, `${keyPrefix}-th-${start}-${column}`, options)}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+      )}
+      <tbody>
+        {order.map((source) => {
+          const row = rows[source] ?? [];
+          return (
+            <tr key={source}>
+              {Array.from({ length: columns }, (_, column) => (
+                <td key={column} className={classOf(column, row[column] ?? "")} style={{ textAlign: alignOf(column) }}>
+                  {renderInline(row[column] ?? "", `${keyPrefix}-td-${start}-${source}-${column}`, options)}
+                </td>
+              ))}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * The large table, opened like a picture (PictureViewer): a modal dialog, Escape
+ * cancels it, and focus returns to the Open button that opened it.
+ */
+function TableViewer({
+  header, rows, columns, numeric, alignOf, classOf, keyPrefix, start, options, opener, onClose,
+}: {
+  readonly header: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly columns: number;
+  readonly numeric: readonly boolean[];
+  readonly alignOf: (column: number) => CellAlign;
+  readonly classOf: (column: number, text?: string) => string | undefined;
+  readonly keyPrefix: string;
+  readonly start: number;
+  readonly options: InlineOptions;
+  readonly opener: { readonly current: HTMLButtonElement | null };
+  readonly onClose: () => void;
+}): ReactNode {
+  useBrowserSuspension(true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [sort, setSort] = useState<TableSort | null>(null);
+  const order = tableRowOrder(rows, sort, numeric);
+  const shown = order.map((index) => rows[index] ?? []);
+  useEffect(() => {
+    const element = dialog.current;
+    const returnFocus = opener.current;
+    element?.showModal();
+    closeButton.current?.focus();
+    return () => {
+      element?.close();
+      if (returnFocus?.isConnected) returnFocus.focus();
+    };
+  }, [opener]);
+  return createPortal(
+    <dialog className="tl-viewer md-table-view" ref={dialog} aria-label="Table"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      <header className="tl-viewer-bar">
+        <strong className="tl-viewer-title">Table</strong>
+        <CopyCsvButton text={markdownTableCsv(header, shown, columns)} />
+        <button type="button" ref={closeButton} title="Close (Esc)" aria-label="Close table" onClick={onClose}>close</button>
+      </header>
+      <div className="md-table-view-body" tabIndex={0} aria-label="Table contents">
+        {markdownGrid({
+          header, rows, order, columns, hasHeader: true, alignOf, classOf, keyPrefix, start, options, sort, onSort: (column) => setSort((current) => cycleTableSort(current, column)),
+        })}
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
+
+/** Copy and Open under one answer table. Open's button is where Escape puts focus back. */
+function TableActions({
+  header, rows, columns, numeric, alignOf, classOf, keyPrefix, start, options,
+}: {
+  readonly header: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+  readonly columns: number;
+  readonly numeric: readonly boolean[];
+  readonly alignOf: (column: number) => CellAlign;
+  readonly classOf: (column: number, text?: string) => string | undefined;
+  readonly keyPrefix: string;
+  readonly start: number;
+  readonly options: InlineOptions;
+}): ReactNode {
+  const openButton = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="md-table-actions">
+      <CopyCsvButton text={markdownTableCsv(header, rows, columns)} />
+      <button type="button" ref={openButton} onClick={() => setOpen(true)}>Open</button>
+      {open && (
+        <TableViewer header={header} rows={rows} columns={columns} numeric={numeric}
+          alignOf={alignOf} classOf={classOf} keyPrefix={`${keyPrefix}-view`} start={start} options={options}
+          opener={openButton} onClose={() => setOpen(false)} />
+      )}
+    </div>
+  );
 }
 
 function renderTable(
@@ -726,53 +1039,26 @@ function renderTable(
     return options.look && text.length > 0 && text.length <= 24 && !/\s/.test(text) ? "md-word" : undefined;
   };
   // A stats table often ships with an empty header row; an empty band on
-  // top reads as a rendering fault, so drop it.
+  // top reads as a rendering fault, so drop it. The large view still offers
+  // a header so those columns can be sorted.
   const hasHeader = header.some((cell) => cell.length > 0);
-  const table = (
-    <table>
-      {hasHeader && (
-        <thead>
-          <tr>
-            {Array.from({ length: columns }, (_, column) => (
-              <th key={column} className={classOf(column)} style={{ textAlign: alignOf(column) }}>
-                {renderInline(
-                  header[column] ?? "",
-                  `${keyPrefix}-th-${start}-${column}`,
-                  options,
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-      )}
-      <tbody>
-        {rows.map((row, rowIndex) => (
-          <tr key={rowIndex}>
-            {Array.from({ length: columns }, (_, column) => (
-              <td key={column} className={classOf(column, row[column] ?? "")} style={{ textAlign: alignOf(column) }}>
-                {renderInline(
-                  row[column] ?? "",
-                  `${keyPrefix}-td-${start}-${rowIndex}-${column}`,
-                  options,
-                )}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
+  const grid = markdownGrid({
+    header, rows, order: rows.map((_, index) => index), columns, hasHeader, alignOf, classOf, keyPrefix, start, options,
+  });
   return {
     next: cursor,
     // The look scrolls the table in an inner box (its edges fade), inside the column; the outer keeps
-    // its class, which the stream motion counts as one block.
+    // its class, which the stream motion counts as one block. Copy and Open live in that block, but
+    // not in its counted text (TableActions is a component, so the stream length stays the cells).
     node: options.look ? (
       <div className="md-table-wrap" key={`${keyPrefix}-table-${start}`}>
-        <div className="md-table-scroll">{table}</div>
+        <div className="md-table-scroll">{grid}</div>
+        <TableActions header={header} rows={rows} columns={columns} numeric={numbers ?? []}
+          alignOf={alignOf} classOf={classOf} keyPrefix={keyPrefix} start={start} options={options} />
       </div>
     ) : (
       <div className="md-table-wrap" key={`${keyPrefix}-table-${start}`}>
-        {table}
+        {grid}
       </div>
     ),
   };

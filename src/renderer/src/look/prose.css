@@ -3,8 +3,8 @@
 /* How an answer's markdown reads in the timeline: 14 px prose on 22 px lines, blocks 12 px apart,
    quiet links, raised pills for inline code, borderless tables with hairlines between rows, and
    raised code blocks with a slim header. Markup that only the look has (Markdown.tsx, behind
-   useProseLook): the file icon in a file link, nested lists, `md-num` on number columns and the
-   `.md-table-scroll` box inside `.md-table-wrap`. */
+   useProseLook): the file icon in a file link, nested lists, `md-num` on number columns, the
+   `.md-table-scroll` box inside `.md-table-wrap`, and Copy CSV / Open under that table. */
 
 /* token proposal: values the SPEC leaves open, for the lead to merge into tokens.css. */
 :root.tl-look {
@@ -220,6 +220,82 @@
 /* A cell that is one short word (Markdown.tsx) stays on one line. */
 :root.tl-look .timeline-transcript-row .md .md-table-wrap .md-word {
   white-space: nowrap;
+}
+
+/* Copy CSV and Open, under the table and inside the block the stream counts. */
+:root.tl-look .timeline-transcript-row .md .md-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--look-control-gap);
+  margin-top: var(--look-actions-gap);
+}
+:root.tl-look .timeline-transcript-row .md .md-table-actions button {
+  min-height: var(--look-control);
+  padding: 0 8px;
+  border-radius: var(--look-radius-sm);
+  color: var(--look-ink-2);
+  font-size: var(--look-meta);
+  line-height: var(--look-meta-line);
+}
+:root.tl-look .timeline-transcript-row .md .md-table-actions button:hover {
+  background: var(--look-raised);
+  color: var(--look-ink);
+}
+:root.tl-look .timeline-transcript-row .md .md-table-actions button:focus-visible {
+  outline: var(--look-focus-ring);
+  outline-offset: 1px;
+}
+
+/* The large table. The shell is the picture viewer's dialog (tl-viewer); the body scrolls
+   on its own so a picture's pan rules (touch-action: none) do not apply. */
+:root.tl-look dialog.md-table-view {
+  color: var(--look-ink);
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+}
+:root.tl-look dialog.md-table-view .md-table-view-body {
+  height: min(70vh, 720px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--look-page);
+}
+:root.tl-look dialog.md-table-view table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+}
+:root.tl-look dialog.md-table-view :is(th, td) {
+  padding: var(--look-cell-pad-y) calc(var(--look-cell-gap) / 2);
+  border-bottom: var(--look-hairline) solid var(--look-line);
+  vertical-align: baseline;
+}
+:root.tl-look dialog.md-table-view th {
+  padding: 0;
+  font-weight: 600;
+  border-bottom-color: var(--look-line-strong);
+}
+:root.tl-look dialog.md-table-view tbody tr:last-child :is(th, td) { border-bottom: 0; }
+:root.tl-look dialog.md-table-view .md-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root.tl-look dialog.md-table-view .md-word { white-space: nowrap; }
+:root.tl-look dialog.md-table-view .md-sort {
+  display: block;
+  width: 100%;
+  min-height: var(--look-control);
+  padding: var(--look-cell-pad-y) calc(var(--look-cell-gap) / 2);
+  border-radius: 0;
+  font: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  text-align: inherit;
+  background: none;
+}
+:root.tl-look dialog.md-table-view .md-sort:hover { background: var(--look-raised); }
+:root.tl-look dialog.md-table-view .md-sort:focus-visible {
+  outline: var(--look-focus-ring);
+  outline-offset: 1px;
 }
 
 /* ── Code blocks ─────────────────────────────────────────────────────── */
