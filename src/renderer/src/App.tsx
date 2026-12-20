@@ -119,6 +119,7 @@ import {
   sidebarWorkspaceLabel,
   stableSidebarWorkspaceOrder,
 } from "./sidebarModel.js";
+import { AppShortcuts } from "./components/ShortcutSheet.js";
 import type { SettingsSection } from "./components/SettingsView.js";
 import { SearchPalette } from "./components/SearchPalette.js";
 import { OpenSourceNoticesDialog } from "./components/InfoDialogs.js";
@@ -6092,6 +6093,7 @@ export function App({
           onClose={() => setSearchOpen(false)}
         />
       )}
+      <AppShortcuts settings={settings} />
       {globalPicker && !(activeSession && sessionMeta[activeSession.sessionId]?.routineId) && (
         <ModelPickerDialog
           providerName={activeChips.providerName}
