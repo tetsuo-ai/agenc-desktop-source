@@ -96,6 +96,7 @@ import { cleanIpcError, prefetchSettingsData, setPluginStatus, settingsCache } f
 import { matchesShortcut } from "./shortcutValidation.js";
 import {
   archivedSessionRowIsVisible,
+  beginArchiveUndo,
   confirmedSessionModelIdentity,
   displayTitle,
   hasOldTitle,
@@ -103,6 +104,7 @@ import {
   isLeakedPrefixTitle,
   loadSessionMeta,
   oldTitleMessages,
+  restoreArchivedSession,
   restoredSessionModelIdentity,
   sessionLastInteractionIsGoal,
   sessionRowIsVisible,
@@ -110,7 +112,9 @@ import {
   updateSessionMeta as updatePersistedSessionMeta,
   withAgentTitles,
   withRetitledOldChats,
+  type ArchiveUndoOffer,
   type SessionMeta,
+  type SessionMetaChangeCause,
   type SessionMetaMap,
 } from "./sessionMeta.js";
 import {
@@ -1769,13 +1773,36 @@ export function App({
     setModelSwitchRevision((revision) => revision + 1);
   }, []);
 
+  const [archiveUndo, setArchiveUndo] = useState<ArchiveUndoOffer | null>(null);
   const changeSessionMeta = useCallback(
-    (sessionId: string, patch: SessionMeta) => {
+    (sessionId: string, patch: SessionMeta, cause?: SessionMetaChangeCause) => {
       if (patch.goalRunId !== undefined) goalChatRunIdsRef.current.set(sessionId, patch.goalRunId);
+      // Snapshot the meta the Archive item is about to replace. A failed move
+      // also archives, and that path does not pass this cause.
+      if (cause === "archive" && patch.archived === true) {
+        setArchiveUndo(beginArchiveUndo(persistedSessionMetaRef.current, sessionId, Date.now()));
+      } else if (patch.archived === false) {
+        setArchiveUndo((current) => (current?.sessionId === sessionId ? null : current));
+      }
       setSessionMeta((current) => updateSessionMeta(current, sessionId, patch));
     },
     [],
   );
+  const undoArchive = useCallback((offer: ArchiveUndoOffer) => {
+    setSessionMeta((current) => restoreArchivedSession(current, offer.sessionId, offer.previous));
+    setArchiveUndo((current) => (
+      current !== null && current.sessionId === offer.sessionId && current.shownAt === offer.shownAt
+        ? null
+        : current
+    ));
+  }, []);
+  const dismissArchiveUndo = useCallback((offer: ArchiveUndoOffer) => {
+    setArchiveUndo((current) => (
+      current !== null && current.sessionId === offer.sessionId && current.shownAt === offer.shownAt
+        ? null
+        : current
+    ));
+  }, []);
 
   /**
    * Switch the model of a LIVE session: the daemon stages it and the session
@@ -6049,6 +6076,9 @@ export function App({
         knownWorkspaces={sidebarWorkspaces}
         archivedSessions={archivedSessions}
         onMetaChange={changeSessionMeta}
+        archiveUndo={archiveUndo}
+        onUndoArchive={undoArchive}
+        onDismissArchiveUndo={dismissArchiveUndo}
         onForkSession={forkSession}
         projectCwd={activeProjectCwd}
         pluginsActive={view === "plugins"}

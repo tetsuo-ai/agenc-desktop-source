@@ -215,6 +215,70 @@ export function updateSessionMeta(
   return next;
 }
 
+/** How long the sidebar's "Chat archived" line stays up before it leaves. */
+export const ARCHIVE_UNDO_MS = 6_000;
+
+/** The Archive menu item. Other `archived: true` writes do not ask for Undo. */
+export type SessionMetaChangeCause = "archive";
+
+export interface ArchiveUndoOffer {
+  readonly sessionId: string;
+  /** Meta copied before the archive, so Undo can put that chat back. */
+  readonly previous: SessionMeta;
+  readonly shownAt: number;
+}
+
+function copySessionMeta(meta: SessionMeta | undefined): SessionMeta {
+  if (meta === undefined) return {};
+  const { lineage, ...rest } = meta;
+  return lineage === undefined ? { ...rest } : { ...rest, lineage: { ...lineage } };
+}
+
+/** Copy the chat's meta before `{ archived: true }` is written over it. */
+export function beginArchiveUndo(
+  map: SessionMetaMap,
+  sessionId: string,
+  now: number,
+): ArchiveUndoOffer {
+  return { sessionId, previous: copySessionMeta(map[sessionId]), shownAt: now };
+}
+
+/**
+ * Put the pre-archive meta back. Merging the snapshot would keep
+ * `archived: true`, because that key is not in the copy taken before it.
+ */
+export function restoreArchivedSession(
+  map: SessionMetaMap,
+  sessionId: string,
+  previous: SessionMeta,
+): SessionMetaMap {
+  const restored = copySessionMeta(previous);
+  const next: { [id: string]: SessionMeta } = { ...map };
+  if (Object.keys(restored).length === 0) delete next[sessionId];
+  else next[sessionId] = restored;
+  saveSessionMeta(next);
+  return next;
+}
+
+/** Pointer or keyboard focus on the undo line. Either one keeps it up. */
+export function archiveUndoHeld(pointer: boolean, focus: boolean): boolean {
+  return pointer || focus;
+}
+
+/**
+ * Milliseconds until the line should go. `null` while it is held; `0` once
+ * the six seconds are already up and nothing is holding it.
+ */
+export function archiveUndoDelay(
+  offer: ArchiveUndoOffer,
+  now: number,
+  held: boolean,
+): number | null {
+  if (held) return null;
+  const remaining = offer.shownAt + ARCHIVE_UNDO_MS - now;
+  return remaining > 0 ? remaining : 0;
+}
+
 /**
  * A short title from the first prompt, made here with no model (shared/chatTitle.ts): its main request in about
  * six words, never the whole first line. Empty when the prompt has no words.

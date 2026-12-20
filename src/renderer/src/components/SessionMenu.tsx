@@ -16,6 +16,7 @@ import {
   isLeakedPrefixTitle,
   renamedTitle,
   type SessionMeta,
+  type SessionMetaChangeCause,
 } from "../sessionMeta.js";
 import { sessionLabel } from "../store.js";
 import {
@@ -154,7 +155,11 @@ export function SessionMenu({
   readonly meta: SessionMeta | undefined;
   readonly anchor: MenuAnchor;
   readonly trigger: HTMLElement;
-  readonly onMetaChange: (sessionId: string, patch: SessionMeta) => void;
+  readonly onMetaChange: (
+    sessionId: string,
+    patch: SessionMeta,
+    cause?: SessionMetaChangeCause,
+  ) => void;
   readonly onForkSession: (session: SessionInfo) => void;
   readonly onTerminateSession: (session: SessionInfo) => void;
   /** Reordering only means something inside the sidebar's own list. */
@@ -365,9 +370,12 @@ export function SessionMenu({
               type="button"
               role="menuitem"
               onClick={() => {
-                onMetaChange(session.sessionId, {
-                  archived: meta?.archived !== true,
-                });
+                const archiving = meta?.archived !== true;
+                onMetaChange(
+                  session.sessionId,
+                  { archived: archiving },
+                  archiving ? "archive" : undefined,
+                );
                 onClose();
               }}
             >

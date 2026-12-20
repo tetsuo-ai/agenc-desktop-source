@@ -27,10 +27,20 @@ import type { AppUpdateState } from "../../../shared/appUpdates.js";
 import { sidebarUpdateCard } from "../appUpdatePresentation.js";
 import type { AppUpdateAction } from "../useAppUpdate.js";
 import { formatCount, sessionLabel } from "../store.js";
-import { displayTitle, isLeakedPrefixTitle } from "../sessionMeta.js";
+import {
+  archiveUndoDelay,
+  archiveUndoHeld,
+  displayTitle,
+  isLeakedPrefixTitle,
+} from "../sessionMeta.js";
 import { sessionPr, sessionPrIndicator, sessionPrLabel, type SessionPrRow } from "../sessionPr.js";
 import { useSessionPrs } from "../useSessionPrs.js";
-import type { SessionMeta, SessionMetaMap } from "../sessionMeta.js";
+import type {
+  ArchiveUndoOffer,
+  SessionMeta,
+  SessionMetaChangeCause,
+  SessionMetaMap,
+} from "../sessionMeta.js";
 import {
   buildSidebarModel,
   sidebarWorkspaceLabel,
@@ -479,6 +489,81 @@ function saveStringSet(key: string, values: ReadonlySet<string>): void {
   }
 }
 
+/**
+ * "Chat archived" with Undo, at the foot of the sidebar. A later archive
+ * replaces it. It leaves after six seconds unless the pointer or focus is
+ * on it, in which case the same deadline runs once they leave.
+ */
+function ArchiveUndoLine({
+  offer,
+  onUndo,
+  onExpire,
+}: {
+  readonly offer: ArchiveUndoOffer;
+  readonly onUndo: (offer: ArchiveUndoOffer) => void;
+  readonly onExpire: (offer: ArchiveUndoOffer) => void;
+}): ReactNode {
+  const [pointerHeld, setPointerHeld] = useState(false);
+  const [focusHeld, setFocusHeld] = useState(false);
+  const pointerHeldRef = useRef(false);
+  const focusHeldRef = useRef(false);
+  const held = archiveUndoHeld(pointerHeld, focusHeld);
+  const holdPointer = (next: boolean): void => {
+    pointerHeldRef.current = next;
+    setPointerHeld(next);
+  };
+  const holdFocus = (next: boolean): void => {
+    focusHeldRef.current = next;
+    setFocusHeld(next);
+  };
+
+  useEffect(() => {
+    const delay = archiveUndoDelay(offer, Date.now(), held);
+    if (delay === null) return;
+    if (delay === 0) {
+      onExpire(offer);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      // The pointer can land after this timeout was queued. Held means stay.
+      if (archiveUndoHeld(pointerHeldRef.current, focusHeldRef.current)) return;
+      onExpire(offer);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [offer, held, onExpire]);
+
+  return (
+    <div
+      className="archive-undo"
+      onPointerEnter={() => holdPointer(true)}
+      onPointerLeave={() => holdPointer(false)}
+      onFocus={() => holdFocus(true)}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        holdFocus(false);
+      }}
+    >
+      <span
+        key={`${offer.sessionId}:${offer.shownAt}`}
+        className="archive-undo-label"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        Chat archived
+      </span>
+      <button
+        className="archive-undo-action"
+        type="button"
+        onClick={() => onUndo(offer)}
+      >
+        Undo
+      </button>
+    </div>
+  );
+}
+
 /** Most recently opened (or created, if never reopened) first, same idea as Recents. */
 function archivedActivityTimestamp(
   session: SessionInfo,
@@ -508,6 +593,9 @@ export const Sidebar = memo(function Sidebar({
   knownWorkspaces,
   archivedSessions = EMPTY_ARCHIVED_SESSIONS,
   onMetaChange,
+  archiveUndo = null,
+  onUndoArchive,
+  onDismissArchiveUndo,
   onForkSession,
   onOpenSettings,
   appUpdate,
@@ -557,7 +645,15 @@ export const Sidebar = memo(function Sidebar({
    * happily file one into Pinned, a project or Recents.
    */
   readonly archivedSessions?: readonly SessionInfo[];
-  readonly onMetaChange: (sessionId: string, patch: SessionMeta) => void;
+  readonly onMetaChange: (
+    sessionId: string,
+    patch: SessionMeta,
+    cause?: SessionMetaChangeCause,
+  ) => void;
+  /** Set after Archive. A second archive replaces this offer. */
+  readonly archiveUndo?: ArchiveUndoOffer | null;
+  readonly onUndoArchive?: (offer: ArchiveUndoOffer) => void;
+  readonly onDismissArchiveUndo?: (offer: ArchiveUndoOffer) => void;
   readonly onForkSession: (session: SessionInfo) => void;
   readonly onOpenSettings: () => void;
   readonly appUpdate?: AppUpdateState | null;
@@ -833,7 +929,11 @@ export const Sidebar = memo(function Sidebar({
     return layout;
   };
 
-  const changeSessionMeta = (sessionId: string, patch: SessionMeta): void => {
+  const changeSessionMeta = (
+    sessionId: string,
+    patch: SessionMeta,
+    cause?: SessionMetaChangeCause,
+  ): void => {
     const wasPinned = sessionMeta[sessionId]?.pinned === true;
     if (typeof patch.pinned === "boolean" && patch.pinned !== wasPinned) {
       // Take the First frame at the moment of the action. A cached rect can be
@@ -848,7 +948,7 @@ export const Sidebar = memo(function Sidebar({
       movingSessionIdRef.current = sessionId;
       focusSessionMenuAfterMoveRef.current = sessionId;
     }
-    onMetaChange(sessionId, patch);
+    onMetaChange(sessionId, patch, cause);
   };
 
   useLayoutEffect(() => {
@@ -1451,6 +1551,13 @@ export const Sidebar = memo(function Sidebar({
       )}
 
       <footer className="side-bottom">
+        {archiveUndo !== null && onUndoArchive !== undefined && onDismissArchiveUndo !== undefined && (
+          <ArchiveUndoLine
+            offer={archiveUndo}
+            onUndo={onUndoArchive}
+            onExpire={onDismissArchiveUndo}
+          />
+        )}
         {/* An update installing stops Core on purpose and the app refuses to
             reconnect until it is done: the update card says what is happening. */}
         {status !== "connected" && appUpdate?.status !== "installing" && (
