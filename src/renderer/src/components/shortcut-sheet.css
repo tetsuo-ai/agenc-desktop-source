@@ -1,0 +1,107 @@
+.shortcut-sheet-trigger,
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shortcut-keys {
+  font-size: 12px;
+}
+
+.shortcut-keys .kbd-combo {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+dialog.shortcut-sheet {
+  width: min(940px, 100%);
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  -webkit-app-region: no-drag;
+}
+
+.shortcut-sheet-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2 * var(--modal-viewport-gap, 24px) - 2px);
+}
+
+.shortcut-sheet header,
+.shortcut-sheet dl > div {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shortcut-sheet header {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-sheet h2,
+.shortcut-sheet h3,
+.shortcut-sheet dl,
+.shortcut-sheet dd {
+  margin: 0;
+}
+
+.shortcut-sheet h2 {
+  font-size: 18px;
+}
+
+.shortcut-sheet h3 {
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+
+.shortcut-sheet-list {
+  padding: 20px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+}
+
+.shortcut-sheet-columns {
+  columns: 370px 2;
+  column-gap: 36px;
+}
+
+.shortcut-sheet section {
+  break-inside: avoid;
+  padding-bottom: 20px;
+}
+
+.shortcut-sheet dl > div {
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 0;
+}
+
+.shortcut-sheet dl > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.shortcut-sheet dd {
+  flex-shrink: 0;
+  max-width: 58%;
+  text-align: right;
+}
+
+@media (max-width: 440px) {
+  .shortcut-sheet dl > div {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .shortcut-sheet dd {
+    max-width: 100%;
+  }
+}
