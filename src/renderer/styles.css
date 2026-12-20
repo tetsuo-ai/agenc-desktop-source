@@ -5275,6 +5275,18 @@ html.code-wrap .md pre {
   word-break: break-word;
 }
 
+/* One block's Wrap button. Beats the app-wide rule and the timeline's always-wrap. */
+html .md .code-block.code-wrap-on > pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+html .md .code-block.code-wrap-off > pre {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
 html.code-wrap .diff-line {
   white-space: pre-wrap;
 }
@@ -5293,6 +5305,8 @@ html.code-linenos .md pre .code-line::before {
   color: var(--text-secondary);
   opacity: 0.6;
   user-select: none;
+  /* One number per source line. A soft wrap stays inside .code-line, so it does not gain another. */
+  white-space: pre;
 }
 
 /* ── Paired segmented control (black status + white action) ────────── */

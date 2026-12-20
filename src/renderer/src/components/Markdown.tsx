@@ -303,11 +303,54 @@ function CopiedIcon(): ReactNode {
   );
 }
 
+/**
+ * Whether one code block wraps. `code-wrap` on the document element is
+ * Settings > Appearance > Wrap long lines. `override` is that block's Wrap
+ * button; null follows the setting.
+ */
+export function codeBlockWrapped(rootClassName: string, override: boolean | null): boolean {
+  if (override !== null) return override;
+  return rootClassName.split(/\s+/).includes("code-wrap");
+}
+
+/** The Wrap button's next choice. null means follow the setting again. */
+export function nextCodeWrapOverride(rootClassName: string, wrapped: boolean): boolean | null {
+  const next = !wrapped;
+  return next === codeBlockWrapped(rootClassName, null) ? null : next;
+}
+
+function documentRootClass(): string {
+  return typeof document === "undefined" ? "" : document.documentElement.className;
+}
+
+const rootClassListeners = new Set<() => void>();
+let rootClassObserver: MutationObserver | null = null;
+
+function subscribeRootClass(listener: () => void): () => void {
+  if (typeof document === "undefined" || typeof MutationObserver === "undefined") return () => {};
+  rootClassListeners.add(listener);
+  if (rootClassObserver === null) {
+    rootClassObserver = new MutationObserver(() => {
+      for (const notify of rootClassListeners) notify();
+    });
+    rootClassObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  }
+  return () => {
+    rootClassListeners.delete(listener);
+    if (rootClassListeners.size === 0 && rootClassObserver !== null) {
+      rootClassObserver.disconnect();
+      rootClassObserver = null;
+    }
+  };
+}
+
 function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessionId, runKey, runPlatform, terminalAvailable, runShells, allowRun = true }: {
   code: string; lang?: string; plain?: boolean; streamingCode?: boolean; runSessionId?: string; runKey?: string;
   runPlatform?: string; terminalAvailable?: boolean; runShells?: Record<string, { available: boolean; reason?: string }>; allowRun?: boolean;
 }): ReactNode {
   const [copied, setCopied] = useState(false);
+  const [wrapOverride, setWrapOverride] = useState<boolean | null>(null);
+  const rootClass = useSyncExternalStore(subscribeRootClass, documentRootClass, documentRootClass);
   const run = useSyncExternalStore(
     (listener) => runKey ? subscribeBlockRun(runKey, listener) : () => {},
     () => runKey ? blockRuns.get(runKey) ?? null : null,
@@ -320,6 +363,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
   const runnable = allowRun && !plain && !!runSessionId && !!runKey && terminalAvailable === true && shellTags.includes(lang?.trim().toLowerCase() ?? "");
   const header = useContext(TimelineAnswerContext) || runnable;
   const look = useProseLook();
+  const wrapped = codeBlockWrapped(rootClass, wrapOverride);
   const copyLabel = copied ? "Copied" : "Copy";
   const unsafe = unsafeRunText(code);
   // Unknown availability (not reported yet, or an older bridge) leaves Run
@@ -354,7 +398,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
     ? null : highlightLines(code, language, plain), [code, language, plain, streamingCode]);
   const preview = streamingCode && code.length <= LABELED_HIGHLIGHT_MAX_LENGTH && !hasMoreLinesThan(code, 128) ? code.split("\n") : null;
   return (
-    <div className={`code-block${runnable ? " has-run" : header ? " has-header" : ""}`}>
+    <div className={`code-block${runnable ? " has-run" : header ? " has-header" : ""}${look ? (wrapped ? " code-wrap-on" : " code-wrap-off") : ""}`}>
       {header && <div className="code-header">
         <span className="code-header-language">{label || lang || "text"}</span>
         <div className="code-actions">
@@ -367,6 +411,7 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
                 updateRun({ ...result, text: "", running: true, startedAt });
               }).catch((error: unknown) => updateRun({ text: "", running: false, error: String(error), startedAt }));
             }}>Run</button></span>}
+          {look && <button className="code-wrap" aria-pressed={wrapped} title="Wrap long lines" onClick={() => setWrapOverride(nextCodeWrapOverride(rootClass, wrapped))}>Wrap</button>}
           <button className="code-copy" {...(look ? { "aria-label": copyLabel, title: copyLabel } : {})} onClick={() => {
             void navigator.clipboard.writeText(code).then(() => {
               setCopied(true);

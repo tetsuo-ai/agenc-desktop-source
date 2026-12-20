@@ -241,7 +241,7 @@
   line-height: var(--look-meta-line);
 }
 :root.tl-look .timeline-transcript-row .md .code-header .code-actions { gap: var(--look-control-gap); }
-:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run) {
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run, .code-wrap) {
   height: var(--look-control);
   min-width: var(--look-control);
   margin: 0;
@@ -261,21 +261,25 @@
   width: var(--look-icon);
   height: var(--look-icon);
 }
-:root.tl-look .timeline-transcript-row .md .code-header .code-run {
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-run, .code-wrap) {
   padding: 0 calc(var(--look-control) / 4);
 }
-:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run):hover:not(:disabled) {
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run, .code-wrap):hover:not(:disabled) {
   background: var(--look-code-hover);
   color: var(--look-ink);
 }
-:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run):active:not(:disabled) {
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run, .code-wrap):active:not(:disabled) {
   background: var(--look-code-hover);
   color: var(--look-ink);
   transform: scale(0.94);
 }
-:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run):focus-visible {
+:root.tl-look .timeline-transcript-row .md .code-header :is(.code-copy, .code-run, .code-wrap):focus-visible {
   outline: var(--look-focus-ring);
   outline-offset: calc(var(--look-hairline) * -2);
+}
+:root.tl-look .timeline-transcript-row .md .code-header .code-wrap[aria-pressed="true"] {
+  background: var(--look-code-hover);
+  color: var(--look-ink);
 }
 :root.tl-look .timeline-transcript-row .md .code-header .code-run:disabled { opacity: 0.5; }
 
@@ -289,6 +293,16 @@
   font-family: var(--mono);
   font-size: calc(var(--look-code) + var(--code-font, var(--look-code-setting)) - var(--look-code-setting));
   line-height: var(--look-code-line);
+}
+/* The Wrap button. Beats the timeline rule that wraps every code block, and the app-wide code-wrap rule. */
+:root.tl-look .timeline-transcript-row .md .code-block.code-wrap-on > pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+:root.tl-look .timeline-transcript-row .md .code-block.code-wrap-off > pre {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 :root.tl-look .timeline-transcript-row .md .code-block:not(.has-header, .has-run) > pre {
   padding-top: var(--look-code-pad-y);
