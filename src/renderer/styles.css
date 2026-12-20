@@ -18560,6 +18560,9 @@ html.theme-dark :is(.tl-part, .tl-usage, .tl-viewer) { --tl-added: #8ae5a6; --tl
 .tl-command .tl-head code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; min-width: 0; }
 .tl-terminal { margin: 0; padding: 12px; max-height: 260px; overflow: auto; background: var(--term-bg); color: var(--term-fg); font: 12px/1.6 var(--mono); white-space: pre; tab-size: 4; }
 .tl-command footer, .tl-output-dropped { padding: 6px 12px; font-size: 12px; }
+.tl-command-body { position: relative; }
+.tl-command-copy { position: absolute; top: 4px; right: 14px; z-index: 1; min-height: 24px; padding: 2px 8px; font-size: 11px; color: var(--ui-text-muted); background: var(--ui-surface-1); border: 1px solid var(--ui-border); opacity: .85; }
+.tl-command-copy:hover, .tl-command-copy:focus-visible { opacity: 1; }
 .tl-output-dropped { background: var(--ui-accent-soft); }
 .tl-usage { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; color: var(--tl-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tl-usage summary { cursor: pointer; list-style: none; }
