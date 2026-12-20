@@ -6,6 +6,8 @@
 import { MOTION, motionEnabled } from "../motion.js";
 import { isCustomAgentId } from "../../../shared/outsideAgents.js";
 import { agentLabel, agentLogo, AgentMark } from "./AgentPicker.js";
+import { moveFocus } from "../chatKeyboard.js";
+import { visibleOverlay } from "../typeToComposer.js";
 import { timelineEnabled } from "../timeline.js";
 import {
   memo,
@@ -15,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -51,6 +54,8 @@ import { SESSION_MENU_ID, SessionMenu, sessionRowTitle } from "./SessionMenu.js"
 import { SidebarProfileMenu } from "./SidebarProfileMenu.js";
 import { SidebarUpdateCard } from "./SidebarUpdateCard.js";
 
+// Disclosures leave their children mounted during the closing animation.
+const SIDEBAR_ROWS = '.project-toggle, .session-item-main:not([aria-hidden="true"] *, [inert] *)';
 const PROJECT_SESSION_LIMIT = 5;
 const RECENT_SESSION_LIMIT = 8;
 const EMPTY_ARCHIVED_SESSIONS: readonly SessionInfo[] = [];
@@ -444,6 +449,7 @@ function ActivityRow({
 }
 
 type MenuState = {
+  readonly rename: boolean;
   readonly session: SessionInfo;
   readonly top: number;
   readonly left: number;
@@ -999,7 +1005,7 @@ export const Sidebar = memo(function Sidebar({
   };
 
   // Stable: every memoized row receives this same function.
-  const openMenu = useCallback((session: SessionInfo, anchor: HTMLElement): void => {
+  const openMenu = useCallback((session: SessionInfo, anchor: HTMLElement, rename = false): void => {
     const rect = anchor.getBoundingClientRect();
     setProjectMenu(null);
     setMenu((current) =>
@@ -1007,12 +1013,42 @@ export const Sidebar = memo(function Sidebar({
         ? null
         : {
             session,
+            rename,
             top: rect.bottom + 4,
             left: rect.right + 6,
             trigger: anchor,
           },
     );
   }, []);
+
+  const onSessionListKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
+    const row = event.target;
+    if (!(row instanceof HTMLButtonElement) || !row.matches(SIDEBAR_ROWS) ||
+        event.defaultPrevented || event.nativeEvent.isComposing || event.altKey ||
+        event.ctrlKey || event.metaKey || event.shiftKey || menu || projectMenu) return;
+    if (!["ArrowUp", "ArrowDown", "Home", "End", "ArrowLeft", "ArrowRight", "F2"].includes(event.key) ||
+        visibleOverlay()) return;
+
+    if (event.key === "F2") {
+      const id = row.closest<HTMLElement>("[data-session-id]")?.dataset.sessionId;
+      if (!id) return;
+      const session = sessions.find(item => item.sessionId === id) ??
+        archivedSessions.find(item => item.sessionId === id);
+      if (session) {
+        event.preventDefault();
+        openMenu(session, row, true);
+      }
+      return;
+    }
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      if (!row.matches(".project-toggle")) return;
+      event.preventDefault();
+      // Reuse the click path for persistence and project focus.
+      if ((row.getAttribute("aria-expanded") === "true") !== (event.key === "ArrowRight")) row.click();
+      return;
+    }
+    moveFocus(event, event.currentTarget, SIDEBAR_ROWS);
+  };
 
   const openProjectMenu = (
     project: SidebarProject,
@@ -1255,7 +1291,7 @@ export const Sidebar = memo(function Sidebar({
             </button>}
           </nav>
 
-          <nav ref={sideScrollRef} className="side-scroll" aria-label="Sessions">
+          <nav ref={sideScrollRef} className="side-scroll" aria-label="Sessions" onKeyDown={onSessionListKeyDown}>
         {model.pinned.length > 0 && (
           <section className="sidebar-section pinned-section" aria-labelledby="sidebar-pinned-label">
             <h2 className="sidebar-section-label" id="sidebar-pinned-label">
@@ -1489,6 +1525,7 @@ export const Sidebar = memo(function Sidebar({
           meta={menuMeta}
           anchor={{ top: menu.top, left: menu.left }}
           trigger={menu.trigger}
+          startRenaming={menu.rename}
           onMetaChange={changeSessionMeta}
           onForkSession={onForkSession}
           onTerminateSession={onTerminateSession}

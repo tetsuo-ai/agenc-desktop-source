@@ -143,6 +143,7 @@ export function SessionMenu({
   meta,
   anchor,
   trigger,
+  startRenaming,
   onMetaChange,
   onForkSession,
   onTerminateSession,
@@ -154,6 +155,7 @@ export function SessionMenu({
   readonly meta: SessionMeta | undefined;
   readonly anchor: MenuAnchor;
   readonly trigger: HTMLElement;
+  readonly startRenaming?: boolean;
   readonly onMetaChange: (sessionId: string, patch: SessionMeta) => void;
   readonly onForkSession: (session: SessionInfo) => void;
   readonly onTerminateSession: (session: SessionInfo) => void;
@@ -162,7 +164,7 @@ export function SessionMenu({
   readonly onClose: () => void;
 }): ReactNode {
   const [deleting, setDeleting] = useState(false);
-  const [prompt, setPrompt] = useState<PromptState>(null);
+  const [prompt, setPrompt] = useState<PromptState>(startRenaming ? "rename" : null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -433,7 +435,7 @@ export function SessionMenu({
           onClose={() => {
             setPrompt(null);
             onClose();
-            if (timelineEnabled()) window.requestAnimationFrame(() => trigger.focus());
+            if (startRenaming || timelineEnabled()) window.requestAnimationFrame(() => trigger.focus());
           }}
         />
       )}
