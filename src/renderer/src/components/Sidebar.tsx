@@ -507,6 +507,7 @@ export const Sidebar = memo(function Sidebar({
   attentionSessions,
   knownWorkspaces,
   archivedSessions = EMPTY_ARCHIVED_SESSIONS,
+  archiveNotice,
   onMetaChange,
   onForkSession,
   onOpenSettings,
@@ -557,6 +558,7 @@ export const Sidebar = memo(function Sidebar({
    * happily file one into Pinned, a project or Recents.
    */
   readonly archivedSessions?: readonly SessionInfo[];
+  readonly archiveNotice?: ReactNode;
   readonly onMetaChange: (sessionId: string, patch: SessionMeta) => void;
   readonly onForkSession: (session: SessionInfo) => void;
   readonly onOpenSettings: () => void;
@@ -1451,6 +1453,7 @@ export const Sidebar = memo(function Sidebar({
       )}
 
       <footer className="side-bottom">
+        {archiveNotice}
         {/* An update installing stops Core on purpose and the app refuses to
             reconnect until it is done: the update card says what is happening. */}
         {status !== "connected" && appUpdate?.status !== "installing" && (
