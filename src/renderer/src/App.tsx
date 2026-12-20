@@ -2096,6 +2096,13 @@ export function App({
   }, [settings]);
 
   useEffect(() => {
+    const media = window.matchMedia("(prefers-contrast: more)");
+    const onChange = (): void => applyTheme(settings);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [settings]);
+
+  useEffect(() => {
     if (!timelineEnabled()) return;
     for (const permission of state.permissions) observeAskEvent({ kind: "permission-request", permission });
     for (const elicitation of state.elicitations) observeAskEvent({ kind: "elicitation-request", elicitation });

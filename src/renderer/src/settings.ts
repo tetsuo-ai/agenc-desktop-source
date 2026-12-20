@@ -45,6 +45,8 @@ export interface AppSettings {
   readonly quickStart: boolean;
   /** Frosted-glass surfaces vs the flat white/gray theme. */
   readonly glassTheme: boolean;
+  /** Saved preference for stronger text, borders, and focus outlines. */
+  readonly higherContrast: boolean;
   /** Coordinated sidebar and chat surfaces, independent of the glass backdrop. */
   readonly interfaceColors: InterfaceColorsId;
   /** Color scheme: follow the OS, or force light/dark. */
@@ -144,6 +146,7 @@ const KEYS = {
   defaultLightMode: "agenc-desktop:light-mode-default",
   quickStart: "agenc-desktop:quick-start",
   glassTheme: "agenc-desktop:theme-glass",
+  higherContrast: "agenc-desktop:higher-contrast",
   interfaceColors: "agenc-desktop:interface-colors",
   darkMode: "agenc-desktop:theme-dark",
   appTheme: "agenc-desktop:app-theme",
@@ -259,6 +262,7 @@ export function loadSettings(): AppSettings {
     defaultLightMode: read(KEYS.defaultLightMode) !== "0",
     quickStart: read(KEYS.quickStart) !== "0",
     glassTheme: read(KEYS.glassTheme) === "1",
+    higherContrast: read(KEYS.higherContrast) === "1",
     appTheme: readAppTheme(),
     interfaceColors,
     uiFontSize: readNumber(KEYS.uiFontSize, 13, 12, 18),
@@ -333,6 +337,7 @@ export function saveSettings(settings: AppSettings): boolean {
     write(KEYS.defaultLightMode, settings.defaultLightMode ? "1" : "0"),
     write(KEYS.quickStart, settings.quickStart ? "1" : "0"),
     write(KEYS.glassTheme, settings.glassTheme ? "1" : "0"),
+    write(KEYS.higherContrast, settings.higherContrast ? "1" : "0"),
     write(KEYS.appTheme, settings.appTheme),
     write(KEYS.interfaceColors, resolveInterfaceColors(settings.interfaceColors)),
     write(KEYS.uiFontSize, String(settings.uiFontSize)),
@@ -432,6 +437,14 @@ export function resolveDark(theme: AppSettings["appTheme"]): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
+function prefersMoreContrast(): boolean {
+  try {
+    return window.matchMedia("(prefers-contrast: more)").matches === true;
+  } catch {
+    return false;
+  }
+}
+
 export function applyTheme(
   settings: Pick<
     AppSettings,
@@ -442,13 +455,15 @@ export function applyTheme(
     | "codeFontSize"
     | "codeWrap"
     | "codeLineNumbers"
-  > & Partial<Pick<AppSettings, "caretStyle" | "interfaceColors">>,
+  > & Partial<Pick<AppSettings, "caretStyle" | "interfaceColors" | "higherContrast">>,
 ): void {
   const root = document.documentElement;
   root.classList.toggle("theme-glass", settings.glassTheme);
   const dark = resolveDark(settings.appTheme);
   root.classList.toggle("theme-dark", dark);
-  applyInterfaceColors(root, settings.interfaceColors, dark);
+  const higherContrast = settings.higherContrast === true || prefersMoreContrast();
+  root.classList.toggle("contrast-more", higherContrast);
+  applyInterfaceColors(root, settings.interfaceColors, dark, higherContrast);
   root.classList.toggle("code-wrap", settings.codeWrap);
   root.classList.toggle("code-linenos", settings.codeLineNumbers);
   root.dataset.palette = settings.palette;

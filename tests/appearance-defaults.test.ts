@@ -69,7 +69,7 @@ describe("Desktop appearance defaults", () => {
     expect(h.root.dataset.palette).toBe("forest");
     expect(h.agenc.setNativeTheme).toHaveBeenCalledExactlyOnceWith("dark");
     expect(h.agenc.setZoomFactor).toHaveBeenCalledExactlyOnceWith(13 / 14);
-    expect(h.matchMedia).not.toHaveBeenCalled();
+    expect(h.matchMedia.mock.calls.map(([query]) => query)).not.toContain("(prefers-color-scheme: dark)");
   });
 
   it.each(["system", "light", "dark"] as const)("keeps saved %s appearance and explicit flat surfaces after reload", appTheme => {

@@ -186,7 +186,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 2px solid rgba(0, 0, 0, 0.35);
+  outline: 2px solid var(--ui-focus, rgba(0, 0, 0, 0.35));
   outline-offset: 1px;
 }
 
@@ -19274,4 +19274,20 @@ html:root .app [data-chat-composer] .composer-inner:has(textarea:focus-visible) 
   letter-spacing: normal;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* Higher contrast is applyTheme's contrast-more class (saved switch or
+   prefers-contrast: more). Preset text and borders are inline; these cover
+   surfaces that keep their own tokens. Off, none of this applies. */
+html.contrast-more .tcore {
+  --text: var(--ui-text);
+  --text-secondary: var(--ui-text-muted);
+  --text-tertiary: var(--ui-text-muted);
+  --border: var(--ui-border);
+}
+html.contrast-more .side-stack {
+  --text-secondary: #989898;
+  --border: #5e5e5e;
+  --border-hover: #767676;
+  --hairline: #5e5e5e;
 }

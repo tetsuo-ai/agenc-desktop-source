@@ -231,6 +231,7 @@ const SUBAGENT_ROWS = settingRows("providers", {
 
 const APPEARANCE_ROWS = settingRows("appearance", {
   theme: { name: "App theme", desc: "Choose light, dark, or follow the system theme.", also: ["dark mode", "light mode", "night", "color scheme"] },
+  higherContrast: { name: "Higher contrast", desc: "Make faint text, borders, and focus outlines easier to see.", also: ["accessibility", "readable"] },
   goalCost: { name: "Show cost in Goals", desc: "Show dollar amounts and estimated costs in Goal views.", also: ["price", "money"] },
   caret: { name: "Writing cursor", desc: "Choose the cursor used in chat.", also: ["caret"] },
   uiSize: { name: "UI size", desc: "Scales the whole interface (14 px = 100%).", also: ["zoom", "scale", "font size", "text size"] },
@@ -1706,6 +1707,13 @@ export function SettingsView({
                       onChange={(value) =>
                         set("appTheme", value as AppSettings["appTheme"])
                       }
+                    />
+                  </Row>
+                  <Row setting={APPEARANCE_ROWS.higherContrast}>
+                    <Switch
+                      label="Higher contrast"
+                      checked={settings.higherContrast}
+                      onChange={(value) => set("higherContrast", value)}
                     />
                   </Row>
                   <Row setting={APPEARANCE_ROWS.goalCost}>

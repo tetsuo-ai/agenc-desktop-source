@@ -90,7 +90,7 @@ export function resolveInterfaceColors(value: unknown): InterfaceColorsId {
 }
 
 /** Only built-in colors reach the DOM; Original restores the existing theme CSS. */
-export function applyInterfaceColors(root: HTMLElement, value: unknown, dark: boolean): void {
+export function applyInterfaceColors(root: HTMLElement, value: unknown, dark: boolean, higherContrast = false): void {
   const id = resolveInterfaceColors(value);
   const colors = INTERFACE_COLORS.find(preset => preset.id === id)![dark ? "dark" : "light"];
   const code = id === "original" ? null : CODE_COLORS[id][dark ? "dark" : "light"];
@@ -127,4 +127,141 @@ export function applyInterfaceColors(root: HTMLElement, value: unknown, dark: bo
     if (id === "original") root.style.removeProperty(property);
     else root.style.setProperty(property, color!);
   }
+  // Inline custom properties beat a stylesheet class, so the boost is written
+  // here and removed again when higher contrast is off.
+  applyContrastPaint(root, colors, id, dark, higherContrast);
+}
+
+/** Text at 7:1, borders and focus at 3:1. Strong and heavy borders stay a step apart. */
+const TEXT_CONTRAST = 7;
+const BORDER_CONTRAST = 3;
+const STRONG_BORDER_CONTRAST = 4.5;
+const HEAVY_BORDER_CONTRAST = 5.5;
+
+/** Look surfaces used beside a preset, so faint look ink still clears on the timeline. */
+const LOOK_SURFACES = {
+  light: ["#ffffff", "#f9f9f9", "#f2f2f2"],
+  dark: ["#171717", "#212121", "#2b2b2b", "#303030"],
+} as const;
+
+const HIGHER_CONTRAST_ONLY = [
+  "--ui-focus",
+  "--ui-input-focus",
+  "--look-ink-2",
+  "--look-ink-3",
+  "--look-line",
+  "--look-line-strong",
+  "--look-line-heavy",
+  "--look-field-line",
+  "--glass-border",
+  "--hairline",
+] as const;
+
+export interface ContrastPaint {
+  readonly text: string;
+  readonly muted: string;
+  readonly border: string;
+  readonly borderStrong: string;
+  readonly focus: string;
+  readonly ink3: string;
+  readonly heavy: string;
+}
+
+function parseHex(hex: string): [number, number, number] {
+  const h = hex.slice(1);
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function channelLuminance(value: number): number {
+  const channel = value / 255;
+  return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+}
+
+function luminance(rgb: readonly number[]): number {
+  return channelLuminance(rgb[0]!) * .2126 + channelLuminance(rgb[1]!) * .7152 + channelLuminance(rgb[2]!) * .0722;
+}
+
+function contrastRatio(foreground: readonly number[], background: readonly number[]): number {
+  const a = luminance(foreground);
+  const b = luminance(background);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+
+function meets(foreground: readonly number[], backgrounds: readonly (readonly number[])[], minimum: number): boolean {
+  return backgrounds.every(background => contrastRatio(foreground, background) >= minimum);
+}
+
+function formatHex(rgb: readonly number[]): string {
+  return "#" + rgb.map(channel => channel.toString(16).padStart(2, "0")).join("");
+}
+
+/** Move `foreground` toward black or white until it clears `minimum` on every background. */
+function boost(foreground: string, backgrounds: readonly string[], minimum: number): string {
+  const fg = parseHex(foreground);
+  const bgs = backgrounds.map(parseHex);
+  if (meets(fg, bgs, minimum)) return foreground;
+  const toward = (target: readonly number[]): string | null => {
+    for (let step = 1; step <= 255; step++) {
+      const mixed = fg.map((channel, index) => Math.round(channel + (target[index]! - channel) * (step / 255)));
+      if (meets(mixed, bgs, minimum)) return formatHex(mixed);
+    }
+    return meets(target, bgs, minimum) ? formatHex(target) : null;
+  };
+  const average = bgs.reduce((sum, background) => sum + luminance(background), 0) / bgs.length;
+  const first = luminance(fg) < average ? [0, 0, 0] : [255, 255, 255];
+  const second = first[0] === 0 ? [255, 255, 255] : [0, 0, 0];
+  return toward(first) ?? toward(second) ?? formatHex(first);
+}
+
+function contrastBackgrounds(colors: InterfaceColors, dark: boolean): string[] {
+  return [colors.chat, colors.sidebar, colors.raised, colors.menu, ...LOOK_SURFACES[dark ? "dark" : "light"]];
+}
+
+/** Unchanged strings when higher contrast is off, so callers can compare tokens. */
+export function contrastPaint(colors: InterfaceColors, higherContrast: boolean, dark: boolean): ContrastPaint {
+  if (!higherContrast) {
+    return {
+      text: colors.text,
+      muted: colors.muted,
+      border: colors.border,
+      borderStrong: colors.borderStrong,
+      focus: colors.accent,
+      ink3: "#8f8f8f",
+      heavy: colors.borderStrong,
+    };
+  }
+  const backgrounds = contrastBackgrounds(colors, dark);
+  return {
+    text: boost(colors.text, backgrounds, TEXT_CONTRAST),
+    muted: boost(colors.muted, backgrounds, TEXT_CONTRAST),
+    border: boost(colors.border, backgrounds, BORDER_CONTRAST),
+    borderStrong: boost(colors.borderStrong, backgrounds, STRONG_BORDER_CONTRAST),
+    focus: boost(colors.accent, backgrounds, BORDER_CONTRAST),
+    ink3: boost("#8f8f8f", backgrounds, TEXT_CONTRAST),
+    heavy: boost(colors.borderStrong, backgrounds, HEAVY_BORDER_CONTRAST),
+  };
+}
+
+function applyContrastPaint(root: HTMLElement, colors: InterfaceColors, id: string, dark: boolean, enabled: boolean): void {
+  if (!enabled) {
+    for (const property of HIGHER_CONTRAST_ONLY) root.style.removeProperty(property);
+    return;
+  }
+  const paint = contrastPaint(colors, true, dark);
+  // Original text that already clears 7:1 stays on the stylesheet, so the
+  // timeline's own ink is not replaced by a second near-black.
+  if (id !== "original" || paint.text !== colors.text) root.style.setProperty("--ui-text", paint.text);
+  root.style.setProperty("--ui-text-muted", paint.muted);
+  root.style.setProperty("--ui-border", paint.border);
+  root.style.setProperty("--ui-border-strong", paint.borderStrong);
+  root.style.setProperty("--ui-focus", paint.focus);
+  root.style.setProperty("--ui-input-focus", paint.muted);
+  root.style.setProperty("--look-ink-2", paint.muted);
+  root.style.setProperty("--look-ink-3", paint.ink3);
+  root.style.setProperty("--look-line", paint.border);
+  root.style.setProperty("--look-line-strong", paint.borderStrong);
+  root.style.setProperty("--look-line-heavy", paint.heavy);
+  root.style.setProperty("--look-field-line", paint.border);
+  root.style.setProperty("--glass-border", paint.border);
+  root.style.setProperty("--hairline", paint.border);
 }
