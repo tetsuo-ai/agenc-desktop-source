@@ -53,6 +53,10 @@ export interface AppSettings {
   readonly uiFontSize: number;
   /** The animated insertion cursor in chat composers. */
   readonly caretStyle: CaretStyle;
+  /** Width of the chat reading column. */
+  readonly chatWidth: ChatWidth;
+  /** Line height of chat prose. */
+  readonly lineSpacing: LineSpacing;
   /** Code font size in px for code blocks, tool output and diffs. */
   readonly codeFontSize: number;
   /** Wrap long code lines instead of horizontal scrolling. */
@@ -121,6 +125,27 @@ export const DEFAULT_SHORTCUT_NEW_SESSION = "CommandOrControl+N";
 export const DEFAULT_SHORTCUT_RECONNECT = "CommandOrControl+R";
 export const DEFAULT_SHORTCUT_MODEL_PICKER = "CommandOrControl+M";
 
+export const CHAT_WIDTHS = [
+  { value: "narrow", label: "Narrow" },
+  { value: "default", label: "Default" },
+  { value: "wide", label: "Wide" },
+  { value: "full", label: "Full" },
+] as const;
+export type ChatWidth = typeof CHAT_WIDTHS[number]["value"];
+export function resolveChatWidth(value: unknown): ChatWidth {
+  return CHAT_WIDTHS.find((width) => width.value === value)?.value ?? "default";
+}
+
+export const LINE_SPACINGS = [
+  { value: "compact", label: "Compact" },
+  { value: "default", label: "Default" },
+  { value: "relaxed", label: "Relaxed" },
+] as const;
+export type LineSpacing = typeof LINE_SPACINGS[number]["value"];
+export function resolveLineSpacing(value: unknown): LineSpacing {
+  return LINE_SPACINGS.find((spacing) => spacing.value === value)?.value ?? "default";
+}
+
 export type PaletteId = "aurora" | "ocean" | "sunset" | "forest" | "mono";
 
 export const PALETTES: readonly { readonly id: PaletteId; readonly label: string }[] = [
@@ -149,6 +174,8 @@ const KEYS = {
   appTheme: "agenc-desktop:app-theme",
   uiFontSize: "agenc-desktop:ui-font-size",
   caretStyle: "agenc-desktop:caret-style",
+  chatWidth: "agenc-desktop:chat-width",
+  lineSpacing: "agenc-desktop:line-spacing",
   codeFontSize: "agenc-desktop:code-font-size",
   codeWrap: "agenc-desktop:code-wrap",
   codeLineNumbers: "agenc-desktop:code-linenos",
@@ -263,6 +290,8 @@ export function loadSettings(): AppSettings {
     interfaceColors,
     uiFontSize: readNumber(KEYS.uiFontSize, 13, 12, 18),
     caretStyle: resolveCaretStyle(read(KEYS.caretStyle)),
+    chatWidth: resolveChatWidth(read(KEYS.chatWidth)),
+    lineSpacing: resolveLineSpacing(read(KEYS.lineSpacing)),
     codeFontSize: readNumber(KEYS.codeFontSize, 12, 10, 18),
     codeWrap: read(KEYS.codeWrap) === "1",
     codeLineNumbers: read(KEYS.codeLineNumbers) === "1",
@@ -337,6 +366,8 @@ export function saveSettings(settings: AppSettings): boolean {
     write(KEYS.interfaceColors, resolveInterfaceColors(settings.interfaceColors)),
     write(KEYS.uiFontSize, String(settings.uiFontSize)),
     write(KEYS.caretStyle, resolveCaretStyle(settings.caretStyle)),
+    write(KEYS.chatWidth, resolveChatWidth(settings.chatWidth)),
+    write(KEYS.lineSpacing, resolveLineSpacing(settings.lineSpacing)),
     write(KEYS.codeFontSize, String(settings.codeFontSize)),
     write(KEYS.codeWrap, settings.codeWrap ? "1" : "0"),
     write(KEYS.codeLineNumbers, settings.codeLineNumbers ? "1" : "0"),
@@ -442,7 +473,7 @@ export function applyTheme(
     | "codeFontSize"
     | "codeWrap"
     | "codeLineNumbers"
-  > & Partial<Pick<AppSettings, "caretStyle" | "interfaceColors">>,
+  > & Partial<Pick<AppSettings, "caretStyle" | "interfaceColors" | "chatWidth" | "lineSpacing">>,
 ): void {
   const root = document.documentElement;
   root.classList.toggle("theme-glass", settings.glassTheme);
@@ -453,6 +484,8 @@ export function applyTheme(
   root.classList.toggle("code-linenos", settings.codeLineNumbers);
   root.dataset.palette = settings.palette;
   root.dataset.caretStyle = resolveCaretStyle(settings.caretStyle);
+  root.dataset.chatWidth = resolveChatWidth(settings.chatWidth);
+  root.dataset.lineSpacing = resolveLineSpacing(settings.lineSpacing);
   // macOS renders the window's vibrancy in the system appearance, so it has
   // to be told which one the app is using or a light theme sits on a dark
   // blur.

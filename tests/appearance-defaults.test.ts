@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-import { applyTheme, loadSettings, resolveDark, saveSettings } from "../src/renderer/src/settings.js";
+import { applyTheme, CHAT_WIDTHS, LINE_SPACINGS, loadSettings, resolveDark, saveSettings } from "../src/renderer/src/settings.js";
 import { CARET_STYLES } from "../src/renderer/src/caretStyle.js";
 
 function setup(saved: Record<string, string> = {}, systemDark = false) {
@@ -36,6 +36,40 @@ describe("Desktop appearance defaults", () => {
     expect(loadSettings().caretStyle).toBe(value);
     applyTheme(loadSettings());
     expect(h.root.dataset.caretStyle).toBe(value);
+  });
+
+  it("defaults chat width and line spacing to today's column and line height", () => {
+    const h = setup();
+    expect(loadSettings()).toMatchObject({ chatWidth: "default", lineSpacing: "default" });
+    applyTheme(loadSettings());
+    expect(h.root.dataset.chatWidth).toBe("default");
+    expect(h.root.dataset.lineSpacing).toBe("default");
+  });
+
+  it.each(CHAT_WIDTHS)("persists and applies the $label chat width", ({ value }) => {
+    const h = setup();
+    expect(saveSettings({ ...loadSettings(), chatWidth: value })).toBe(true);
+    expect(loadSettings().chatWidth).toBe(value);
+    applyTheme(loadSettings());
+    expect(h.root.dataset.chatWidth).toBe(value);
+  });
+
+  it.each(LINE_SPACINGS)("persists and applies the $label line spacing", ({ value }) => {
+    const h = setup();
+    expect(saveSettings({ ...loadSettings(), lineSpacing: value })).toBe(true);
+    expect(loadSettings().lineSpacing).toBe(value);
+    applyTheme(loadSettings());
+    expect(h.root.dataset.lineSpacing).toBe(value);
+  });
+
+  it.each(["", "unknown", "720"])("falls back to default for invalid chat width %s", value => {
+    setup({ "agenc-desktop:chat-width": value });
+    expect(loadSettings().chatWidth).toBe("default");
+  });
+
+  it.each(["", "unknown", "22"])("falls back to default for invalid line spacing %s", value => {
+    setup({ "agenc-desktop:line-spacing": value });
+    expect(loadSettings().lineSpacing).toBe("default");
   });
 
   it.each(["", "unknown", "3"])("falls back to underline for invalid cursor %s", value => {
