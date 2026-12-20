@@ -33,6 +33,7 @@ import { useSessionPrs } from "../useSessionPrs.js";
 import type { SessionMeta, SessionMetaMap } from "../sessionMeta.js";
 import {
   buildSidebarModel,
+  groupRecentSessions,
   sidebarWorkspaceLabel,
   type SidebarProject,
 } from "../sidebarModel.js";
@@ -617,6 +618,20 @@ export const Sidebar = memo(function Sidebar({
     () => new Set(),
   );
   const [showAllRecents, setShowAllRecents] = useState(false);
+  // Refresh an open list across midnight even if no chat activity occurs.
+  const [recentDay, setRecentDay] = useState(() => new Date());
+  useEffect(() => {
+    if (!recentsOpen) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      const now = new Date();
+      setRecentDay(now);
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(refresh, next.getTime() - now.getTime());
+    };
+    refresh();
+    return () => clearTimeout(timer);
+  }, [recentsOpen]);
   const sessionPrs = useSessionPrs(
     sessions.map((session) => session.cwd ?? "").filter((cwd) => cwd.length > 0),
   );
@@ -1391,10 +1406,16 @@ export const Sidebar = memo(function Sidebar({
             >
               <div className="disclosure-inner">
                 <div className="sidebar-session-list">
-                  {(showAllRecents
-                    ? model.recents
-                    : model.recents.slice(0, RECENT_SESSION_LIMIT)
-                  ).map(renderSession)}
+                  {groupRecentSessions(
+                    showAllRecents ? model.recents : model.recents.slice(0, RECENT_SESSION_LIMIT),
+                    sessionMeta,
+                    recentDay,
+                  ).flatMap(({ label, sessions }) => [
+                    <h3 className="recent-day-heading" key={`day-${sessions[0]!.sessionId}`}>
+                      {label}
+                    </h3>,
+                    ...sessions.map(renderSession),
+                  ])}
                   {model.recents.length > RECENT_SESSION_LIMIT && (
                     <button
                       className="sidebar-show-more"
