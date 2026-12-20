@@ -148,6 +148,7 @@ export function SessionMenu({
   onTerminateSession,
   onMove,
   onClose,
+  initialPrompt = null,
 }: {
   readonly session: SessionInfo;
   readonly running: boolean;
@@ -160,9 +161,11 @@ export function SessionMenu({
   /** Reordering only means something inside the sidebar's own list. */
   readonly onMove?: (session: SessionInfo, direction: -1 | 1) => void;
   readonly onClose: () => void;
+  /** F2 opens Rename directly; the menu's Rename item uses the same prompt. */
+  readonly initialPrompt?: PromptState;
 }): ReactNode {
   const [deleting, setDeleting] = useState(false);
-  const [prompt, setPrompt] = useState<PromptState>(null);
+  const [prompt, setPrompt] = useState<PromptState>(initialPrompt);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;

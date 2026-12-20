@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -40,6 +41,7 @@ import {
   buildSidebarActivityGroups,
   type SidebarActivityStatus,
 } from "../sidebarActivity.js";
+import { nextSidebarRow } from "../chatKeyboard.js";
 import { BranchIcon, FolderIcon, OverflowIcon } from "./ActionIcons.js";
 import { RoutinesIcon } from "./RoutinesIcon.js";
 import { MarketIcon } from "./market/MarketIcon.js";
@@ -448,7 +450,30 @@ type MenuState = {
   readonly top: number;
   readonly left: number;
   readonly trigger: HTMLElement;
+  /** F2: the rename prompt, not the action menu. */
+  readonly rename?: boolean;
 } | null;
+
+const SIDEBAR_LIST_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "F2"]);
+
+/** Menus and dialogs own the arrow keys; the list must not move underneath them. */
+function sidebarListBlocked(): boolean {
+  return document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], .overlay') !== null;
+}
+
+/** Chat rows and project headers, skipping anything inside a closed section. */
+function visibleSidebarRows(container: HTMLElement): HTMLButtonElement[] {
+  return [...container.querySelectorAll<HTMLButtonElement>(".session-item-main, .project-toggle")].filter(
+    (button) => button.closest('.disclosure-panel[aria-hidden="true"]') === null,
+  );
+}
+
+/** The focused chat row or project header. Sibling actions (overflow, plus) are not rows. */
+function sidebarListTarget(target: EventTarget | null, container: HTMLElement): HTMLButtonElement | null {
+  if (!(target instanceof HTMLElement)) return null;
+  const primary = target.closest<HTMLButtonElement>(".session-item-main, .project-toggle");
+  return primary !== null && container.contains(primary) ? primary : null;
+}
 
 type ProjectMenuState = {
   readonly project: SidebarProject;
@@ -998,6 +1023,60 @@ export const Sidebar = memo(function Sidebar({
     onMetaChange(swap.sessionId, { order: index * 10 });
   };
 
+  const openRename = (session: SessionInfo, anchor: HTMLElement): void => {
+    const rect = anchor.getBoundingClientRect();
+    setProjectMenu(null);
+    setMenu({
+      session,
+      top: rect.bottom + 4,
+      left: rect.right + 6,
+      trigger: anchor,
+      rename: true,
+    });
+  };
+
+  const onSidebarListKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!SIDEBAR_LIST_KEYS.has(event.key)) return;
+    const current = sidebarListTarget(event.target, event.currentTarget);
+    if (current === null) return;
+    // The menu's own arrows call moveFocus; don't move the list while one is open.
+    if (menu !== null || projectMenu !== null || sidebarListBlocked()) return;
+    const buttons = visibleSidebarRows(event.currentTarget);
+    const index = buttons.indexOf(current);
+    if (index < 0) return;
+    if (event.key === "F2") {
+      if (!current.classList.contains("session-item-main")) return;
+      const sessionId = current.closest<HTMLElement>(".session-item")?.dataset.sessionId;
+      const session = sessions.find((item) => item.sessionId === sessionId)
+        ?? archivedSessions.find((item) => item.sessionId === sessionId);
+      if (session === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openRename(session, current);
+      return;
+    }
+    // A held Right/Left must not toggle the project shut again before React re-renders.
+    if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const step = nextSidebarRow(buttons.map((button) => (
+      button.classList.contains("project-toggle")
+        ? { kind: "project" as const, open: button.getAttribute("aria-expanded") === "true" }
+        : { kind: "chat" as const }
+    )), index, event.key);
+    event.preventDefault();
+    event.stopPropagation();
+    if (step === null) return;
+    if ("index" in step) {
+      buttons[step.index]?.focus();
+      return;
+    }
+    current.click();
+  };
+
   // Stable: every memoized row receives this same function.
   const openMenu = useCallback((session: SessionInfo, anchor: HTMLElement): void => {
     const rect = anchor.getBoundingClientRect();
@@ -1051,7 +1130,7 @@ export const Sidebar = memo(function Sidebar({
       meta={sessionMeta[session.sessionId]}
       active={session.sessionId === activeSessionId}
       running={runningSessions[session.sessionId] === true}
-      menuOpen={menu?.session.sessionId === session.sessionId}
+      menuOpen={menu?.session.sessionId === session.sessionId && menu.rename !== true}
       {...(attentionSessions[session.sessionId] !== undefined
         ? { attention: attentionSessions[session.sessionId] }
         : {})}
@@ -1255,7 +1334,7 @@ export const Sidebar = memo(function Sidebar({
             </button>}
           </nav>
 
-          <nav ref={sideScrollRef} className="side-scroll" aria-label="Sessions">
+          <nav ref={sideScrollRef} className="side-scroll" aria-label="Sessions" onKeyDown={onSidebarListKeyDown}>
         {model.pinned.length > 0 && (
           <section className="sidebar-section pinned-section" aria-labelledby="sidebar-pinned-label">
             <h2 className="sidebar-section-label" id="sidebar-pinned-label">
@@ -1495,6 +1574,7 @@ export const Sidebar = memo(function Sidebar({
           // The Archived list has no manual order of its own to move within.
           onMove={menuMeta?.archived === true ? undefined : move}
           onClose={() => setMenu(null)}
+          initialPrompt={menu.rename === true ? "rename" : null}
         />
       )}
       {projectMenu !== null && (

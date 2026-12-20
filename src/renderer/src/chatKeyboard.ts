@@ -19,6 +19,39 @@ export function moveFocus(event: KeyboardEvent, container: HTMLElement | null, s
   return item;
 }
 
+/** A chat row, or a project header, in the sidebar list. */
+export interface SidebarListRow {
+  readonly kind: "chat" | "project";
+  /** Project headers only: whether that project's chats are visible. */
+  readonly open?: boolean;
+}
+
+/**
+ * The next stop in a file list of rows that are already visible.
+ * Closed sections are omitted by the caller, so they are skipped.
+ * Up and Down stop at the ends (menus wrap; this list does not).
+ * Right opens a closed project; Left closes an open one.
+ */
+export function nextSidebarRow(
+  rows: readonly SidebarListRow[],
+  index: number,
+  key: string,
+): { readonly index: number } | { readonly project: "open" | "close" } | null {
+  if (!Number.isInteger(index) || index < 0 || index >= rows.length) return null;
+  if (key === "Home" || key === "End" || key === "ArrowUp" || key === "ArrowDown") {
+    const next = key === "Home" ? 0
+      : key === "End" ? rows.length - 1
+      : index + (key === "ArrowDown" ? 1 : -1);
+    if (next === index || next < 0 || next >= rows.length) return null;
+    return { index: next };
+  }
+  const row = rows[index];
+  if (row?.kind !== "project") return null;
+  if (key === "ArrowRight" && row.open !== true) return { project: "open" };
+  if (key === "ArrowLeft" && row.open === true) return { project: "close" };
+  return null;
+}
+
 export function tabListKeys(event: KeyboardEvent<HTMLElement>): void {
   if ((event.target as HTMLElement).getAttribute("role") !== "tab") return;
   moveFocus(event, event.currentTarget, '[role="tab"]:not(:disabled)', true)?.click();
