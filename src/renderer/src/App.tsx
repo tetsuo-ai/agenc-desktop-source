@@ -128,7 +128,8 @@ import { ChatNavigationControls } from "./components/ChatNavigationControls.js";
 import { TerminalPane } from "./components/TerminalPane.js";
 import { clearBlockRunsForSession } from "./components/Markdown.js";
 import { AgentsPane } from "./components/AgentsPane.js";
-import { SessionMenu } from "./components/SessionMenu.js";
+import { SessionMenu, sessionRowTitle } from "./components/SessionMenu.js";
+import { windowTitle, type ShellView } from "./windowTitle.js";
 import { editQueuedMessage } from "./components/QueuedMessages.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { RoutinesPane, type RoutineEditorState } from "./components/routines/RoutinesPane.js";
@@ -337,6 +338,14 @@ function workspaceName(cwd: string): string {
 function chatHeaderTitle(session: SessionInfo, meta: SessionMeta | undefined): string | undefined {
   if (meta?.title !== undefined && !isLeakedPrefixTitle(meta.title)) return displayTitle(meta.title);
   return session.title || session.objective || undefined;
+}
+
+/** Name an open chat the way its sidebar row does, including a rename held in meta. */
+function openChatWindowName(session: SessionInfo, meta: SessionMeta | undefined): string | undefined {
+  const named = chatHeaderTitle(session, meta)?.trim();
+  if (named) return named;
+  const row = sessionRowTitle(session, meta, timelineEnabled()).label.trim();
+  return row.length > 0 ? row : undefined;
 }
 
 /**
@@ -1415,7 +1424,7 @@ export function App({
     query.addEventListener("change", resize);
     return () => query.removeEventListener("change", resize);
   }, [compactSidebar]);
-  const [view, setViewValue] = useState<"main" | "plugins" | "routines" | "market" | "settings">("main");
+  const [view, setViewValue] = useState<ShellView>("main");
   const setView = useCallback((next: typeof view): void => {
     if (next !== "main") cancelWhisperPreparation();
     setViewValue(next);
@@ -5210,6 +5219,14 @@ export function App({
   const recipients = group.recipients;
   const groupOutsideOnly = group.addressed && !group.selected.includes("agenc");
   const needsDaemon = group.addressed ? !groupOutsideOnly : activeSession?.outsideAgent === undefined;
+
+  // The native window follows document.title. A rename is a session-meta update, so the title changes with it.
+  const openChatTitle = view === "main" && activeSession !== null
+    ? openChatWindowName(activeSession, sessionMeta[activeSession.sessionId])
+    : undefined;
+  useLayoutEffect(() => {
+    document.title = windowTitle(view, openChatTitle);
+  }, [view, openChatTitle]);
 
   if (snapshot === null) {
     return <div className="app" />;
