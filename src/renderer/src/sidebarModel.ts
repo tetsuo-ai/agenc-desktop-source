@@ -136,6 +136,35 @@ function activityOf(
   return timestamp(meta?.lastOpenedAt) ?? timestamp(session.createdAt) ?? 0;
 }
 
+/** Group only the visible rows. Preserve explicit ordering even when a user
+ * has moved one chat across a date boundary. */
+export function groupRecentSessions(
+  sessions: readonly SessionInfo[],
+  sessionMeta: SidebarSessionMetaMap,
+  now: Date,
+): readonly { label: string; sessions: SessionInfo[] }[] {
+  // Local calendar boundaries can be 23 or 25 hours apart.
+  const start = (daysAgo: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime();
+  const today = start(0);
+  const yesterday = start(1);
+  const week = start(7);
+  const month = start(30);
+  const groups: { label: string; sessions: SessionInfo[] }[] = [];
+  for (const session of sessions) {
+    const time = activityOf(session, sessionMeta[session.sessionId]);
+    const label = time >= today ? "Today"
+      : time >= yesterday ? "Yesterday"
+      : time >= week ? "Previous 7 days"
+      : time >= month ? "Previous 30 days"
+      : "Older";
+    const last = groups.at(-1);
+    if (last?.label === label) last.sessions.push(session);
+    else groups.push({ label, sessions: [session] });
+  }
+  return groups;
+}
+
 function createdAtOf(session: SessionInfo): number {
   return timestamp(session.createdAt) ?? 0;
 }
