@@ -222,6 +222,73 @@
   white-space: nowrap;
 }
 
+/* Keep the controls in the reading column even when the table scrolls sideways. */
+:root.tl-look .md-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--look-control-gap);
+  margin-top: var(--look-control-gap);
+}
+:root.tl-look .md-table-actions button {
+  min-height: var(--look-control);
+  padding: 0 calc(var(--look-control) / 4);
+  border: 0;
+  border-radius: var(--look-radius-sm);
+  background: transparent;
+  color: var(--look-ink-2);
+  font: inherit;
+  font-size: var(--look-meta);
+  cursor: pointer;
+}
+:root.tl-look .md-table-actions button:hover {
+  color: var(--look-ink);
+  background: var(--look-raised);
+}
+:root.tl-look :is(.md-table-actions, .md-table-viewer) button:focus-visible {
+  outline: var(--look-focus-ring);
+  outline-offset: calc(var(--look-hairline) * -2);
+}
+
+/* The dialog lives in the top layer outside the transcript. */
+:root.tl-look .md-table-viewer .tl-viewer-title { flex: 1; }
+:root.tl-look .md-table-viewport {
+  max-height: 75vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+:root.tl-look .md-table-viewer table {
+  width: 100%;
+  border-spacing: 0;
+  color: var(--look-ink);
+  background: var(--look-page);
+  font-size: var(--look-prose);
+  line-height: var(--look-prose-line);
+}
+:root.tl-look .md-table-viewer :is(th, td) {
+  border-bottom: var(--look-hairline) solid var(--look-line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+:root.tl-look .md-table-viewer th {
+  position: sticky;
+  top: 0;
+  background: var(--look-raised);
+}
+:root.tl-look .md-table-viewer th button {
+  width: 100%;
+  text-align: inherit;
+  white-space: inherit;
+}
+:root.tl-look .md-table-viewer :is(th button, td) {
+  padding: var(--look-cell-pad-y) calc(var(--look-cell-gap) / 2);
+}
+:root.tl-look .md-table-viewer th[aria-sort] { color: var(--look-link); }
+:root.tl-look .md-table-viewer .md-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ── Code blocks ─────────────────────────────────────────────────────── */
 
 :root.tl-look .timeline-transcript-row .md .code-block {
