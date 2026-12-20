@@ -50,6 +50,8 @@
   cursor: pointer;
 }
 .scoped-find button:hover { background: var(--hover); }
+.scoped-find .scoped-find-option { font-size: 12px; font-weight: 600; }
+.scoped-find .scoped-find-option[aria-pressed="true"] { background: var(--hover); box-shadow: inset 0 0 0 1px var(--link); }
 .scoped-find :focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 ::highlight(chat-find) { background-color: #ffe29a; color: #281c00; }
 ::highlight(chat-find-active) { background-color: #863700; color: white; }
