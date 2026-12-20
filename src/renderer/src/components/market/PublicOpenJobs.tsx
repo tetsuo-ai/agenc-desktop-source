@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { scheduleMarketRead, whenMarketShown } from "../../market.js";
+import { MarketSelect } from "./parts.js";
 import { whenWords } from "./plainWords.js";
 
 export interface PublicJob {
@@ -53,6 +54,94 @@ export function openJobsCount(jobs: number, more: boolean): string {
   return `${jobs}${more ? " or more" : ""} ${jobs === 1 && !more ? "job is" : "jobs are"} open now.`;
 }
 
+export type JobCurrency = "any" | "SOL" | "USDC";
+export interface JobFilters {
+  /** Words to look for in the shown title; case is ignored. */
+  text: string;
+  /** Payment currency to keep, or "any". */
+  currency: JobCurrency;
+  /** Smallest reward to keep, in `currency`. Ignored while the currency is "any". */
+  minimum: string;
+}
+export const NO_JOB_FILTERS: JobFilters = { text: "", currency: "any", minimum: "" };
+export const CURRENCY_OPTIONS: readonly { value: JobCurrency; label: string }[] = [
+  { value: "any", label: "Any currency" },
+  { value: "SOL", label: "SOL" },
+  { value: "USDC", label: "USDC" },
+];
+const REWARD_PLACES = { SOL: 9, USDC: 6 } as const;
+const USDC_REWARD = /^(\d+(?:\.\d+)?)\s+USDC$/u;
+
+/**
+ * A plain non-negative decimal ("0.09", "5.00") as whole units of `places` decimal places, so amounts compare
+ * exactly as integers and 0.1 is never read as 0.09999... or rounded to 0.09. Null when the text is not such a
+ * decimal or has more places than `places`.
+ */
+export function decimalUnits(text: string, places: number): bigint | null {
+  const trimmed = text.trim();
+  if (trimmed === "" || trimmed.length > 21) return null;
+  const match = /^(\d*)(?:\.(\d+))?$/u.exec(trimmed);
+  if (match === null) return null;
+  const whole = match[1] ?? "";
+  const fraction = match[2] ?? "";
+  if (whole === "" && fraction === "") return null;
+  if (fraction.length > places) return null;
+  return BigInt((whole === "" ? "0" : whole) + fraction.padEnd(places, "0"));
+}
+
+/** The job's reward in units of its payment currency; null when it is absent or not readable. */
+export function jobRewardUnits(job: PublicJob, currency: "SOL" | "USDC"): bigint | null {
+  if (currency === "USDC") {
+    const match = USDC_REWARD.exec((job.reward_usdc ?? "").trim());
+    return match === null ? null : decimalUnits(match[1] ?? "", 6);
+  }
+  return typeof job.reward_sol === "string" ? decimalUnits(job.reward_sol, 9) : null;
+}
+
+/**
+ * How a job is paid: USDC or native SOL. The dollar figure beside a SOL reward is only an estimate of it, so it
+ * is never a payment of its own and never stands in for the native amount.
+ */
+export function jobPaymentCurrency(job: PublicJob): "SOL" | "USDC" | null {
+  if (jobRewardUnits(job, "USDC") !== null) return "USDC";
+  if (jobRewardUnits(job, "SOL") !== null) return "SOL";
+  return null;
+}
+
+/** Why the minimum box's text cannot be used, or null when it is empty or a valid amount in `currency`. */
+export function minimumProblem(currency: JobCurrency, minimum: string): string | null {
+  if (minimum.trim() === "") return null;
+  if (currency === "any") return "Choose SOL or USDC to set a minimum amount.";
+  const places = REWARD_PLACES[currency];
+  if (decimalUnits(minimum, places) === null)
+    return `Enter a minimum with up to ${places} decimal places, like ${currency === "USDC" ? "5.00" : "0.10"}.`;
+  return null;
+}
+
+/**
+ * The loaded jobs that pass the filters, in their original order. Only the jobs given are looked at: this never
+ * reads a catalog or touches a job. A malformed minimum is not applied (the box says what is wrong with it);
+ * the title and currency filters still are.
+ */
+export function filterPublicJobs(jobs: readonly PublicJob[], filters: JobFilters): PublicJob[] {
+  const text = filters.text.trim().toLowerCase();
+  const currency = filters.currency;
+  const minimum = currency === "any" || minimumProblem(currency, filters.minimum) !== null
+    ? null : decimalUnits(filters.minimum, REWARD_PLACES[currency]);
+  return jobs.filter(job => {
+    if (text !== "" && !jobTitle(job.title).toLowerCase().includes(text)) return false;
+    if (currency === "any") return true;
+    const units = jobRewardUnits(job, currency);
+    if (units === null) return false;
+    return minimum === null || units >= minimum;
+  });
+}
+
+/** Whether a filter could hide any of the loaded jobs. */
+export function jobFiltersActive(filters: JobFilters): boolean {
+  return filters.text.trim() !== "" || filters.currency !== "any" || filters.minimum.trim() !== "";
+}
+
 export function OpenJobRows({ jobs, posted, busy, onLook }: {
   jobs: readonly PublicJob[];
   /** Tasks this person posted: shown, since they are open, but not offered to their own agents. */
@@ -89,6 +178,7 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   const [failure, setFailure] = useState("");
   const paged = useRef(false);
   const [checked, setChecked] = useState("");
+  const [filters, setFilters] = useState<JobFilters>(NO_JOB_FILTERS);
   const stamp = () => setChecked(new Date().toLocaleTimeString());
   useEffect(() => {
     paged.current = false;
@@ -123,6 +213,9 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   const jobs = page.tasks ?? [];
   const skipped = page.skipped_rows ?? 0;
   if (!jobs.length && !skipped && !failure) return <p className="market-muted" role="status">No jobs are open right now. Checked at {checked}.</p>;
+  const shown = filterPublicJobs(jobs, filters);
+  const filtering = jobFiltersActive(filters);
+  const problem = minimumProblem(filters.currency, filters.minimum);
   const more = async (cursor: string) => {
     paged.current = true;
     setLoading(true);
@@ -137,8 +230,32 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   };
   const cursor = failure ? null : page.next_cursor ?? null;
   return <>
-    {jobs.length > 0 && !failure && <p className="market-muted" role="status">{openJobsCount(jobs.length, cursor !== null || skipped > 0)} Checked at {checked}.</p>}
-    {jobs.length > 0 && <OpenJobRows jobs={jobs} posted={posted} busy={busy} onLook={onLook} />}
+    {jobs.length > 0 && !failure && <p className="market-muted" role="status">
+      {filtering && `Showing ${shown.length} of ${jobs.length} loaded ${jobs.length === 1 ? "job" : "jobs"}. `}
+      {openJobsCount(jobs.length, cursor !== null || skipped > 0)} Checked at {checked}.
+    </p>}
+    {jobs.length > 0 && <>
+      <div className="market-inline market-job-filters" role="group" aria-label="Filter the loaded jobs">
+        <input type="search" className="market-text" aria-label="Filter jobs by title" placeholder="Title text"
+          value={filters.text} onChange={event => setFilters(current => ({ ...current, text: event.target.value }))} />
+        <MarketSelect ariaLabel="Payment currency" value={filters.currency} options={CURRENCY_OPTIONS}
+          onChange={value => setFilters(current => {
+            const currency: JobCurrency = value === "SOL" || value === "USDC" ? value : "any";
+            return { ...current, currency, minimum: currency === "any" ? "" : current.minimum };
+          })} />
+        <input type="text" className="market-text" aria-label="Minimum reward" inputMode="decimal" maxLength={21}
+          placeholder={filters.currency === "USDC" ? "Min USDC" : filters.currency === "SOL" ? "Min SOL" : "Choose a currency first"}
+          disabled={filters.currency === "any"} value={filters.minimum}
+          onChange={event => setFilters(current => ({ ...current, minimum: event.target.value }))} />
+      </div>
+      <p className="market-muted">Filters apply only to the jobs loaded so far.</p>
+      {problem !== null && <p role="alert">{problem}</p>}
+    </>}
+    {jobs.length > 0 && shown.length > 0 && <OpenJobRows jobs={shown} posted={posted} busy={busy} onLook={onLook} />}
+    {jobs.length > 0 && shown.length === 0 && <>
+      <p className="market-muted" role="status">No loaded jobs match these filters.</p>
+      <button type="button" className="market-button" onClick={() => setFilters(NO_JOB_FILTERS)}>Show all loaded jobs</button>
+    </>}
     {cursor !== null && <button type="button" className="market-button" disabled={loading} onClick={() => void more(cursor)}>Show more jobs</button>}
     {failure && <p role="alert">{failure} {jobs.length > 0 && "The jobs shown may be out of date."}</p>}
     {skipped > 0 && <p role="status">Incomplete list. {skipped} {skipped === 1 ? "row" : "rows"} could not be read.</p>}
