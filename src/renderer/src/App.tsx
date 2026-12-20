@@ -1,5 +1,6 @@
 import { startMarketPresence } from "./marketPresence.js";
 import { isWindowVisible, onWindowVisibility } from "./windowVisibility.js";
+import { windowTitle } from "./windowTitle.js";
 import { useAgentRecipients } from "./useAgentRecipients.js";
 import { newChatAheadOptions } from "./newChatAhead.js";
 import { AgentChatPane } from "./components/AgentChatPane.js";
@@ -2455,6 +2456,11 @@ export function App({
     snapshot?.sessions.find(
       (session) => session.sessionId === state.activeSessionId,
     ) ?? null;
+  const title = windowTitle(view, activeSession, sessionMeta, compactSidebar);
+  useLayoutEffect(() => {
+    document.title = title;
+  }, [title]);
+
   const outsideImages = useOutsideImages(activeSession);
   const autoModelChoice = timelineEnabled() && offerModelChoice && !modelChoiceTaken &&
     view === "main" && activeSession === null;
