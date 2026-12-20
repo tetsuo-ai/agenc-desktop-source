@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export interface ReviewComment {
   readonly reference: string;
@@ -18,7 +18,9 @@ const subscribe = (listener: () => void) => {
 };
 
 const Review = createContext<{
+  sessionId: string;
   add: (comment: ReviewComment) => void;
+  edit: (index: number, text: string) => boolean;
   remove: (index: number) => void;
   send: () => boolean;
   comments: readonly ReviewComment[];
@@ -44,8 +46,17 @@ export function DiffReviewProvider({ sessionId, onSend, onReview, children }: {
     listeners.forEach(listener => listener());
   }
   return <Review.Provider value={sessionId ? {
+    sessionId,
     comments,
     add(comment) { save([...read(), comment]); onReview(); },
+    edit(index, text) {
+      const next = text.trim();
+      const active = read();
+      const current = active[index];
+      if (!current || !next) return false;
+      if (current.text !== next) save(active.map((comment, i) => i === index ? { ...comment, text: next } : comment));
+      return true;
+    },
     remove(index) { save(read().filter((_, i) => i !== index)); },
     send() {
       const active = read();
@@ -59,13 +70,52 @@ export function DiffReviewProvider({ sessionId, onSend, onReview, children }: {
 export function ReviewDraft() {
   const review = useDiffReview();
   const [refused, setRefused] = useState(false);
+  const [editing, setEditing] = useState<{
+    readonly sessionId: string; readonly index: number;
+    readonly comment: ReviewComment; readonly text: string;
+  } | null>(null);
+  const sessionId = review?.sessionId;
+  // An edit belongs to the session and comment it started on. Switching
+  // sessions or changing the draft list drops it instead of touching another row.
+  const active = editing && editing.sessionId === sessionId &&
+    review?.comments[editing.index] === editing.comment ? editing : null;
+  useEffect(() => { if (editing && active === null) setEditing(null); }, [editing, active]);
   if (!review?.comments.length) return null;
+  const begin = (index: number) => {
+    const comment = review.comments[index];
+    if (comment) setEditing({ sessionId: review.sessionId, index, comment, text: comment.text });
+  };
+  const cancel = () => setEditing(null);
+  const save = () => {
+    if (active && review.edit(active.index, active.text)) setEditing(null);
+  };
   return <section className="gitp-section review-draft" aria-label="Draft comments">
     <div className="gitp-section-head"><span>Draft comments</span><span className="gitp-count">{review.comments.length}</span></div>
-    {review.comments.map((comment, index) => <div key={index} className="review-note">
-      <div><code title={comment.reference + " (" + comment.scope + ")"}>{comment.label ?? comment.reference}</code><p>{comment.text}</p></div>
-      <button type="button" className="gitp-icon-btn" aria-label={`Remove comment ${index + 1}`} onClick={() => review.remove(index)}>×</button>
-    </div>)}
+    {review.comments.map((comment, index) => active !== null && active.index === index
+      ? <div key={index} className="review-note">
+        <div>
+          <code title={comment.reference + " (" + comment.scope + ")"}>{comment.label ?? comment.reference}</code>
+          <form className="review-form" onSubmit={event => { event.preventDefault(); save(); }}
+            onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
+            <textarea className="gitp-message" aria-label={`Edit comment ${index + 1}`} value={active.text}
+              onChange={event => setEditing({ ...active, text: event.target.value })} />
+            <div className="gitp-actions">
+              <button type="submit" className="gitp-btn" disabled={!active.text.trim()}>Save</button>
+              <button type="button" className="gitp-btn" onClick={cancel}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      : <div key={index} className="review-note">
+        <div><code title={comment.reference + " (" + comment.scope + ")"}>{comment.label ?? comment.reference}</code><p>{comment.text}</p></div>
+        <span className="review-note-actions">
+          <button type="button" className="gitp-icon-btn" aria-label={`Edit comment ${index + 1}`} title="Edit comment" onClick={() => begin(index)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.2 2.8l2 2L5.6 12.4l-2.7.7.7-2.7 7.6-7.6z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
+          </button>
+          <button type="button" className="gitp-icon-btn" aria-label={`Remove comment ${index + 1}`} onClick={() => review.remove(index)}>×</button>
+        </span>
+      </div>
+    )}
     <button type="button" className="gitp-btn" onClick={() => setRefused(!review.send())}>Send comments</button>
     {refused && <p className="gitp-note" role="status">This chat could not accept the review.</p>}
   </section>;

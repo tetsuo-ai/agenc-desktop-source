@@ -18936,6 +18936,7 @@ html.theme-dark .gitp-link { color: #8cb8ff; }
 .review-form .gitp-actions, .review-form textarea { font: 12px var(--sans); }
 .review-note { display: flex; justify-content: space-between; gap: 8px; border-inline-start: 2px solid var(--ui-border-strong); padding-inline-start: 8px; }
 .review-note p { margin: 2px 0; white-space: pre-wrap; }
+.review-note-actions { display: flex; flex: none; align-items: flex-start; }
 .worktree-setup-step { margin: 2px 16px; font-size: 12px; color: var(--ui-text); }
 .worktree-setup-step summary { padding: 4px; cursor: pointer; }
 .worktree-setup-step summary:hover { background: var(--ui-surface-1); }
