@@ -1095,7 +1095,7 @@ export const Sidebar = memo(function Sidebar({
   );
 
   return (
-    <aside className="sidebar app-sidebar" aria-label="AgenC navigation" data-chat-sidebar={timelineEnabled() || undefined} inert={collapsed} aria-hidden={collapsed ? true : undefined}>
+    <aside className="sidebar app-sidebar" aria-label="AgenC navigation" tabIndex={-1} data-chat-sidebar={timelineEnabled() || undefined} inert={collapsed} aria-hidden={collapsed ? true : undefined}>
       {usesIntegratedWindowChrome && (
         <div className="side-window-chrome">
           {sidebarToggleButton}

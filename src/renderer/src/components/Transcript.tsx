@@ -2018,6 +2018,14 @@ export function Transcript({
     [items, showCostInGoals, markdownOf],
   );
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // The legacy transcript also renders as static HTML. Only the mounted chat is a focus destination.
+  useEffect(() => {
+    const history = containerRef.current;
+    if (!history) return;
+    history.tabIndex = -1;
+    history.setAttribute("role", "region");
+    history.setAttribute("aria-label", "Chat history");
+  }, []);
   const stickRef = useRef(true);
   const promptNavigationInFlightRef = useRef(false);
   const promptNavigationTimerRef = useRef<number | null>(null);

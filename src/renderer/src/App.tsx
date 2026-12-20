@@ -185,6 +185,7 @@ import {
 import { TokenCorePanel } from "./components/TokenCore.js";
 import { lastSessionTurnModels, matchContextMeasurement, measuredContextTokens } from "./sessionUsage.js";
 import { coreChatContext } from "./chatContext.js";
+import { cycleChatArea } from "./chatAreaFocus.js";
 import { resolveContextIdentity } from "./contextInspection.js";
 import {
   composerModesAfterSend,
@@ -4271,6 +4272,12 @@ export function App({
     };
   }, [startNewSession, pushToComposer]);
 
+  useEffect(() => {
+    if (view !== "main") return;
+    window.addEventListener("keydown", cycleChatArea, true);
+    return () => window.removeEventListener("keydown", cycleChatArea, true);
+  }, [view]);
+
   // Ctrl/Cmd+K opens the session search palette.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -6675,17 +6682,17 @@ export function App({
             askActions={{ permission: respondPermission, question: respondElicitation }} /> : null;
         })}
         {sessionContextMode === "docked" && sessionContextPanel !== null && (
-          <section className="session-context-dock">
+          <section className="session-context-dock" data-focus-panel="" tabIndex={-1} aria-label="Session context">
             {sessionContextPanel}
           </section>
         )}
         {lineageOpen && lineageSource !== null && (
-          <section className="lineage-dock">
+          <section className="lineage-dock" data-focus-panel="" tabIndex={-1} aria-label="Lineage">
             <LineageDock source={lineageSource} onOpen={openLineage} onClose={() => setLineageOpen(false)} />
           </section>
         )}
         {gitPanelOpen && gitPanelCwd !== "" && (
-          <section className="git-panel-dock">
+          <section className="git-panel-dock" data-focus-panel="" tabIndex={-1} aria-label="Workspace and git">
             <GitPanel
               key={activeSession?.sessionId + gitPanelCwd}
               chat={activeSession ? { sessionId: activeSession.sessionId, items: activeTranscript, outside: !!activeSession.outsideAgent } : undefined}
@@ -6709,6 +6716,9 @@ export function App({
         {view !== "plugins" && view !== "routines" && view !== "market" && sideMounted && (
           <section
             className={`side-stack ${sideShown ? "shown" : ""} ${sideWide ? "wide" : ""}`}
+            data-focus-panel={sideOpen && sideShown ? "" : undefined}
+            aria-label="Side panel"
+            tabIndex={-1}
             ref={stackRef}
             onTransitionEnd={(event) => {
               // Only the column's own width settling ends the move.
