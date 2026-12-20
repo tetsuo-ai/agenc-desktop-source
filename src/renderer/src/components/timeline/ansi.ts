@@ -58,3 +58,8 @@ export function ansiSpans(text: string): AnsiSpan[] {
   append(safe.slice(cursor));
   return spans;
 }
+
+/** Visible characters only, matching the output box: no SGR and no other controls. */
+export function ansiPlainText(text: string): string {
+  return ansiSpans(text).map(span => span.text).join("");
+}
