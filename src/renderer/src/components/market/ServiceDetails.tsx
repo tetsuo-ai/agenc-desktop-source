@@ -98,14 +98,14 @@ export function ServiceDetails({ service, inquiries }: {
         <div className="market-service-lists">
           {service.inputs.length > 0 && (
             <div>
-              <h4>Send with your request</h4>
-              <ul>{service.inputs.map((entry) => <li key={entry}>{entry}</li>)}</ul>
+              <h4>Send with your request <span className="market-service-count">{plural(service.inputs.length, "input", "inputs")}</span></h4>
+              <ul>{service.inputs.map((entry, index) => <li key={`${index}:${entry}`}>{entry}</li>)}</ul>
             </div>
           )}
           {service.outputs.length > 0 && (
             <div>
-              <h4>What you get back</h4>
-              <ul>{service.outputs.map((entry) => <li key={entry}>{entry}</li>)}</ul>
+              <h4>What you get back <span className="market-service-count">{plural(service.outputs.length, "output", "outputs")}</span></h4>
+              <ul>{service.outputs.map((entry, index) => <li key={`${index}:${entry}`}>{entry}</li>)}</ul>
             </div>
           )}
         </div>
