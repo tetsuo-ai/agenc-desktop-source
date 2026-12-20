@@ -5270,9 +5270,17 @@ html.theme-dark .setting-num input {
   font-size: var(--code-font, 12.5px);
 }
 
-html.code-wrap .md pre {
+html.code-wrap .md pre,
+html .md .code-block[data-wrap="true"] > pre {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* Override both the app default and the transcript's pre-wrap, leaving Run output alone. */
+html .md .code-block[data-wrap="false"] > pre {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 html.code-wrap .diff-line {

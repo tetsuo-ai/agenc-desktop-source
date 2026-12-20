@@ -320,6 +320,9 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
   const runnable = allowRun && !plain && !!runSessionId && !!runKey && terminalAvailable === true && shellTags.includes(lang?.trim().toLowerCase() ?? "");
   const header = useContext(TimelineAnswerContext) || runnable;
   const look = useProseLook();
+  // The root class carries the Appearance setting. Only this block owns subsequent changes.
+  const [wrapped, setWrapped] = useState(() =>
+    look && typeof document !== "undefined" && document.documentElement.matches(".code-wrap"));
   const copyLabel = copied ? "Copied" : "Copy";
   const unsafe = unsafeRunText(code);
   // Unknown availability (not reported yet, or an older bridge) leaves Run
@@ -354,7 +357,8 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
     ? null : highlightLines(code, language, plain), [code, language, plain, streamingCode]);
   const preview = streamingCode && code.length <= LABELED_HIGHLIGHT_MAX_LENGTH && !hasMoreLinesThan(code, 128) ? code.split("\n") : null;
   return (
-    <div className={`code-block${runnable ? " has-run" : header ? " has-header" : ""}`}>
+    <div className={`code-block${runnable ? " has-run" : header ? " has-header" : ""}`}
+      data-wrap={look ? wrapped : undefined}>
       {header && <div className="code-header">
         <span className="code-header-language">{label || lang || "text"}</span>
         <div className="code-actions">
@@ -367,6 +371,8 @@ function CodeBlock({ code, lang, plain = false, streamingCode = false, runSessio
                 updateRun({ ...result, text: "", running: true, startedAt });
               }).catch((error: unknown) => updateRun({ text: "", running: false, error: String(error), startedAt }));
             }}>Run</button></span>}
+          {look && <button type="button" className="code-wrap-toggle" aria-pressed={wrapped}
+            title="Wrap long lines" onClick={() => setWrapped(value => !value)}>Wrap</button>}
           <button className="code-copy" {...(look ? { "aria-label": copyLabel, title: copyLabel } : {})} onClick={() => {
             void navigator.clipboard.writeText(code).then(() => {
               setCopied(true);
