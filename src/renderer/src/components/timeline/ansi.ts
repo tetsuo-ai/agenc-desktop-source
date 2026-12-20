@@ -15,9 +15,10 @@ function indexedColor(n: number): string | undefined {
 export function ansiSpans(text: string): AnsiSpan[] {
   const spans: AnsiSpan[] = [];
   let style: CSSProperties = {};
-  // Strip complete or unfinished OSC strings, including OSC 8 hyperlinks.
-  const safe = text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)/g, "");
-  const escapes = /\x1b\[([0-?]*)([ -/]*)([@-~])|\x1b\[[0-?]*$|\x1b[^[]?/g;
+  // Consume control strings (OSC links, DCS, SOS, PM, APC) including their
+  // payloads, even when the terminator hasn't arrived yet. Accept 8-bit C1 too.
+  const safe = text.replace(/(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[\s\S]*?(?:\x07|\x1b\\|\x9c|$)/g, "");
+  const escapes = /(?:\x1b\[|\x9b)([0-?]*)([ -/]*)([@-~])|(?:\x1b\[|\x9b)[0-?]*[ -/]*$|\x1b[ -/]*[0-~]?/g;
   let cursor = 0;
   const append = (value: string) => {
     const clean = value.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
