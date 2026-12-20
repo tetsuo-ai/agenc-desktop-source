@@ -8,11 +8,34 @@ const ignored = 'input,textarea,select,[hidden],[inert],[aria-hidden="true"],scr
 const block = "p,li,pre,td,th,blockquote,h1,h2,h3,h4,h5,h6,div";
 const allKey = "chat-find";
 const oneKey = "chat-find-active";
+// Letters, combining marks (so "é" typed as e + U+0301 stays one word), digits
+// and connectors such as "_" continue a word. Everything else ends one.
+const wordChar = "[\\p{L}\\p{M}\\p{N}\\p{Pc}]";
 
-function matchRanges(transcript: HTMLElement, query: string): Range[] {
+export interface FindOptions {
+  matchCase: boolean;
+  wholeWord: boolean;
+}
+
+// The query is literal text. Whole word only checks an edge where the query
+// itself has a word character, so "C++" or "--force" still find their text
+// next to a letter, while "cafe" skips "cafes", "cafe2", "x_cafe" and "café"
+// written as e + U+0301.
+export function findPattern(query: string, { matchCase, wholeWord }: FindOptions): RegExp {
+  let source = query.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&");
+  if (wholeWord) {
+    const word = new RegExp(wordChar, "u");
+    const chars = [...query];
+    if (word.test(chars[0] ?? "")) source = "(?<!" + wordChar + ")" + source;
+    if (word.test(chars.at(-1) ?? "")) source += "(?!" + wordChar + ")";
+  }
+  return new RegExp(source, matchCase ? "gu" : "giu");
+}
+
+function matchRanges(transcript: HTMLElement, query: string, options: FindOptions): Range[] {
   const found: Range[] = [];
   if (!query) return found;
-  const re = new RegExp(query.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
+  const re = findPattern(query, options);
   const elements = transcript.querySelectorAll<HTMLElement>(".msg-user-text,.msg-assistant > .md,.tl-note > .md");
   for (const root of elements) {
     // HistorySegment embeds another Transcript in the same chat after an agent switch.
@@ -70,7 +93,8 @@ export function attachFind(transcript: HTMLElement, host: HTMLElement, onJump: (
   field.setAttribute("aria-label", "Find in chat");
   const count = document.createElement("output");
   count.setAttribute("aria-live", "polite");
-  bar.append(field, count);
+  bar.append(field);
+  const options: FindOptions = { matchCase: false, wholeWord: false };
   const listeners = new AbortController();
   let hits: Range[] = [];
   let index = 0;
@@ -165,7 +189,7 @@ export function attachFind(transcript: HTMLElement, host: HTMLElement, onJump: (
     timer = 0;
     CSS.highlights.delete(allKey);
     const old = hits[index];
-    hits = matchRanges(transcript, field.value);
+    hits = matchRanges(transcript, field.value, options);
     if (hits.length) {
       const highlight = new Highlight();
       for (const range of hits) highlight.add(range);
@@ -209,7 +233,25 @@ export function attachFind(transcript: HTMLElement, host: HTMLElement, onJump: (
     btn.setAttribute("aria-label", title);
     btn.addEventListener("click", run);
     bar.append(btn);
+    return btn;
   }
+  // Switching keeps the active match when it still matches, else shows the nearest one.
+  function toggle(label: string, title: string, key: keyof FindOptions) {
+    const btn = button(label, title, () => {
+      options[key] = !options[key];
+      btn.setAttribute("aria-pressed", String(options[key]));
+      if (!field.value) return;
+      const old = hits[index];
+      update(false);
+      const now = hits[index];
+      if (now && (now.startContainer !== old?.startContainer || now.startOffset !== old.startOffset)) jump(now);
+    });
+    btn.className = "scoped-find-option";
+    btn.setAttribute("aria-pressed", "false");
+  }
+  toggle("Aa", "Match case", "matchCase");
+  toggle("ab", "Whole word", "wholeWord");
+  bar.append(count);
   button("↑", "Previous match", () => next(-1));
   button("↓", "Next match", () => next(1));
   button("×", "Close find", () => close());
