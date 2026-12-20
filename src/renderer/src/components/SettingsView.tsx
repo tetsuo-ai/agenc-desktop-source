@@ -36,6 +36,12 @@ import {
   DEFAULT_SHORTCUT_MODEL_PICKER,
   PALETTES,
 } from "../settings.js";
+import {
+  acceleratorKeys,
+  messageShortcutKeys,
+  settingsFixedShortcuts,
+  SHORTCUT_ROWS,
+} from "../shortcutCatalog.js";
 import { cleanPersonName, PERSON_NAME_MAX_LENGTH } from "../../../shared/personName.js";
 import type { AvatarChoice } from "../avatar.js";
 import { avatarSrc } from "../avatar.js";
@@ -78,7 +84,7 @@ import {
 } from "../settingsData.js";
 import { AvatarPicker } from "./AvatarPicker.js";
 import { ModalOverlay } from "./ModalOverlay.js";
-import { sendKeys } from "../sendShortcut.js";
+
 import { Select } from "./Select.js";
 import { CARET_STYLES, resolveCaretStyle } from "../caretStyle.js";
 import { DropdownChevron } from "./DropdownChevron.js";
@@ -244,17 +250,6 @@ const CODE_ROWS = settingRows("appearance", {
   wrap: { name: "Wrap long lines", desc: "Wrap long code lines instead of scrolling horizontally.", also: ["word wrap"] },
 });
 
-const SHORTCUT_ROWS = settingRows("shortcuts", {
-  newSession: { name: "New session", desc: "Start with your session defaults.", also: ["new chat"] },
-  reconnect: { name: "Reconnect to the daemon", desc: "Reconnect without restarting the daemon." },
-  modelPicker: { name: "Open the model picker", desc: "Choose a model from the chat screen." },
-  history: { name: "Recall sent messages in an empty chat box", also: ["up", "down", "history"] },
-  send: { name: "Send the message", also: ["enter"] },
-  newline: { name: "Insert a newline", also: ["shift enter", "line break"] },
-  searchSessions: { name: "Search sessions", also: ["ctrl k", "cmd k"] },
-  searchSettings: { name: "Search settings", also: ["ctrl f", "cmd f", "find"] },
-});
-
 const ABOUT_ROWS = settingRows("about", {
   desktop: { name: "AgenC Desktop", desc: "The version of this app.", also: ["version"] },
   core: { name: "AgenC Core", desc: "Runs sessions, tools and permissions.", also: ["runtime"] },
@@ -266,12 +261,6 @@ const ABOUT_ROWS = settingRows("about", {
     also: ["eula", "end user license", "terms", "copyright", "third-party licenses", "open source notices"],
   },
 });
-
-const FIXED_SHORTCUTS: readonly { readonly keys: readonly string[]; readonly row: SettingRow }[] = [
-  { keys: ["↑", "↓"], row: SHORTCUT_ROWS.history },
-  { keys: ["Ctrl/Cmd", "K"], row: SHORTCUT_ROWS.searchSessions },
-  { keys: ["Ctrl/Cmd", "F"], row: SHORTCUT_ROWS.searchSettings },
-];
 
 /** The sections the nav lists. `configuration` and `daemon` open Advanced. */
 export type SettingsNavSection = Exclude<SettingsSection, "configuration" | "daemon">;
@@ -317,12 +306,6 @@ export function settingsSearchEntries(sections: readonly { readonly id: Settings
     return also === undefined ? { id, label } : { id, label, also };
   });
   return searchEntries(shown, shown.flatMap(({ id }) => SETTINGS_SEARCH_ROWS[id]));
-}
-
-function accelParts(accel: string): readonly string[] {
-  return accel
-    .split("+")
-    .map((part) => (part === "CommandOrControl" ? "Ctrl/Cmd" : part));
 }
 
 function acceleratorFromKeyEvent(
@@ -405,8 +388,8 @@ function ShortcutInput({
         <span className="shortcut-hint">Press keys…</span>
       ) : (
         <span className="kbd-combo">
-          {accelParts(value).map((part) => (
-            <kbd key={part}>{part}</kbd>
+          {acceleratorKeys(value, window.agenc.platform).map((part, index) => (
+            <kbd key={`${part}-${index}`}>{part}</kbd>
           ))}
         </span>
       )}
@@ -881,6 +864,7 @@ export function SettingsView({
   onProviderCredentialChanged,
   onOpenAiAuthRefresh,
   onBack,
+  onOpenShortcutSheet = () => {},
   appUpdate = null,
   appUpdateBusy = null,
   appUpdateError = null,
@@ -914,6 +898,8 @@ export function SettingsView({
     credentialChanged?: boolean,
   ) => Promise<void>;
   readonly onBack: () => void;
+  /** Opens the same keyboard shortcuts sheet as Ctrl+/ or Cmd+/. */
+  readonly onOpenShortcutSheet?: () => void;
   readonly appUpdate?: AppUpdateState | null;
   readonly appUpdateBusy?: AppUpdateAction | null;
   readonly appUpdateError?: string | null;
@@ -1792,7 +1778,12 @@ export function SettingsView({
 
             {section === "shortcuts" && (
               <>
-                <h1 className="settings-heading">Shortcuts</h1>
+                <div className="settings-section-heading">
+                  <h1 className="settings-heading">Shortcuts</h1>
+                  <button type="button" className="btn-secondary" onClick={onOpenShortcutSheet}>
+                    Keyboard shortcuts
+                  </button>
+                </div>
                 <div className="settings-group-label">
                   Editable: click and press the new combination
                 </div>
@@ -1831,24 +1822,28 @@ export function SettingsView({
                   <Row setting={SHORTCUT_ROWS.send}>
                     <Select ariaLabel="Send the message" value={settings.modifiedSend ? "modified" : "enter"}
                       options={[{ value: "enter", label: "Enter" },
-                        { value: "modified", label: sendKeys(true, window.agenc.platform).join("+") }]}
+                        { value: "modified", label: messageShortcutKeys("send", true, window.agenc.platform).join("+") }]}
                       onChange={value => set("modifiedSend", value === "modified")} />
                   </Row>
                   <Row setting={SHORTCUT_ROWS.newline}>
-                    <span className="kbd-combo">{!settings.modifiedSend && <kbd>Shift</kbd>}<kbd>Enter</kbd></span>
+                    <span className="kbd-combo">
+                      {messageShortcutKeys("newline", settings.modifiedSend, window.agenc.platform).map((key, index) => (
+                        <kbd key={`${key}-${index}`}>{key}</kbd>
+                      ))}
+                    </span>
                   </Row>
                 </div>
                 <div className="settings-group-label">Fixed</div>
                 <div className="settings-group">
-                  {FIXED_SHORTCUTS.map((shortcut) => (
+                  {settingsFixedShortcuts(window.agenc.platform).map((shortcut) => (
                     <div className="setting-row" key={shortcut.row.key} {...settingAttrs(shortcut.row)}>
                       <div className="setting-text">
                         <div className="setting-title">{shortcut.row.name}</div>
                       </div>
                       <div className="setting-control">
                         <span className="kbd-combo">
-                          {shortcut.keys.map((key) => (
-                            <kbd key={key}>{key}</kbd>
+                          {shortcut.keys.map((key, index) => (
+                            <kbd key={`${key}-${index}`}>{key}</kbd>
                           ))}
                         </span>
                       </div>

@@ -1,4 +1,5 @@
-.settings-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 20px; }
+.settings-section-heading .settings-heading { margin: 0; }
 .settings-section-heading .settings-group-label { margin: 0; }
 .settings-feedback { margin: 8px 0; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
 .settings-feedback.is-error { color: #b42318; }

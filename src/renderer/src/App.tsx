@@ -94,6 +94,8 @@ import {
 import { imageAttachmentPathsFromContent } from "./audioNotes.js";
 import { cleanIpcError, prefetchSettingsData, setPluginStatus, settingsCache } from "./settingsData.js";
 import { matchesShortcut } from "./shortcutValidation.js";
+import { isShortcutSheetChord } from "./shortcutCatalog.js";
+import { ShortcutSheet } from "./components/ShortcutSheet.js";
 import {
   archivedSessionRowIsVisible,
   confirmedSessionModelIdentity,
@@ -467,6 +469,9 @@ export function App({
   }, []);
   const [createError, setCreateError] = useState<string | NewChatFailure | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false);
+  const openShortcutSheet = useCallback(() => setShortcutSheetOpen(true), []);
+  const closeShortcutSheet = useCallback(() => setShortcutSheetOpen(false), []);
   /**
    * macOS and frameless Linux own a real title strip. SessionView portals
    * its project/session controls into this host so identity and pane tools
@@ -4284,6 +4289,17 @@ export function App({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Ctrl+/ (Cmd+/ on macOS) opens the keyboard shortcuts sheet.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!isShortcutSheetChord(event, window.agenc.platform)) return;
+      event.preventDefault();
+      setShortcutSheetOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   quickStartRef.current = quickStart;
 
   const stopAgent = useCallback((agent: AgentInfo) => {
@@ -5215,8 +5231,22 @@ export function App({
     return <div className="app" />;
   }
 
+  const shortcutSheet = shortcutSheetOpen ? (
+    <ShortcutSheet
+      choices={{
+        platform: window.agenc.platform,
+        shortcutNewSession: settings.shortcutNewSession,
+        shortcutReconnect: settings.shortcutReconnect,
+        shortcutModelPicker: settings.shortcutModelPicker,
+        modifiedSend: settings.modifiedSend,
+      }}
+      onClose={closeShortcutSheet}
+    />
+  ) : null;
+
   if (view === "settings") {
     return (
+      <>
       <SettingsView
         initialSection={settingsSection}
         initialSetting={settingsRow}
@@ -5267,7 +5297,10 @@ export function App({
         onDownloadAppUpdate={() => void appUpdate.download()}
         onInstallAppUpdate={() => void appUpdate.install()}
         onSetAppUpdateAutomaticChecks={(enabled) => void appUpdate.setAutomaticChecks(enabled)}
+        onOpenShortcutSheet={openShortcutSheet}
       />
+      {shortcutSheet}
+      </>
     );
   }
 
@@ -6080,6 +6113,7 @@ export function App({
     <div className={`app ${railCollapsed ? "sidebar-hidden" : ""}`}>
       {!chatTabOrder && sidebar}
       {noticesOpen && <OpenSourceNoticesDialog onClose={closeNotices} />}
+      {shortcutSheet}
       {searchOpen && (
         <SearchPalette
           sessions={navigableSessions}

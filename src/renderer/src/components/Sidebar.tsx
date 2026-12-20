@@ -7,6 +7,7 @@ import { MOTION, motionEnabled } from "../motion.js";
 import { isCustomAgentId } from "../../../shared/outsideAgents.js";
 import { agentLabel, agentLogo, AgentMark } from "./AgentPicker.js";
 import { timelineEnabled } from "../timeline.js";
+import { primaryModifier } from "../shortcutCatalog.js";
 import {
   memo,
   useCallback,
@@ -1123,7 +1124,7 @@ export const Sidebar = memo(function Sidebar({
           <button
             className={`side-icon-button search-button ${searchActive ? "active" : ""}`}
             type="button"
-            title="Search sessions (Ctrl+K)"
+            title={`Search sessions (${primaryModifier(window.agenc.platform)}+K)`}
             aria-label="Search sessions"
             aria-pressed={searchActive}
             onClick={() => {
