@@ -206,27 +206,71 @@ function inboxRow(row: JobAction, open: (link: JobLink) => void, refresh: () => 
  * so its "Check refund" reminder asks nothing of the person; a reminder for a
  * job this Market does not list cannot be checked and is left out with it.
  */
+/** A future buyer refund reminder returns to "Waiting for you" once it is within an hour of dueAt. */
+export const UPCOMING_REFUND_SOON_MS = 60 * 60 * 1000;
+
+export function isUpcomingRefundReminder(
+  row: JobAction,
+  job: JobView | undefined,
+  now: number,
+): boolean {
+  if (row.role !== "buying" || row.event !== "refund" || row.stage !== "new") return false;
+  if (job?.status !== "in_review") return false;
+  if (row.dueAt === null || !Number.isFinite(row.dueAt)) return false;
+  return row.dueAt - now > UPCOMING_REFUND_SOON_MS;
+}
+
+export function splitWaitingInbox(
+  inbox: readonly JobAction[],
+  buying: readonly JobView[],
+  working: readonly JobView[],
+  now: number,
+): { readonly action: JobAction[]; readonly upcomingRefunds: JobAction[] } {
+  const byId = new Map<string, JobView>();
+  for (const job of buying) byId.set(`buying:${job.id}`, job);
+  for (const job of working) byId.set(`working:${job.id}`, job);
+  const seen = new Set<string>();
+  const action: JobAction[] = [];
+  const upcomingRefunds: JobAction[] = [];
+  for (const row of inbox) {
+    const job = byId.get(`${row.role}:${row.jobId}`);
+    const once = `${row.role}:${row.jobId}:${row.event}`;
+    if (seen.has(once)) continue;
+    seen.add(once);
+    // A delivery and a turn-down to dispute have their own rows already.
+    if (row.event === "review") {
+      if (job?.status !== "delivered") action.push(row);
+      continue;
+    }
+    if (row.event === "dispute") {
+      if (job === undefined || disputeNeed(job, now) === null) action.push(row);
+      continue;
+    }
+    if (job === undefined || job.status === "waiting" || job.status === "starting" || job.status === "needs_approval") continue;
+    if (job.status !== "in_review" && job.status !== "problem") continue;
+    if (isUpcomingRefundReminder(row, job, now)) upcomingRefunds.push(row);
+    else action.push(row);
+  }
+  return { action, upcomingRefunds };
+}
+
 export function waitingInbox(
   inbox: readonly JobAction[],
   buying: readonly JobView[],
   working: readonly JobView[],
   now: number,
 ): JobAction[] {
-  const byId = new Map<string, JobView>();
-  for (const job of buying) byId.set(`buying:${job.id}`, job);
-  for (const job of working) byId.set(`working:${job.id}`, job);
-  const seen = new Set<string>();
-  return inbox.filter((row) => {
-    const job = byId.get(`${row.role}:${row.jobId}`);
-    const once = `${row.role}:${row.jobId}:${row.event}`;
-    if (seen.has(once)) return false;
-    seen.add(once);
-    // A delivery and a turn-down to dispute have their own rows already.
-    if (row.event === "review") return job?.status !== "delivered";
-    if (row.event === "dispute") return job === undefined || disputeNeed(job, now) === null;
-    if (job === undefined || job.status === "waiting" || job.status === "starting" || job.status === "needs_approval") return false;
-    return job.status === "in_review" || job.status === "problem";
-  });
+  return splitWaitingInbox(inbox, buying, working, now).action;
+}
+
+export function upcomingRefundRows({ data, now, open, refresh }: {
+  readonly data: Pick<WaitingData, "inbox" | "buying" | "working">;
+  readonly now: number;
+  readonly open: (link: JobLink) => void;
+  readonly refresh: () => void;
+}): WaitingRow[] {
+  const { upcomingRefunds } = splitWaitingInbox(data.inbox ?? [], data.buying, data.working, now);
+  return upcomingRefunds.map((row) => inboxRow(row, open, refresh));
 }
 
 /** A closed card can still be dismissed, but needs no decision. */
@@ -349,13 +393,13 @@ function Row({ row, open, onToggle }: { readonly row: WaitingRow; readonly open:
 }
 
 /** The list itself, for any set of rows: a heading, the rows, and "Show all" after a few. */
-export function WaitingList({ rows }: { readonly rows: readonly WaitingRow[] }) {
+export function WaitingList({ rows, now = Date.now() }: { readonly rows: readonly WaitingRow[]; readonly now?: number }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   const shown = all ? rows : rows.slice(0, WAITING_SHOWN);
-  const toggle = (key: string): void => setOpened((now) => {
-    const next = new Set(now);
+  const toggle = (key: string): void => setOpened((current) => {
+    const next = new Set(current);
     if (next.has(key)) next.delete(key);
     else next.add(key);
     return next;
@@ -365,7 +409,38 @@ export function WaitingList({ rows }: { readonly rows: readonly WaitingRow[] }) 
       <h3 id="market-needs-title" tabIndex={-1}>
         <span className="market-needs-dot" aria-hidden="true" />
         Waiting for you
-        <span className="market-count">{actionableCount(rows, Date.now())}</span>
+        <span className="market-count">{actionableCount(rows, now)}</span>
+      </h3>
+      <ul className="market-wait-list market-approvals">
+        {shown.map((row) => <Row key={row.key} row={row} open={opened.has(row.key)} onToggle={() => toggle(row.key)} />)}
+      </ul>
+      {rows.length > WAITING_SHOWN && (
+        <button type="button" className="market-link market-wait-all" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Future buyer refund reminders kept separate from decisions due now. */
+export function UpcomingRefundsList({ rows }: { readonly rows: readonly WaitingRow[] }) {
+  const headingId = useId();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const [all, setAll] = useState(false);
+  if (rows.length === 0) return null;
+  const shown = all ? rows : rows.slice(0, WAITING_SHOWN);
+  const toggle = (key: string): void => setOpened((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  return (
+    <section className="market-needs market-waiting market-upcoming-refunds" aria-labelledby={headingId}>
+      <h3 id={headingId} tabIndex={-1}>
+        Upcoming refunds
+        <span className="market-count">{rows.length}</span>
       </h3>
       <ul className="market-wait-list market-approvals">
         {shown.map((row) => <Row key={row.key} row={row} open={opened.has(row.key)} onToggle={() => toggle(row.key)} />)}
@@ -398,5 +473,13 @@ export function HireWaitingLink({ data }: { readonly data: WaitingData }) {
 export function WaitingForYou(props: Omit<Parameters<typeof waitingRows>[0], "now" | "names" | "data"> & { readonly data: MarketData }) {
   const now = useNow();
   const names = new Map(props.data.overview.agents.map((agent) => [agent.id, agent.name]));
-  return <WaitingList rows={waitingRows({ ...props, now, names })} />;
+  const actionRows = waitingRows({ ...props, now, names });
+  const upcomingRows = upcomingRefundRows({ data: props.data, now, open: props.open, refresh: props.refresh });
+  if (actionRows.length === 0 && upcomingRows.length === 0) return null;
+  return (
+    <>
+      <WaitingList rows={actionRows} now={now} />
+      <UpcomingRefundsList rows={upcomingRows} />
+    </>
+  );
 }
