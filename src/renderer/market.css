@@ -613,6 +613,16 @@ html:has(.tl-ask-panel) .market-toast { max-height: max(64px, calc(50vh - 88px))
 @container (max-width: 520px) {
   .select.market-dropdown { flex: 1 1 100%; width: 100%; max-width: 100%; }
 }
+
+/* Writing a public review: the stars choice is one digit, so its row stays
+   compact on one line instead of taking the narrow full-width select above;
+   the review's own label carries the weight, and the space left sits quiet
+   and right-aligned immediately under the text area. */
+.market-review-stars > span { flex: none; white-space: nowrap; }
+.market-inquiry-form .market-review-stars > .market-select,
+.market-inquiry-form .market-review-stars > .select.market-dropdown { flex: 0 0 auto; width: 64px; max-width: 64px; }
+.market-review-text > span { color: var(--text); font-weight: 600; }
+.market-review-count { margin-top: -4px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 /* The dropdown opens past a list's edge, so with the switch on the lists do not
    clip; their first and last rows round their own corners instead. */
 :root.tl-look :is(.market-agents, .market-jobs, .market-services) { overflow: visible; }
