@@ -280,6 +280,11 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-skeleton { min-height: 76px; background: linear-gradient(100deg, transparent 20%, var(--hover) 50%, transparent 80%) 0 0 / 220% 100% no-repeat, var(--section); animation: market-shimmer 1.3s linear infinite; }
 
 /* Jobs. */
+/* The buyer list's local search and status filter, over the loaded jobs only. */
+.market-jobs-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.market-jobs-search { flex: 1 1 240px; min-width: 0; }
+.market-jobs-filter-scope { flex: 1 1 100%; margin: 0; font-size: 12px; }
+.market-jobs[hidden], .market-job[hidden] { display: none; }
 .market-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--section); }
 .market-tabs button { white-space: nowrap; padding: 3px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
 .market-tabs button:hover { color: var(--text); }
