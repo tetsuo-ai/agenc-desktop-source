@@ -253,6 +253,7 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
             </label>
             <span className="gitp-count">{status.files.length}{status.truncated ? "+" : ""}</span>
           </div>
+          {revision === undefined && <CopySelectedPaths key={cwd} files={picked} />}
           {status.files.length === 0 ? <p className="gitp-note">No changes</p> : (
             <ul className="gitp-files">
               {status.files.map((file) => <FileRow key={file.path} file={file} locked={!!revision} picked={revision ? file.staged : selected.has(file.path)} open={open === file.path}
@@ -359,6 +360,39 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
       </div>
     </aside>
   );
+}
+
+function CopySelectedPaths({ files }: { readonly files: readonly GitChangedFile[] }): ReactNode {
+  const [copying, setCopying] = useState(false);
+  const [feedback, setFeedback] = useState<GitActionResult | null>(null);
+  // The selected rows are already ordered as displayed, and cannot include
+  // paths missing from the current status. A refresh can turn a pick into a conflict.
+  const paths = files.filter((file) => file.kind !== "conflicted").map((file) => file.path);
+
+  const copy = async () => {
+    if (paths.length === 0 || copying) return;
+    setCopying(true);
+    setFeedback(null);
+    try {
+      await window.agenc.clipboardWrite(paths.join("\n"));
+      setFeedback({ ok: true, message: `Copied ${paths.length} selected ${paths.length === 1 ? "path" : "paths"}.` });
+    } catch {
+      setFeedback({ ok: false, message: "Could not copy selected paths." });
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  return <>
+    <div className="gitp-actions">
+      <button type="button" className="gitp-btn" disabled={paths.length === 0 || copying} onClick={() => void copy()}>
+        Copy selected paths
+      </button>
+    </div>
+    <div role="status" className={feedback ? `gitp-result ${feedback.ok ? "ok" : "warn"}` : undefined}>
+      {feedback?.message}
+    </div>
+  </>;
 }
 
 export function FileRow({ file, picked, locked, open, onPick, onOpen, diff }: {
