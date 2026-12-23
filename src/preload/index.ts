@@ -234,6 +234,8 @@ const api = {
     ipcRenderer.invoke("agenc:linkTitle", target),
   linkPreview: (url: string): Promise<LinkPreview | null> =>
     ipcRenderer.invoke("agenc:linkPreview", url),
+  setSpellcheck: (enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke("agenc:setSpellcheck", enabled),
   linkPreviewsEnabled: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke("agenc:linkPreviewsEnabled", enabled),
   openExternal: (target: string): Promise<void> =>

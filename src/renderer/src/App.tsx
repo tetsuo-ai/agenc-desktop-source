@@ -1515,6 +1515,10 @@ export function App({
   }, []);
   const [avatarChoice, setAvatarChoice] = useState<AvatarChoice>(loadAvatarChoice);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
+  useEffect(() => {
+    document.documentElement.spellcheck = settings.spellcheck;
+    void window.agenc.setSpellcheck?.(settings.spellcheck).catch(() => {});
+  }, [settings.spellcheck]);
   const [modelChoiceRequest, setModelChoiceRequest] = useState<"chat" | "send" | "routine" | { sessionId: string } | null>(null);
   const openModelChoice = useCallback(() => setModelChoiceRequest("chat"), []);
   const [localModelsRevision, setLocalModelsRevision] = useState(0);
