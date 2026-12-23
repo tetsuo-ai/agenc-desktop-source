@@ -783,6 +783,8 @@ const api = {
     ipcRenderer.on("agenc:market:earning", handler);
     return () => ipcRenderer.removeListener("agenc:market:earning", handler);
   },
+  setChatBadge: (count: number): Promise<void> => ipcRenderer.invoke("agenc:chatBadge", count),
+  focusChat: (): Promise<void> => ipcRenderer.invoke("agenc:focusChat"),
   /** The main process asks for the Market view (a notification was clicked). */
   marketRoomPeer: (action:"status"|"pair"|"serve"|"resume"|"stop"|"forget"|"bindJob",params?:unknown):Promise<unknown> => ipcRenderer.invoke("agenc:market:roomPeer",action,params),
   marketRehearse: (agent:string,draft:import("../main/market/jobRoom/serviceBundle.js").ServiceDraft,sample:string):Promise<import("../main/market/jobRoom/serviceBundle.js").RehearsalResult> => ipcRenderer.invoke("agenc:market:rehearse",agent,draft,sample),

@@ -148,7 +148,8 @@ import { useRoutineNotifications } from "./components/routines/useRoutineNotific
 import { asksForFolderTrust, mayAutoTrustSession } from "./components/routines/routineSessionPolicy.js";
 import { projectTrustNotice } from "./projectTrustNotice.js";
 import { activeSessionPermission } from "../../shared/sessionPermission.js";
-import { toolDisplayName } from "../../shared/toolNames.js";
+import { countAttentionSessions } from "./sidebarActivity.js";
+import { createChatNoticeReader } from "./chatNotifications.js";
 import type { Routine, RoutineRun } from "../../shared/routines.js";
 import {
   catalogContextWindow,
@@ -1612,6 +1613,7 @@ export function App({
     recoverySessionRequestsRef.current[sessionId],
   ), []);
   const persistedSessionMetaRef = useRef<SessionMetaMap>(sessionMeta);
+  const openNoticeRef = useRef<((sessionId: string, pendingId?: string) => void) | null>(null);
   persistedSessionMetaRef.current = sessionMeta;
   // A chat an older build titled with the whole first line of its first message gets its short title once. As the
   // list loads: outside chats (Desktop keeps their messages) and chats moved from another agent's chat (Desktop keeps
@@ -2115,6 +2117,7 @@ export function App({
   }, [state.permissions, state.elicitations]);
 
   useEffect(() => {
+    const readNotice = createChatNoticeReader();
     return window.agenc.onEvent((event) => {
       if (timelineEnabled()) {
         const request = event.kind === "permission-request" ? event.permission : event.kind === "elicitation-request" ? event.elicitation : undefined;
@@ -2152,19 +2155,18 @@ export function App({
         const meta = persistedSessionMetaRef.current[event.sessionId];
         if (meta?.continuedChat && !meta.continuedChatStarted) changeSessionMeta(event.sessionId, { continuedChatStarted: true });
       }
-      if (!settings.notifications || document.hasFocus()) return;
-      if (event.kind === "turn-result") {
-        new Notification("AgenC", {
-          body:
-            event.result.stopReason === "completed"
-              ? "Turn finished"
-              : `Turn ${event.result.stopReason}`,
-        });
-      } else if (event.kind === "permission-request") {
-        new Notification("AgenC", {
-          body: `Approval needed: ${event.permission.toolName === undefined ? "a tool" : toolDisplayName(event.permission.toolName)}`,
-        });
-      }
+      if (!settings.notifications || document.hasFocus() || typeof Notification === "undefined") return;
+      const notice = readNotice(event);
+      if (!notice) return;
+      const session = stateRef.current.snapshot?.sessions.find(item => item.sessionId === notice.sessionId);
+      const meta = persistedSessionMetaRef.current[notice.sessionId];
+      const title = session ? chatHeaderTitle(session, meta) : meta?.title;
+      const notification = new Notification(title || "New chat", { body: notice.body });
+      notification.onclick = () => {
+        notification.close();
+        void window.agenc.focusChat?.().catch(() => {});
+        openNoticeRef.current?.(notice.sessionId, notice.pendingId);
+      };
     });
   }, [settings.notifications, changeSessionMeta]);
 
@@ -5111,6 +5113,29 @@ export function App({
     visitSession(session);
     setCompactRailOpen(false);
   }, [visitSession]);
+  const [noticeTarget, setNoticeTarget] = useState<{ sessionId: string; pendingId: string } | null>(null);
+  openNoticeRef.current = (sessionId, pendingId) => {
+    const session = navigableSessions.find(item => item.sessionId === sessionId);
+    if (!session) return;
+    selectSidebarSession(session);
+    setNoticeTarget(pendingId ? { sessionId, pendingId } : null);
+  };
+  useEffect(() => {
+    if (!noticeTarget || view !== "main" || state.activeSessionId !== noticeTarget.sessionId || !timelineEnabled()) return;
+    // The card may mount after the transcript finishes loading.
+    const reveal = () => {
+      const card = document.querySelector(`[data-ask-id="${CSS.escape(noticeTarget.pendingId)}"]`);
+      if (!card) return false;
+      card.scrollIntoView({ block: "center" });
+      setNoticeTarget(null);
+      return true;
+    };
+    if (reveal()) return;
+    const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const timeout = window.setTimeout(() => setNoticeTarget(null), 5000);
+    return () => { observer.disconnect(); window.clearTimeout(timeout); };
+  }, [noticeTarget, view, state.activeSessionId]);
   // A delegated job's chat sits under the project of the chat that handed it the job, titled by the job.
   const delegationJobs = useDelegationJobs(timelineEnabled());
   useEffect(() => {
@@ -5139,6 +5164,20 @@ export function App({
       return next;
     });
   }, [delegationJobs]);
+  const attentionNow: Record<string, "input" | "done"> = {};
+  for (const [sessionId] of Object.entries(state.unseenDone)) {
+    if (!delegationJobs.some(job => job.childSessionId === sessionId)) attentionNow[sessionId] = "done";
+  }
+  for (const pending of [...state.permissions, ...state.elicitations]) {
+    if (view !== "main" || pending.sessionId !== state.activeSessionId) {
+      attentionNow[pending.sessionId] = "input";
+    }
+  }
+  const attentionSessions = stableRecord(attentionSessionsRef, attentionNow);
+  const badgeCount = settings.appIconCount && settings.notifications
+    ? countAttentionSessions(visibleSessions, attentionSessions)
+    : 0;
+  useEffect(() => { void window.agenc.setChatBadge?.(badgeCount).catch(() => {}); }, [badgeCount]);
   // A job card's Open: the job's own chat (delegation, timeline switch on).
   useEffect(() => {
     if (!timelineEnabled()) return;
@@ -5634,16 +5673,7 @@ export function App({
   const activeElicitation = state.elicitations.find(
     (elicitation) => elicitation.sessionId === state.activeSessionId,
   );
-  const attentionNow: Record<string, "input" | "done"> = {};
-  for (const [sessionId] of Object.entries(state.unseenDone)) {
-    if (!delegationJobs.some(job => job.childSessionId === sessionId)) attentionNow[sessionId] = "done";
-  }
-  for (const pending of [...state.permissions, ...state.elicitations]) {
-    if (timelineEnabled() || pending.sessionId !== state.activeSessionId) {
-      attentionNow[pending.sessionId] = "input";
-    }
-  }
-  const attentionSessions = stableRecord(attentionSessionsRef, attentionNow);
+
 
   // The ACTIVE session's chip reflects ITS provider and model, not the
   // global defaults for future sessions. The stored model wins: it is the

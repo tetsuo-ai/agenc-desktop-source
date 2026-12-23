@@ -601,6 +601,18 @@ if (!gotLock) {
     // Windows routes toast notifications through the shortcut's AppUserModelID,
     // which electron-builder sets to the appId on the installed shortcuts.
     if (process.platform === "win32") app.setAppUserModelId("ai.tetsuo.agenc.desktop");
+    ipcMain.handle("agenc:chatBadge", (event, count: unknown) => {
+      if (!trustedMainWindow(event) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return;
+      if (process.platform === "darwin") app.dock?.setBadge(count ? String(count) : "");
+      if (process.platform === "linux") app.setBadgeCount(count);
+    });
+    ipcMain.handle("agenc:focusChat", (event) => {
+      if (!trustedMainWindow(event) || !mainWindow || mainWindow.isDestroyed()) return;
+      stayOpenAfterAll();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    });
     const openUpdateSettings = (): void => {
       // Opening the app from a notice keeps it open, even while its quit waited for a paid job.
       stayOpenAfterAll();

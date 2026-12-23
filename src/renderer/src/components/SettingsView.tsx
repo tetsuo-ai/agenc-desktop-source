@@ -199,6 +199,7 @@ const GENERAL_ROWS = settingRows("general", {
   goalSpend: { name: "Spend limit", desc: "A goal stops when it has cost this much. 0 removes the limit.", also: ["goals", "budget", "cost", "dollars"] },
   goalTime: { name: "Time limit", desc: "A goal stops when it has run this long. 0 removes the limit.", also: ["goals", "hours"] },
   linkPreviews: { name: "Link previews", desc: "Show the title, text and image of links in chats. Pages are fetched from this computer.", also: ["links", "url"] },
+  appIconCount: { name: "Show a count on the app icon", desc: "Count chats waiting for input or finished while away.", also: ["badge", "dock"] },
   notifications: { name: "Desktop notifications", desc: "Task completion and approvals while the app is in the background.", also: ["notify", "alerts"] },
 });
 
@@ -1451,6 +1452,13 @@ export function SettingsView({
                       label="Desktop notifications"
                       checked={settings.notifications}
                       onChange={(value) => set("notifications", value)}
+                    />
+                  </Row>
+                  <Row setting={GENERAL_ROWS.appIconCount}>
+                    <Switch
+                      label="Show a count on the app icon"
+                      checked={settings.appIconCount}
+                      onChange={(value) => set("appIconCount", value)}
                     />
                   </Row>
                 </div>
