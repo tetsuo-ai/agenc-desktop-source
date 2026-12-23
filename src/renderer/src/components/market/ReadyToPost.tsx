@@ -19,11 +19,20 @@ export function usePostList(scope: string, shown: boolean, journal: { epoch: num
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [posting, setPosting] = useState<string>();
+  // The pending revisions in the current Post all run, in posting order.
+  // Captured when the run starts so old posted rows never enter the count
+  // and the total stays put as rows finish; a retry captures only what is
+  // still pending then.
+  const [batch, setBatch] = useState<readonly string[]>([]);
   const channel = useRef<BroadcastChannel | null>(null);
   const name = "market.posts:" + scope;
   const running = useRef(false);
   const generation = useRef(0);
-  useLayoutEffect(() => () => { generation.current++; }, [scope, shown]);
+  useLayoutEffect(() => () => {
+    generation.current++;
+    setPosting(undefined);
+    setBatch([]);
+  }, [scope, shown]);
 
   useEffect(() => {
     let live = true;
@@ -77,6 +86,7 @@ export function usePostList(scope: string, shown: boolean, journal: { epoch: num
     } finally {
       running.current = false;
       setPosting(undefined);
+      setBatch([]);
       setBusy(false);
     }
   };
@@ -88,7 +98,7 @@ export function usePostList(scope: string, shown: boolean, journal: { epoch: num
     return note;
   };
   return {
-    ...snapshot, ready, busy, formVersion, message, posting,
+    ...snapshot, ready, busy, formVersion, message, posting, batch,
     add: (revision: string | undefined, press: QuotePress) =>
       run(() => move(addPost(scope, snapshot, revision, press), "Request added.")),
     edit: (index: number) => run(() => move(editPost(scope, snapshot, index), "Request moved to the form.")),
@@ -109,6 +119,7 @@ export function usePostList(scope: string, shown: boolean, journal: { epoch: num
       return approved ? "Request posted." : "The wallet did not approve the request.";
     }, "Checking the result."),
     post: () => run(async current => {
+      setBatch(snapshot.rows.filter(row => !row.posted).map(row => row.revision));
       try { return await postAll(scope, snapshot, current, publish); }
       finally { refresh(); }
     }, "Checking prices and balance."),
@@ -136,7 +147,10 @@ export function ReadyToPost({ list, disabled, connectionPaused, canEdit }: {
   const payment = amount === null ? null : paymentLabel(`Post all ${count} for ${amount} from your main balance`, total.usdc ? null : solText(total.sol));
   const position = rows.findIndex(row => row.revision === posting);
   const active = rows[position];
-  const note = active ? "Posting " + (position + 1) + " of " + rows.length + ". " + jobTitle(active.fields.request) : message;
+  const inBatch = posting ? list.batch.indexOf(posting) : -1;
+  const note = active && inBatch >= 0
+    ? "Posting " + (inBatch + 1) + " of " + list.batch.length + ". " + jobTitle(active.fields.request)
+    : message;
   if (!rows.length && !pending) return <p role="status" hidden={!note}>{note}</p>;
   return <section className="market-post-list" aria-label="Ready to post">
     <h3>Ready to post</h3>
