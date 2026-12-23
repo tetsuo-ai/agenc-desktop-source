@@ -127,6 +127,12 @@ export function ReadyToPost({ list, disabled, connectionPaused, canEdit }: {
   list: PostList; disabled: boolean; connectionPaused: boolean; canEdit: boolean;
 }) {
   const { rows, pending, posting, message } = list;
+  const [hidePosted, setHidePosted] = useState(false);
+  const hideable = (row: PreparedPost) => !!row.posted && !row.problem && row.revision !== pending?.revision && row.revision !== posting;
+  const postedCount = rows.filter(hideable).length;
+  const hiding = hidePosted && postedCount > 0;
+  useEffect(() => { if (!postedCount) setHidePosted(false); }, [postedCount]);
+  const rowsShown = rows.filter(row => !hiding || !hideable(row));
   const waiting = rows.filter(row => !row.posted && row.revision !== pending?.revision);
   const count = waiting.length;
   const total = totals(waiting);
@@ -139,9 +145,14 @@ export function ReadyToPost({ list, disabled, connectionPaused, canEdit }: {
   const note = active ? "Posting " + (position + 1) + " of " + rows.length + ". " + jobTitle(active.fields.request) : message;
   if (!rows.length && !pending) return <p role="status" hidden={!note}>{note}</p>;
   return <section className="market-post-list" aria-label="Ready to post">
-    <h3>Ready to post</h3>
-    <ol>
+    <div className="market-post-list-head">
+      <h3>Ready to post</h3>
+      <button type="button" className="market-button market-post-hide" aria-pressed={hiding} disabled={!postedCount}
+        onClick={() => { if (postedCount) setHidePosted(!hiding); }}>Hide posted</button>
+    </div>
+    {rowsShown.length > 0 && <ol>
       {rows.map((row, index) => {
+        if (hiding && hideable(row)) return null;
         const f = row.fields;
         const held = pending?.revision === row.revision;
         const title = jobTitle(f.request.trim().split("\n")[0]);
@@ -175,7 +186,8 @@ export function ReadyToPost({ list, disabled, connectionPaused, canEdit }: {
           </div>
         </li>;
       })}
-    </ol>
+    </ol>}
+    {rows.length > 0 && rowsShown.length === 0 && <p className="market-muted">{postedCount} posted {postedCount === 1 ? "request is" : "requests are"} hidden.</p>}
     {count > 0 && (amount ? <>
       <p data-market-exact-amount={total.usdc ? "" : undefined}>{count} {count === 1 ? "request" : "requests"}, {costText(total, " and ")} in total.
         {total.usdc > 0n && ` ${solText(total.back)} of it comes back later.`}</p>

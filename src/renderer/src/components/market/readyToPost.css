@@ -10,6 +10,8 @@
   font-variant-numeric: tabular-nums;
 }
 .market-post-list h3 { margin: 0; font-size: 14px; }
+.market-post-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.market-post-list .market-post-hide[aria-pressed="true"] { background: var(--hover); border-color: var(--border-hover); font-weight: 500; }
 .market-post-list ol { margin: 0; padding: 0; list-style: none; }
 .market-post-list li {
   display: flex;
