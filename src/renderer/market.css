@@ -47,9 +47,9 @@ html:root .market-workspace-panel { min-height: 0; overflow: auto; padding-top: 
 html:root :is(.market-workspace, .market-toast) :is(button, input, textarea, select):focus-visible { outline: 1px solid var(--text-secondary); outline-offset: 2px; box-shadow: none; }
 
 /* Real money or practice: two choices, the chosen one lifted. */
-.market-mode { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--section); }
-.market-mode button { padding: 3px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.market-mode button:hover:not(:disabled) { color: var(--text); }
+.market-mode, .market-activity-filter { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--section); }
+.market-mode button, .market-activity-filter button { padding: 3px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.market-mode button:hover:not(:disabled), .market-activity-filter button:hover { color: var(--text); }
 .market-mode button[aria-pressed="true"] { background: var(--bg); border-color: var(--border-hover); color: var(--text); font-weight: 500; }
 .market-mode button:disabled { cursor: default; opacity: .6; }
 
@@ -402,6 +402,9 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-empty p { max-width: 440px; }
 
 /* Lately. */
+.market-activity-filter { margin-bottom: 4px; }
+/* The chosen direction keeps its weight, so the choices beside it stay where they are. */
+.market-activity-filter button[aria-pressed="true"] { background: var(--bg); border-color: var(--border-hover); color: var(--text); }
 .market-activity li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 96px; align-items: baseline; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--section); }
 .market-activity li:last-child { border-bottom: 0; }
 .market-activity-dot { align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--border-hover); }

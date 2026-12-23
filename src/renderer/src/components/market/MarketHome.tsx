@@ -1380,20 +1380,45 @@ const ACTIVITY_TONE: Record<ActivityView["kind"], "in" | "out" | "plain"> = {
   note: "plain",
 };
 
+const ACTIVITY_FILTERS = [
+  { tone: "all", label: "All", empty: "" },
+  { tone: "in", label: "Incoming", empty: "Nothing incoming in recent activity." },
+  { tone: "out", label: "Outgoing", empty: "Nothing outgoing in recent activity." },
+  { tone: "plain", label: "Other", empty: "No other recent activity." },
+] as const;
+
 function Activity({ activity }: { readonly activity: readonly ActivityView[] }) {
   const [all, setAll] = useState(false);
+  const [filter, setFilter] = useState<(typeof ACTIVITY_FILTERS)[number]>(ACTIVITY_FILTERS[0]);
+  const allFilter = useRef<HTMLButtonElement>(null);
   if (activity.length === 0) return null;
-  const shown = all ? activity : activity.slice(0, 6);
+  const matching = filter.tone === "all" ? activity : activity.filter((entry) => ACTIVITY_TONE[entry.kind] === filter.tone);
+  const shown = all ? matching : matching.slice(0, 6);
   return (
     <section className="market-section" aria-labelledby="market-activity-title">
       <div className="market-section-head">
         <h3 id="market-activity-title">Lately</h3>
-        {activity.length > 6 && (
+        {matching.length > 6 && (
           <button type="button" className="market-link" onClick={() => setAll(!all)}>
-            {all ? "Show less" : `Show all ${activity.length}`}
+            {all ? "Show less" : `Show all ${matching.length}`}
           </button>
         )}
       </div>
+      <div className="market-activity-filter" role="group" aria-label="Filter recent activity">
+        {ACTIVITY_FILTERS.map((choice) => (
+          <button key={choice.tone} ref={choice.tone === "all" ? allFilter : undefined} type="button"
+            aria-pressed={filter.tone === choice.tone} onClick={() => setFilter(choice)}>
+            {choice.label}
+          </button>
+        ))}
+      </div>
+      <p className="market-muted" role="status">{matching.length === 0 ? filter.empty : ""}</p>
+      {matching.length === 0 && (
+        // The button goes away with the empty state, so focus moves to the choice it restores.
+        <button type="button" className="market-link" onClick={() => { setFilter(ACTIVITY_FILTERS[0]); allFilter.current?.focus(); }}>
+          Clear filter
+        </button>
+      )}
       <ul className="market-activity">
         {shown.map((entry) => (
           <li key={entry.id} className={`market-activity-${ACTIVITY_TONE[entry.kind]}`}>
@@ -1547,7 +1572,7 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
         <ContestRegistrations refresh={refresh} />
       </>}
       {continuity && <p className="market-continuity">{continuity.background ? "Market can serve paired chats after this window closes." : "Keep the app open to serve paired chats."}</p>}
-      <Activity activity={data.activity} />
+      <Activity key={"activity:" + data.overview.network + data.overview.main.address} activity={data.activity} />
     </>
   );
 }
