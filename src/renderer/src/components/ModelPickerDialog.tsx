@@ -11,7 +11,14 @@
  */
 
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { catalogEfforts, catalogVision } from "../modelCatalog.js";
 import { modelAppToolNote } from "../modelAppToolAvailability.js";
@@ -33,6 +40,11 @@ export interface PickerProvider {
   readonly name: string;
   /** Catalog grouping shown as a tag: cloud, local, preset. */
   readonly kind?: string;
+}
+
+/** Enter on a focused row the query dimmed would pick an unrelated entry. */
+function ignoreEnter(event: ReactKeyboardEvent<HTMLButtonElement>): void {
+  if (event.key === "Enter") event.preventDefault();
 }
 
 function contextLabel(tokens: number | null | undefined): string | null {
@@ -144,6 +156,7 @@ export function ModelPickerDialog({
     const score = (model: PickerModel): number => {
       const id = model.id.toLowerCase();
       const label = model.label.toLowerCase();
+      if (id === modelNeedle) return 3;
       if (id.startsWith(modelNeedle) || label.startsWith(modelNeedle)) return 2;
       if (id.includes(modelNeedle) || label.includes(modelNeedle)) return 1;
       return 0;
@@ -160,6 +173,7 @@ export function ModelPickerDialog({
     const score = (provider: PickerProvider): number => {
       const id = provider.id.toLowerCase();
       const name = provider.name.toLowerCase();
+      if (id === providerNeedle) return 3;
       if (id.startsWith(providerNeedle) || name.startsWith(providerNeedle))
         return 2;
       if (id.includes(providerNeedle) || name.includes(providerNeedle))
@@ -258,12 +272,27 @@ export function ModelPickerDialog({
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
+            // An Enter that confirms IME composition belongs to the IME.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            // Nonmatches stay listed, so the top row counts only if it matches.
             if (provOpen) {
               const first = rankedProviders[0];
-              if (first !== undefined) pickProvider(first.id);
+              if (first === undefined) return;
+              if (
+                providerNeedle.length > 0 &&
+                (first.kind === "no key" ||
+                  !(first.id.toLowerCase().includes(providerNeedle) ||
+                    first.name.toLowerCase().includes(providerNeedle)))
+              )
+                return;
+              pickProvider(first.id);
               return;
             }
-            const first = filtered[0];
+            const first = filtered.find(
+              (model) =>
+                model.id.toLowerCase().includes(modelNeedle) ||
+                model.label.toLowerCase().includes(modelNeedle),
+            );
             if (first !== undefined) {
               onPick(first.id);
               close();
@@ -295,6 +324,7 @@ export function ModelPickerDialog({
                       : undefined
                   }
                   onClick={() => pickProvider(provider.id)}
+                  onKeyDown={dimmed ? ignoreEnter : undefined}
                 >
                   <span className="mp-prow-name">{provider.name}</span>
                   <span className="spacer" />
@@ -349,6 +379,7 @@ export function ModelPickerDialog({
                 key={model.id}
                 className={`mp-row${model.id === current ? " selected" : ""}${matched ? " match" : ""}${dimmed ? " dim" : ""}`}
                 style={index < 14 ? { animationDelay: `${index * 18}ms` } : undefined}
+                onKeyDown={dimmed ? ignoreEnter : undefined}
                 onClick={() => {
                   onPick(model.id);
                   close();
