@@ -93,11 +93,13 @@ html.theme-dark .lineage-panel { --tl-added: #8ae5a6; --tl-removed: #ffa0a7; }
 .lineage-head svg { flex: none; color: var(--ui-text-muted); }
 .lineage-head strong { flex: 1 1 auto; }
 .lineage-close { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--radius-compact); cursor: pointer; }
+.lineage-find { flex: none; min-height: 28px; padding: 0 8px; color: inherit; font: inherit; font-size: 12px; background: transparent; border: 0; border-radius: var(--radius-compact); cursor: pointer; }
+.lineage-find[aria-disabled="true"] { color: var(--ui-text-muted); cursor: default; }
 .lineage-list { flex: 1 1 auto; overflow-y: auto; padding: 6px; margin: 0; list-style: none; }
 .lineage-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 4px 8px; color: inherit; font: inherit; text-align: left; background: transparent; border: 0; border-radius: var(--radius-compact); cursor: pointer; }
-.lineage-row:hover:not(:disabled), .lineage-close:hover { background: var(--ui-surface-2); }
-.lineage-row:active:not(:disabled), .lineage-close:active { background: var(--ui-accent-soft); }
-.lineage-row:focus-visible, .lineage-close:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.lineage-row:hover:not(:disabled), .lineage-close:hover, .lineage-find:hover:not([aria-disabled="true"]) { background: var(--ui-surface-2); }
+.lineage-row:active:not(:disabled), .lineage-close:active, .lineage-find:active:not([aria-disabled="true"]) { background: var(--ui-accent-soft); }
+.lineage-row:focus-visible, .lineage-close:focus-visible, .lineage-find:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 .lineage-row[aria-current="true"] { background: var(--ui-surface-2); }
 .lineage-row:disabled { cursor: default; }
 .lineage-indent { flex: 0 0 auto; }
