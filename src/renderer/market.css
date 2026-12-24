@@ -317,6 +317,7 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-details > summary:focus-visible { outline: 1px solid var(--text-secondary); outline-offset: 2px; }
 .market-details[open] > summary { margin-bottom: 4px; }
 .market-details code { font-family: var(--mono); font-size: 11px; }
+.market-copy-result { display: block; min-height: 1lh; font-size: 11px; }
 .market-service-side { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; gap: 6px; }
 .market-service-price { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .market-hire-form { display: grid; gap: 9px; padding: 2px 14px 14px; animation: market-in 150ms ease; }

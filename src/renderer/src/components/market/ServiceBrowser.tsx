@@ -4,7 +4,7 @@ import { PostedLine, usePostList } from "./ReadyToPost.js";
 import { Availability, ListingInquiry, type InquiryClient } from "./ListingInquiry.js";
 import { InquiryCheckout } from "./InquiryCheckout.js";
 import type { ListingAgreement } from "../../../../vendor/agenc-wallet/listing-exchange.js";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AgentView, JobView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { matchesDisplayedHire, sameHireQuote } from "./displayedHire.js";
 import { besideTryAgain, MarketError, marketCall, marketDollars, timeAgo, useNow, whenMarketShown } from "../../market.js";
@@ -233,6 +233,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                     <details className="market-details market-id-details"><summary>Details</summary>
                     <button type="button" className="market-link market-id" aria-label={`Open ${service.name} on the marketplace`}
                       title={service.listing} onClick={() => viewListing(service.listing)}>ID {service.listing.slice(0, 7)}…{service.listing.slice(-5)}</button>
+                    {" "}<CopyListingId listing={service.listing} name={service.name} />
                     </details>
                   </div>
                   <div className="market-service-side">
@@ -295,6 +296,35 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
       </p>
     </>
   );
+}
+
+function CopyListingId({ listing, name }: { readonly listing: string; readonly name: string }) {
+  const [result, setResult] = useState<"Copied" | "Copy failed">();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef(0);
+  useEffect(() => () => { latest.current += 1; clearTimeout(timer.current); }, []);
+  const copy = async () => {
+    // Only the latest press answers: an earlier write that settles late says nothing.
+    const press = ++latest.current;
+    clearTimeout(timer.current);
+    setResult(undefined);
+    try {
+      await window.agenc.clipboardWrite(listing);
+      if (press !== latest.current) return;
+      setResult("Copied");
+      // Success is said for a moment, so two rows never both claim to be on the clipboard for long.
+      timer.current = setTimeout(() => setResult(undefined), 1_600);
+    } catch {
+      if (press === latest.current) setResult("Copy failed");
+    }
+  };
+  return <>
+    <button type="button" className="market-link" aria-label={`Copy listing ID ${listing} for ${name}`} onClick={() => void copy()}>Copy listing ID</button>
+    {/* Always there, on its own line: the answer arriving moves nothing. */}
+    <span className="market-muted market-copy-result" role="status">
+      {result && <>{result}<span className="visually-hidden">: listing ID {listing.slice(0, 7)}…{listing.slice(-5)} for {name}</span></>}
+    </span>
+  </>;
 }
 
 function connectedInquiries(agentId: string): InquiryClient {
