@@ -481,6 +481,12 @@ html:has(.tl-ask-panel) .market-toast { max-height: max(64px, calc(50vh - 88px))
 }
 
 /* Files that came with a delivery: a picture is shown, any file can be saved. */
+.market-files-summary {
+  margin: 0 0 -4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.market-files-summary + .market-files { margin-top: 0; }
 .market-files {
   list-style: none;
   margin: 10px 0 0;
