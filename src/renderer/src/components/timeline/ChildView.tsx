@@ -8,7 +8,7 @@
  * reported: its prompt, state and result.
  */
 
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { outsideTurnView } from "../../outsideTurns.js";
 import type { ToolItem } from "../../sessionProjection.js";
@@ -78,6 +78,35 @@ export function childBlocks(part: ChildPart, turn: ChatTurn | null): readonly Bl
   return blocks;
 }
 
+/** Copies the task string alone. The button stays mounted (and focused) while feedback resets for a new child or task. */
+function CopyTask({ childId, task }: { readonly childId: string; readonly task: string }): ReactNode {
+  const [state, setState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+  const shown = useRef(0);
+  useLayoutEffect(() => {
+    setState("idle");
+    return () => { shown.current += 1; };
+  }, [childId, task]);
+  const copy = async () => {
+    if (state === "copying") return;
+    setState("copying");
+    const started = shown.current;
+    let result: "copied" | "failed" = "copied";
+    try {
+      if (window.agenc?.clipboardWrite) await window.agenc.clipboardWrite(task);
+      else await navigator.clipboard.writeText(task);
+    } catch {
+      result = "failed";
+    }
+    if (shown.current === started) setState(result);
+  };
+  return (
+    <div className="tl-child-copy">
+      <span className="tl-muted" role="status">{state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : ""}</span>
+      <button type="button" className="tl-child-open" aria-disabled={state === "copying"} onClick={() => void copy()}>Copy task</button>
+    </div>
+  );
+}
+
 export function ChildView({
   part,
   onClose,
@@ -121,6 +150,7 @@ export function ChildView({
             {[agentName(part.agent.kind), part.agent.name ?? part.agent.role, part.agent.model].filter((value): value is string => value !== undefined).join(" · ")}
           </span>
         </div>
+        <CopyTask childId={part.id} task={part.task} />
         <span className={`tl-child-chip tl-child-state ${part.stale === true ? "stale" : part.state}`}>{childStateLabel(part)}</span>
         {openSession !== null && <button type="button" className="tl-child-open" onClick={openSession}>Open chat</button>}
       </header>
