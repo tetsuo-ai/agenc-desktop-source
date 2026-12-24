@@ -619,6 +619,11 @@ function publicationKnown(job: JobView): boolean {
   return job.status === "waiting" ? verified === true : verified !== false;
 }
 
+/** The longest note a change request, turn-down or dispute takes. */
+const NOTE_LIMIT = 2000;
+/** A change request warns once this much room is left. */
+const NOTE_NEARLY_FULL = 200;
+
 /** A new price for the same delivery can have a new quote ID. A new round can repeat the same text. */
 function changeKey(job: JobView, terms: ReviewQuote) {
   return JSON.stringify([job.id, job.task, terms.deliveryHash, terms.claim, terms.claimGeneration,
@@ -685,6 +690,8 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const [turningDown, setTurningDown] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [note, setNote] = useState("");
+  // maxLength counts UTF-16 units with each line break as one, so a restored "\r\n" is one too.
+  const noteLeft = NOTE_LIMIT - note.replace(/\r\n?/g, "\n").length;
   const [files, setFiles] = useState<File[]>([]);
   const [references, setReferences] = useState<ReviewDraft["attachments"]>([]);
   /** For a job with private files: the person knows that anybody can read the note and files of this decision. */
@@ -706,6 +713,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
     : job.canApprove);
   const action = useAction(refresh);
   const panelId = useId();
+  const noteLeftId = useId();
   // Opened, a row a list shortened is read whole: the request, the checks, the link and every file.
   const read = useWholeJob(job, open);
   const whole = read.job;
@@ -1080,12 +1088,18 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
           {decision && <>
             <label className="market-field">
               <span>{asking ? "What should change?" : turningDown ? "Why are you turning this down?" : "What evidence supports your dispute?"}</span>
-              <textarea autoFocus value={note} disabled={action.busy} maxLength={2000} rows={3} onChange={event => {
+              <textarea autoFocus value={note} disabled={action.busy} maxLength={NOTE_LIMIT} rows={3} aria-describedby={asking ? noteLeftId : undefined} onChange={event => {
                 edited.current = filled.current = true;
                 setNote(event.target.value);
                 if (asking) void keepNote(event.target.value);
               }} />
             </label>
+            {asking && <small id={noteLeftId} className="market-muted">
+              {Math.abs(noteLeft).toLocaleString("en-US")} {Math.abs(noteLeft) === 1 ? "character" : "characters"} {noteLeft < 0 ? "over the limit" : "left"}
+              {" "}<span className="market-warn" role="status">
+                {noteLeft > NOTE_NEARLY_FULL ? "" : noteLeft > 0 ? "Close to the limit." : noteLeft === 0 ? "Limit reached." : "Shorten the note."}
+              </span>
+            </small>}
             <label className="market-field"><span>Attach public evidence or input files</span>
               <input type="file" multiple accept=".txt,.md,.json,.csv,.png,.jpg,.jpeg,.gif,.webp,.pdf,.zip"
                 onChange={event => setFiles(Array.from(event.target.files ?? []))} />
