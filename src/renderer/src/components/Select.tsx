@@ -56,6 +56,16 @@ export interface SelectOption {
   readonly disabled?: boolean;
 }
 
+/** A key that belongs to an input method composition, not to the list. */
+function isComposing({ nativeEvent }: KeyboardEvent): boolean {
+  return nativeEvent.isComposing || nativeEvent.keyCode === 229;
+}
+
+/** A single letter typed on its own: not a shortcut and not part of an input method composition. Shift is allowed. */
+function isTypeahead(event: KeyboardEvent): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.altKey && !isComposing(event) && /^\p{L}$/u.test(event.key);
+}
+
 const ORIGIN_STYLE: CSSProperties = { position: "fixed", top: 0, left: 0, width: 0, height: 0, visibility: "hidden", pointerEvents: "none" };
 
 export function Select({
@@ -167,11 +177,37 @@ export function Select({
     setOpen(false);
     triggerRef.current?.focus();
   };
+  /** Focus, without picking, the next entry after the focused one whose label starts with `letter`. */
+  const focusByLetter = (letter: string): void => {
+    const buttons = pickable();
+    const entries = options.filter((each) => each.disabled !== true);
+    const from = buttons.findIndex(button => button === document.activeElement);
+    const wanted = letter.toLocaleLowerCase();
+    for (let step = 1; step <= entries.length; step += 1) {
+      const next = (from + step) % entries.length;
+      const option = entries[next]!;
+      if (!option.label.trimStart().toLocaleLowerCase().startsWith(wanted)) continue;
+      setActive(option.value);
+      buttons[next]?.focus();
+      return;
+    }
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (open && isComposing(event)) {
+      // Escape ends the composition: it closes neither this list nor anything behind it.
+      if (event.key === "Escape") event.stopPropagation();
+      return;
+    }
     if (look && open && leaveMenu(event, rootRef.current?.querySelector(".select-trigger") ?? null, () => setOpen(false))) return;
     if (event.key === "Escape" && open) {
       event.preventDefault(); event.stopPropagation(); setOpen(false);
       rootRef.current?.querySelector<HTMLButtonElement>(".select-trigger")?.focus();
+    }
+    if (open && !disabled && isTypeahead(event)) {
+      // The open list keeps the letter, matched or not, so nothing behind it acts on it.
+      event.preventDefault(); event.stopPropagation();
+      focusByLetter(event.key);
+      return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -227,9 +263,10 @@ export function Select({
               className={`select-option ${option.value === value ? "selected" : ""}`}
               onKeyDown={event => {
                 if (event.key !== "Enter" && event.key !== " ") return;
+                // Prevented even while composing, or the button would click itself.
                 event.preventDefault();
                 event.stopPropagation();
-                choose(option);
+                if (!isComposing(event)) choose(option);
               }}
               onClick={() => choose(option)}
             >
