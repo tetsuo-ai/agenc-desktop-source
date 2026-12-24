@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { installMiniDom, MiniEvent } from "./helpers/mini-dom.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { agentLanesFrom, agentProviderModel } from "../src/renderer/src/components/SwarmCard.js";
+import { AgentStack, agentLanesFrom, agentProviderModel } from "../src/renderer/src/components/SwarmCard.js";
 import type { ToolItem } from "../src/renderer/src/sessionProjection.js";
 
 function spawn(overrides: Partial<ToolItem> = {}): ToolItem {
@@ -123,5 +125,81 @@ describe("agentLanesFrom", () => {
       state: "done",
     });
     expect(agentLanesFrom([spawn()], true)[0]?.failed).toBeUndefined();
+  });
+});
+
+describe("agent output disclosures", () => {
+  let root: import("react-dom/client").Root;
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  });
+
+  // Separate stacks may repeat both the task name and the spawn ID.
+  async function mount(...items: ToolItem[]) {
+    const { document } = installMiniDom();
+    const { createRoot } = await import("react-dom/client");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container as unknown as Element);
+    act(() => root.render(items.map((item, key) =>
+      createElement(AgentStack, { key, items: [item], turnOver: true }),
+    )));
+    return container;
+  }
+
+  it("associates each same-name button with its own stable panel across toggles", async () => {
+    const container = await mount(
+      spawn({ agent: { result: "First" } }),
+      spawn({ agent: { result: "Second" } }),
+    );
+    const buttons = container.querySelectorAll("button.swarm-lane-head");
+    expect(buttons).toHaveLength(2);
+    const toggle = (index: number) => act(() => { buttons[index]!.dispatchEvent(new MiniEvent("click")); });
+    const panelId = (index: number, text: string) => {
+      const button = buttons[index]!;
+      const panel = button.parentElement!.querySelector("pre.swarm-lane-out")!;
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      expect(panel.textContent).toBe(text);
+      const id = panel.getAttribute("id");
+      expect(id).toBeTruthy();
+      expect(button.getAttribute("aria-controls")).toBe(id);
+      return id;
+    };
+    for (const button of buttons) {
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      expect(button.hasAttribute("aria-controls")).toBe(false);
+    }
+    toggle(0);
+    const first = panelId(0, "First");
+    toggle(1);
+    const second = panelId(1, "Second");
+    expect(second).not.toBe(first);
+    toggle(0);
+    expect(buttons[0]!.getAttribute("aria-expanded")).toBe("false");
+    expect(buttons[0]!.hasAttribute("aria-controls")).toBe(false);
+    expect(container.querySelectorAll("pre")).toHaveLength(1);
+    expect(panelId(1, "Second")).toBe(second);
+    toggle(0);
+    expect(panelId(0, "First")).toBe(first);
+  });
+
+  it("keeps missing and empty output static while preserving lane details", async () => {
+    const stats = { toolUses: 2, tokens: 1200 };
+    const container = await mount(
+      spawn({ agent: stats }),
+      spawn({ agent: { ...stats, result: "" } }),
+      spawn({ agent: { ...stats, result: "   " } }),
+    );
+    const heads = container.querySelectorAll(".swarm-lane-head");
+    expect(heads).toHaveLength(3);
+    for (const head of heads) {
+      expect(head.matches('button,[role="button"],[tabindex],[aria-expanded],[aria-controls]')).toBe(false);
+      expect(head.textContent).toContain("price_markets");
+      expect(head.textContent).toContain("2 tool uses · 1.2k tokens");
+      expect(head.querySelector(".swarm-dot.done")).not.toBeNull();
+      act(() => { head.dispatchEvent(new MiniEvent("click")); });
+    }
+    expect(container.querySelector("pre")).toBeNull();
   });
 });

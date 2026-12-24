@@ -7,7 +7,7 @@
  * launch in parallel, so they stack.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { ToolItem } from "../sessionProjection.js";
 
@@ -352,26 +352,39 @@ function LaneStats({ lane }: { readonly lane: AgentLane }): ReactNode {
 
 function Lane({ lane }: { readonly lane: AgentLane }): ReactNode {
   const [open, setOpen] = useState(false);
-  const expandable = lane.output !== undefined && lane.output.length > 0;
+  const outputId = useId();
+  const expandable = lane.output !== undefined && lane.output.trim().length > 0;
+  const head = (
+    <>
+      <LaneDot
+        running={lane.state === "running"}
+        failed={lane.failed === true}
+      />
+      <span className="swarm-lane-name">{lane.name}</span>
+      <span className="swarm-lane-kind">{lane.kind}</span>
+      {lane.provider !== undefined && lane.model !== undefined && <span className="swarm-lane-kind">{lane.provider} · {lane.model.replace(/-/g, " ")}</span>}
+      {lane.terminalReason === "step_limit" && <span className="swarm-lane-kind">partial: step limit</span>}
+      <span className="swarm-lane-task">{lane.task}</span>
+      <LaneStats lane={lane} />
+    </>
+  );
   return (
     <div className={`swarm-lane ${lane.state}${lane.failed === true ? " err" : ""}`}>
-      <button
-        className="swarm-lane-head"
-        onClick={() => expandable && setOpen((value) => !value)}
-      >
-        <LaneDot
-          running={lane.state === "running"}
-          failed={lane.failed === true}
-        />
-        <span className="swarm-lane-name">{lane.name}</span>
-        <span className="swarm-lane-kind">{lane.kind}</span>
-        {lane.provider !== undefined && lane.model !== undefined && <span className="swarm-lane-kind">{lane.provider} · {lane.model.replace(/-/g, " ")}</span>}
-        {lane.terminalReason === "step_limit" && <span className="swarm-lane-kind">partial: step limit</span>}
-        <span className="swarm-lane-task">{lane.task}</span>
-        <LaneStats lane={lane} />
-      </button>
-      {open && lane.output !== undefined && (
-        <pre className="swarm-lane-out">{lane.output}</pre>
+      {expandable ? (
+        <button
+          type="button"
+          className="swarm-lane-head"
+          aria-expanded={open}
+          aria-controls={open ? outputId : undefined}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {head}
+        </button>
+      ) : (
+        <div className="swarm-lane-head" style={{ cursor: "default" }}>{head}</div>
+      )}
+      {expandable && open && (
+        <pre id={outputId} className="swarm-lane-out">{lane.output}</pre>
       )}
     </div>
   );
