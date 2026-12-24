@@ -7,7 +7,7 @@
  * waiting on the answer.
  */
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 import { useComposerSheetBox } from "./composerSheet.js";
 import type { LocalModelCandidate } from "../../../shared/localModels.js";
@@ -25,6 +25,25 @@ function detail(candidate: LocalModelCandidate): string {
   }
   if (candidate.quantization !== null) parts.push(candidate.quantization);
   return parts.join(" · ");
+}
+
+/**
+ * Up, Down, Home and End move between the sheet's choices and stop at the
+ * edges. They only move focus: choosing stays with Enter, Space and click.
+ */
+function moveBetweenChoices(event: ReactKeyboardEvent<HTMLElement>): void {
+  const { key } = event;
+  if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "Home" && key !== "End") return;
+  if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button.perm-choice"));
+  const at = choices.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0) return;
+  event.preventDefault();
+  const to = key === "Home" ? 0
+    : key === "End" ? choices.length - 1
+    : Math.max(0, Math.min(choices.length - 1, at + (key === "ArrowDown" ? 1 : -1)));
+  choices[to]?.focus();
 }
 
 export function LocalModelSheet({
@@ -63,6 +82,7 @@ export function LocalModelSheet({
       role="dialog"
       aria-modal="true"
       aria-label="Choose a local model"
+      onKeyDown={moveBetweenChoices}
     >
       <div className="perm-sheet-head">
         <span className="perm-sheet-target">
@@ -86,6 +106,7 @@ export function LocalModelSheet({
           with its own height, padding, radius and 0.6 opacity, and wearing it
           made this row a different shape from the three above it. */}
       <button
+        ref={candidates.length === 0 ? first : undefined}
         className="perm-choice local-model-decline"
         type="button"
         onClick={() => onChoose(null)}
