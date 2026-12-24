@@ -556,6 +556,11 @@ html:has(.tl-ask-panel) .market-toast { max-height: max(64px, calc(50vh - 88px))
 }
 .market-wallet > .market-sheet { grid-column: 1 / -1; }
 
+/* The question a reply goes to, in the job conversation. An outline, so marking it moves nothing. */
+.market-card li[aria-current="true"] { outline: 1px solid var(--link); outline-offset: 2px; border-radius: var(--radius-compact); }
+.market-reply-target { display: flex; align-items: flex-start; gap: 8px; }
+.market-reply-target > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
 /* Job inputs and conversations also use this surface. */
 .market-card {
   --card-ink: #f3f3f4;
@@ -601,6 +606,8 @@ html:has(.tl-ask-panel) .market-toast { max-height: max(64px, calc(50vh - 88px))
     0 14px 30px -12px rgba(0, 0, 0, 0.2),
     0 34px 64px -34px rgba(0, 0, 0, 0.24);
 }
+/* A conversation is as tall as its messages; the card shape cut off the reply controls. */
+.market-card.market-conversation { aspect-ratio: auto; }
 
 /* The balance keeps card proportions until the exact amounts need another line. */
 .market-wallet > .market-card {
