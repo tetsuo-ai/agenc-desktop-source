@@ -9961,6 +9961,16 @@ body.row-resizing {
 
 /* ── Terminal pane ─────────────────────────────────────────────────── */
 
+/* Find floats over the active screen, below the tab bar. */
+.terminal-pane {
+  position: relative;
+}
+
+.terminal-find {
+  top: 42px;
+  z-index: 3;
+}
+
 /* The terminal screen is the rounded surface; the bar above it sits on the column. */
 .terminal-screen {
   border: 1px solid var(--border);

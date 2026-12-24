@@ -5,8 +5,10 @@
  */
 
 import { PaneTabs } from "./PaneTabs.js";
+import { TerminalFindState, terminalFindKeyAction, type TerminalFindMatch } from "./terminalFind.js";
+import "./chatFind.css";
 import { timelineEnabled } from "../timeline.js";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 
@@ -25,6 +27,8 @@ function readTheme(): Record<string, string> {
     cursor: foreground,
     cursorAccent: background,
     selectionBackground: "rgba(240, 169, 60, 0.28)",
+    // Find keeps focus in its input; the current match must stay lit.
+    selectionInactiveBackground: "rgba(240, 169, 60, 0.45)",
   };
 }
 
@@ -153,9 +157,12 @@ export class TerminalOutputReplay {
 function TerminalView({
   tab,
   active,
+  registerTerm,
 }: {
   readonly tab: TerminalTab;
   readonly active: boolean;
+  /** The pane's find control reads the active view's buffer through this. */
+  readonly registerTerm: (id: string, term: Terminal | null) => void;
 }): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const refitRef = useRef<() => void>(() => {});
@@ -186,6 +193,7 @@ function TerminalView({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    registerTerm(id, term);
     fit.fit();
 
     const replay = new TerminalOutputReplay(text => term.write(text));
@@ -264,9 +272,10 @@ function TerminalView({
       offExit();
       refitRef.current = () => {};
       focusRef.current = () => {};
+      registerTerm(id, null);
       term.dispose();
     };
-  }, [tab.id, tab.ready]);
+  }, [tab.id, tab.ready, registerTerm]);
 
   // A hidden view cannot measure itself, so it re-fits when it comes back.
   useEffect(() => {
@@ -309,6 +318,104 @@ export function TerminalPane({
   const [agentDriving, setAgentDriving] = useState(false);
   const tabStripRef = useRef<HTMLDivElement | null>(null);
 
+  // Find in the active tab's scrollback. The state object owns the match
+  // list; React state only mirrors what the bar shows. Searching reads the
+  // xterm buffer and moves the viewport/selection — it never writes to
+  // the PTY and never starts or ends a terminal.
+  const termsRef = useRef(new Map<string, Terminal>());
+  const findStateRef = useRef(new TerminalFindState());
+  const findTabRef = useRef<string | null>(null);
+  const findOpenRef = useRef(false);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findLabel, setFindLabel] = useState("");
+  const activeTab = tabs.find(tab => tab.id === active);
+
+  const revealMatch = useCallback((match: TerminalFindMatch | null, scroll: boolean): void => {
+    const term = findTabRef.current === null ? undefined : termsRef.current.get(findTabRef.current);
+    if (term === undefined) return;
+    if (match === null) { term.clearSelection(); return; }
+    if (scroll) term.scrollToLine(match.line);
+    term.select(match.column, match.line, match.length);
+  }, []);
+
+  const closeFind = useCallback((restoreFocus: boolean): void => {
+    const term = findTabRef.current === null ? undefined : termsRef.current.get(findTabRef.current);
+    term?.clearSelection();
+    findStateRef.current.clear();
+    findTabRef.current = null;
+    findOpenRef.current = false;
+    setFindOpen(false);
+    setFindQuery("");
+    setFindLabel("");
+    if (restoreFocus) term?.focus();
+  }, []);
+
+  const registerTerm = useCallback((id: string, term: Terminal | null): void => {
+    if (term === null) {
+      termsRef.current.delete(id);
+      // The tab under an open find closed: its results are gone with it.
+      if (findOpenRef.current && findTabRef.current === id) closeFind(false);
+    } else {
+      termsRef.current.set(id, term);
+    }
+  }, [closeFind]);
+
+  const openFind = useCallback((): void => {
+    if (active === null || !termsRef.current.has(active)) return;
+    if (!findOpenRef.current || findTabRef.current !== active) {
+      findStateRef.current.clear();
+      setFindQuery("");
+      setFindLabel("");
+    }
+    findTabRef.current = active;
+    findOpenRef.current = true;
+    setFindOpen(true);
+    // The input mounts with the bar; focus it once it is in the tree.
+    requestAnimationFrame(() => {
+      findInputRef.current?.focus();
+      findInputRef.current?.select();
+    });
+  }, [active]);
+
+  const stepFind = useCallback((delta: 1 | -1): void => {
+    revealMatch(findStateRef.current.step(delta), true);
+    setFindLabel(findStateRef.current.label);
+  }, [revealMatch]);
+
+  // A tab switch leaves the old tab's results behind: close rather than
+  // carry positions from one scrollback into another.
+  useEffect(() => {
+    if (findOpenRef.current && findTabRef.current !== active) closeFind(false);
+  }, [active, closeFind]);
+
+  // Output arriving under an open find refreshes the matches from the
+  // buffer as it stands, without yanking the viewport to follow it. A
+  // resize reflows the buffer just as surely — wrapped rows move, so the
+  // selected coordinates stale the same way — and refreshes likewise.
+  useEffect(() => {
+    if (!findOpen || findTabRef.current === null) return;
+    const term = termsRef.current.get(findTabRef.current);
+    if (term === undefined) return;
+    let timer = 0;
+    const scheduleRefresh = (): void => {
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        revealMatch(findStateRef.current.refresh(term.buffer.active), false);
+        setFindLabel(findStateRef.current.label);
+      }, 90);
+    };
+    const writeSubscription = term.onWriteParsed(scheduleRefresh);
+    const resizeSubscription = term.onResize(scheduleRefresh);
+    return () => {
+      window.clearTimeout(timer);
+      writeSubscription.dispose();
+      resizeSubscription.dispose();
+    };
+  }, [findOpen, active, revealMatch]);
+
   useEffect(() => registry.connect(setSnapshot), [registry]);
 
   useLayoutEffect(() => {
@@ -330,13 +437,34 @@ export function TerminalPane({
 
   return (
     <section className="terminal-pane" id={look ? "chat-terminal-pane" : undefined} aria-label={look ? "Terminal" : undefined}
-      onKeyDownCapture={look ? event => {
-        if (event.ctrlKey && event.key === "F6") {
+      onKeyDownCapture={event => {
+        // Find owns its keys before xterm can turn them into shell input.
+        const action = terminalFindKeyAction(event, findOpenRef.current, window.agenc.platform);
+        const inFindBar = event.target instanceof Element && event.target.closest(".terminal-find") !== null;
+        if (action === "open") {
+          event.preventDefault();
+          event.stopPropagation();
+          openFind();
+          return;
+        }
+        if (action === "close") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeFind(true);
+          return;
+        }
+        if ((action === "next" || action === "previous") && inFindBar) {
+          event.preventDefault();
+          event.stopPropagation();
+          stepFind(action === "next" ? 1 : -1);
+          return;
+        }
+        if (look && event.ctrlKey && event.key === "F6") {
           event.preventDefault();
           event.stopPropagation();
           tabStripRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
         }
-      } : undefined}>
+      }}>
       <div className={`terminal-bar${windowStrip ? " pane-window-strip" : ""}`}>
         <div className="terminal-tab-strip" ref={tabStripRef}>
           {look ? <PaneTabs kind="terminal" active={active} select={id => registry.select(id)} close={close}
@@ -383,6 +511,18 @@ export function TerminalPane({
         )}
         <button
           className="browser-btn"
+          title="Find in terminal"
+          aria-label="Find in terminal"
+          disabled={activeTab === undefined || !activeTab.ready}
+          onClick={openFind}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <path d="m10.5 10.5 3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button
+          className="browser-btn"
           title={wide ? "Narrow the panel" : "Widen the panel"}
           onClick={onToggleWide}
         >
@@ -415,10 +555,36 @@ export function TerminalPane({
         </button>
         {trailing}
       </div>
+      {findOpen && (
+        <div className="scoped-find terminal-find" role="search" aria-label="Find in terminal">
+          <input
+            ref={findInputRef}
+            type="search"
+            placeholder="Find in terminal"
+            aria-label="Find in terminal"
+            value={findQuery}
+            onChange={event => {
+              const query = event.target.value;
+              setFindQuery(query);
+              const term = findTabRef.current === null ? undefined : termsRef.current.get(findTabRef.current);
+              if (term === undefined) return;
+              revealMatch(findStateRef.current.search(term.buffer.active, query), true);
+              setFindLabel(findStateRef.current.label);
+            }}
+          />
+          <output aria-live="polite">{findLabel}</output>
+          <button type="button" title="Previous match" aria-label="Previous match"
+            onMouseDown={event => event.preventDefault()} onClick={() => stepFind(-1)}>↑</button>
+          <button type="button" title="Next match" aria-label="Next match"
+            onMouseDown={event => event.preventDefault()} onClick={() => stepFind(1)}>↓</button>
+          <button type="button" title="Close find" aria-label="Close find"
+            onMouseDown={event => event.preventDefault()} onClick={() => closeFind(true)}>×</button>
+        </div>
+      )}
       {error !== null && <div role="alert">{error}</div>}
       {window.agenc.platform === "win32" && <p className="routines-muted">Desktop controls for agents are unavailable on Windows.</p>}
       {tabs.map((tab) => (
-        <TerminalView key={`${tab.id}:${tab.revision ?? 0}`} tab={tab} active={tab.id === active} />
+        <TerminalView key={`${tab.id}:${tab.revision ?? 0}`} tab={tab} active={tab.id === active} registerTerm={registerTerm} />
       ))}
     </section>
   );
