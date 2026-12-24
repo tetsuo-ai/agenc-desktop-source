@@ -47,8 +47,12 @@ export function ChangesCard({ part, turn, loadDiff, embedded = false, cwd }: {
   const waiting = lazy && selected !== undefined && fetched?.state !== "ready";
   // The chat look: no word on where the list came from, and plain words when it is not known.
   const look = motionEnabled();
-  return <section className={embedded ? "tl-job-files" : "tl-part tl-changes"} aria-label="Changed files">
+  // Counts the entries listed below; the empty and unknown states list none and keep their own words.
+  const listed = part.skipped ? 0 : part.files.length;
+  const count = listed === 0 ? null : listed === 1 ? "1 file" : `${listed.toLocaleString("en-US")} files`;
+  return <section className={embedded ? "tl-job-files" : "tl-part tl-changes"} aria-label={count === null ? "Changed files" : `Changed files, ${count}`}>
     {!embedded && <header className="tl-head"><strong>Changes</strong>{!look && <span className="tl-muted">{part.from === "tools" ? "from tool calls" : "from a workspace snapshot"}</span>}</header>}
+    {!embedded && count !== null && <p className="tl-muted tl-changes-note">{count}</p>}
     {part.skipped ? <p className="tl-empty">{look ? "Not known for this turn." : "The workspace snapshot was not available for this turn, so its changes are not known."}</p>
       : part.files.length === 0 ? <p className="tl-empty">No changed files reported.</p> : <ul className="tl-files">
       {part.files.map(file => <li key={file.path}><button type="button" className="tl-file" aria-expanded={open === file.path} aria-controls={panelId} onClick={() => setOpen(open === file.path ? null : file.path)}>
