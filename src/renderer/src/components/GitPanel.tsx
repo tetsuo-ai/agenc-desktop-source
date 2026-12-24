@@ -155,7 +155,9 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
     return () => { live = false; };
   }, [cwd, open, status?.files]);
 
-  const picked = useMemo(() => (status?.files ?? []).filter((file) => selected.has(file.path)), [status, selected]);
+  // A conflicted file cannot be picked, so neither the header checkbox nor a commit counts it.
+  const eligible = useMemo(() => (status?.files ?? []).filter((file) => file.kind !== "conflicted"), [status]);
+  const picked = useMemo(() => eligible.filter((file) => selected.has(file.path)), [eligible, selected]);
 
   const act = async (kind: Exclude<Busy, null>, action: () => Promise<GitActionResult>) => {
     setBusy(kind);
@@ -196,7 +198,9 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
   }
 
   const push = pushState(status);
-  const allPicked = status.files.length > 0 && picked.length === status.files.length;
+  const allPicked = eligible.length > 0 && picked.length === eligible.length;
+  // With a drafted message the header shows what is staged, as the rows do.
+  const headerCount = revision ? eligible.filter((file) => file.staged).length : picked.length;
   const canCommit = (revision !== undefined || picked.length > 0) && message.trim().length > 0 && busy === null;
   const prBlocked = !github ? "Checking GitHub" : !github.signedIn ? github.message
     : status.upstream === null ? "Push this branch first."
@@ -246,16 +250,17 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
         <GitDiffPane cwd={cwd} chat={chat} head={status.head} running={running}>
           <div className="gitp-section-head">
             <label className="gitp-check">
-              <input type="checkbox" checked={revision ? status.files.every(file => file.staged) : allPicked} disabled={!!revision || status.files.length === 0}
+              <input type="checkbox" checked={eligible.length > 0 && headerCount === eligible.length} disabled={!!revision || eligible.length === 0}
+                ref={(box) => { if (box) box.indeterminate = headerCount > 0 && headerCount < eligible.length; }}
                 aria-label={allPicked ? "Unpick all files" : "Pick all files"}
-                onChange={() => setSelected(allPicked ? new Set() : new Set(status.files.filter((file) => file.kind !== "conflicted").map((file) => file.path)))} />
+                onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((file) => file.path)))} />
               <span>{revision ? "Staged files" : "Files to commit"}</span>
             </label>
             <span className="gitp-count">{status.files.length}{status.truncated ? "+" : ""}</span>
           </div>
           {status.files.length === 0 ? <p className="gitp-note">No changes</p> : (
             <ul className="gitp-files">
-              {status.files.map((file) => <FileRow key={file.path} file={file} locked={!!revision} picked={revision ? file.staged : selected.has(file.path)} open={open === file.path}
+              {status.files.map((file) => <FileRow key={file.path} file={file} locked={!!revision} picked={revision ? file.staged : file.kind !== "conflicted" && selected.has(file.path)} open={open === file.path}
                 onPick={() => setSelected((current) => { const next = new Set(current); if (next.has(file.path)) next.delete(file.path); else next.add(file.path); return next; })}
                 onOpen={() => setOpen(open === file.path ? null : file.path)}
                 diff={open === file.path ? diff : null} />)}
