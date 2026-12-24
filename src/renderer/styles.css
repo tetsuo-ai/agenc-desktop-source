@@ -11845,6 +11845,68 @@ html.theme-glass .git-row {
   color: var(--err);
 }
 
+/* One "Failures only" toggle beside the failure count in the expanded
+   group header, a sibling outside the fold trigger: a quiet plain
+   keyboard button, filled while its filter is in force so the
+   selected state persists at a glance. */
+.ag-fold-header,
+.tl-work-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ag-fold-header .ag-fold-head {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.tl-work-header .tl-work-head {
+  min-width: 0;
+}
+
+.ag-failures-toggle {
+  flex: none;
+  padding: 3px 9px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-compact);
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ag-failures-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ag-failures-toggle[aria-pressed="true"] {
+  background: var(--hover);
+  border-color: var(--text-secondary);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ag-failures-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+/* A superseded attempt, said outright in neutral text beside its row:
+   "Retried successfully". Red (.ag-step.err) is for unresolved
+   failures only, so the red rows match the header's failed count. */
+.ag-step-status {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 .ag-note {
   padding: 2px 14px 6px 33px;
   font-size: 12px;
