@@ -4,7 +4,7 @@ import { PostedLine, usePostList } from "./ReadyToPost.js";
 import { Availability, ListingInquiry, type InquiryClient } from "./ListingInquiry.js";
 import { InquiryCheckout } from "./InquiryCheckout.js";
 import type { ListingAgreement } from "../../../../vendor/agenc-wallet/listing-exchange.js";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AgentView, JobView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { matchesDisplayedHire, sameHireQuote } from "./displayedHire.js";
 import { besideTryAgain, MarketError, marketCall, marketDollars, timeAgo, useNow, whenMarketShown } from "../../market.js";
@@ -43,6 +43,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
 }) {
   inquiryFor ??= walletScope.startsWith("mainnet:") ? connectedInquiries : undefined;
   const journal = usePurchaseJournal(walletScope);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [agreement, selectAgreement] = useState<ListingAgreement>();
   const [openListing, setOpenListing] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
@@ -118,7 +119,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
             <circle cx="7" cy="7" r="4.6" />
             <path d="m10.5 10.5 3.2 3.2" />
           </svg>
-          <input type="search" aria-label="Search what is on offer" placeholder="Search by words or service ID"
+          <input ref={searchInput} type="search" aria-label="Search what is on offer" placeholder="Search by words or service ID"
             value={query} spellCheck={false} autoComplete="off" onChange={(event) => search.setQuery(event.target.value)} />
           {loading && <MarketTicker className="market-search-ticker" text="searching" />}
         </div>
@@ -181,6 +182,14 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
           {(asked.length > 0 || filterCount > 0) && (
             <div className="market-actions">
               <button type="button" className="market-button" onClick={() => { search.setQuery(""); search.setFilters({}); setShowFilters(false); }}>Show everything</button>
+              {asked.length > 0 && filterCount > 0 && (
+                <button type="button" className="market-button" onClick={() => {
+                  // Words only. A row opened earlier stays shut when the wider list brings it back.
+                  search.setQuery("");
+                  setOpenListing(null);
+                  searchInput.current?.focus();
+                }}>Clear search</button>
+              )}
               {posting === null && asked.length > 0 && (
                 <button type="button" className="market-button market-button-primary" onClick={() => post(asked)}>Post a request</button>
               )}
