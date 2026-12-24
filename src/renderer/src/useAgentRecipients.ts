@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ChatAgent, ExtraRecipients } from "./components/AgentPicker.js";
+import { RECIPIENT_LIMIT, type ChatAgent, type ExtraRecipients } from "./components/AgentPicker.js";
 
 interface GroupRequest {
   readonly primary: ChatAgent;
@@ -22,7 +22,7 @@ export function useAgentRecipients({ primary, draftKey, enabled, send, opened, e
       setSelection(current => {
         const ids = current?.key === draftKey ? current.ids : [primary];
         if (ids.includes(id)) return { key: draftKey, ids: ids.length === 1 ? [primary] : ids.filter(agent => agent !== id) };
-        return { key: draftKey, ids: ids.length < 3 ? [...ids, id] : ids };
+        return { key: draftKey, ids: ids.length < RECIPIENT_LIMIT ? [...ids, id] : ids };
       });
     },
   } : undefined;
