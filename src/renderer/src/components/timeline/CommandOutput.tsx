@@ -7,6 +7,9 @@ export interface CommandOutputProps {
   /** exitCode is an optional addition to section 3.1. Never infer it from state. */
   readonly part: StepPart & { readonly exitCode?: number };
 }
+const plainText = (spans: readonly AnsiSpan[]) => spans.map(span => span.text).join("");
+/** Lines of the plain text: a trailing newline ends the last line and does not start another. */
+const lineCount = (text: string) => text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 function CopyOutput({ spans }: { readonly spans: readonly AnsiSpan[] }) {
   const [label, setLabel] = useState<"Copy" | "Copying…" | "Copied" | "Copy failed">("Copy");
   const pending = label === "Copying…";
@@ -19,7 +22,7 @@ function CopyOutput({ spans }: { readonly spans: readonly AnsiSpan[] }) {
   const copy = async () => {
     if (pending) return;
     // Use exactly the visible, bounded text, without the notice or exit code.
-    const text = spans.map(span => span.text).join("");
+    const text = plainText(spans);
     setLabel("Copying…");
     try {
       if (window.agenc?.clipboardWrite) await window.agenc.clipboardWrite(text);
@@ -38,6 +41,7 @@ export function CommandOutput({ part }: CommandOutputProps) {
   const output = part.output ?? "";
   const bounded = output.slice(-COMMAND_OUTPUT_CAP);
   const spans = useMemo(() => ansiSpans(bounded), [bounded]);
+  const lines = useMemo(() => lineCount(plainText(spans)), [spans]);
   const dropped = part.outputDropped || output.length > COMMAND_OUTPUT_CAP;
   const exitKnown = part.exitCode !== undefined && Number.isInteger(part.exitCode);
   return <section className="tl-part tl-command" aria-label="Command output">
@@ -48,6 +52,7 @@ export function CommandOutput({ part }: CommandOutputProps) {
     {(exitKnown || spans.length > 0) && <footer className="tl-muted">
       {exitKnown && <span>Exit code {part.exitCode}</span>}
       {spans.length > 0 && <CopyOutput key={part.id} spans={spans} />}
+      {lines > 0 && <span className="tl-output-lines">{lines === 1 ? "1 line" : `${lines.toLocaleString("en-US")} lines`}</span>}
     </footer>}
   </section>;
 }
