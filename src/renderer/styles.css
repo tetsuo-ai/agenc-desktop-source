@@ -16637,7 +16637,7 @@ html.theme-glass.theme-dark .app-sidebar .sidebar-update-card:hover:not([aria-di
 .app-updates-mark { display: grid; place-items: center; width: 24px; height: 24px; color: var(--update-muted); }
 .app-updates-mark .app-update-icon { width: 20px; height: 20px; }
 .app-updates-mark.is-ready { color: var(--update-amber); }
-.app-updates-identity { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
+.app-updates-identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
 .app-updates-identity h3 { margin: 0; font-size: 13px; line-height: 20px; font-weight: 570; white-space: nowrap; }
 .app-updates-identity > span { min-width: 0; color: var(--update-muted); font-size: 11px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app-updates-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0 0 var(--update-inset); }
@@ -16661,6 +16661,9 @@ html.theme-dark .app-updates-message.is-error { color: #ff8d91; }
 }
 .app-updates .app-updates-button:focus-visible { outline: 2px solid var(--update-amber); outline-offset: 2px; }
 .app-updates .app-updates-button:disabled { opacity: 0.55; cursor: default; }
+.app-updates input.app-updates-button { background: transparent; font-family: inherit; cursor: pointer; }
+.app-updates input.app-updates-button:hover { background: var(--hover); }
+.app-updates-identity > span[role="status"] { white-space: normal; }
 .app-updates-hint { margin: 0; color: var(--update-muted); font-size: 11px; line-height: 18px; }
 .app-updates-body > .app-updates-hint { margin-left: var(--update-inset); }
 .app-updates-progress { display: flex; align-items: center; gap: 10px; margin: 12px 0 0 var(--update-inset); }

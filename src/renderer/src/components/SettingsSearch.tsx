@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 import { MOTION } from "../motion.js";
 import type { SearchEntry } from "../settingsSearch.js";
-import { useTypeToBox, visibleOverlay } from "../typeToComposer.js";
+import { isInputButton, useTypeToBox, visibleOverlay } from "../typeToComposer.js";
 import "./settings-search.css";
 
 const RESULTS_CLASS = "settings-search-results";
@@ -230,9 +230,13 @@ function center(scroller: HTMLElement, row: HTMLElement): void {
 
 const CONTROL = "button:not(:disabled), a[href], input:not(:disabled):not([type='hidden']), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
 
-/** Focus goes to the row's first control, ready for Space or Tab; a row with none leaves focus where it is. */
+/**
+ * Focus goes to the row's first control, ready for Space or Tab; a row with none
+ * leaves focus where it is. A helper beside a value (an input button) is passed over.
+ */
 function focusRow(rows: readonly HTMLElement[]): void {
-  const control = rows.flatMap((row) => Array.from(row.querySelectorAll<HTMLElement>(CONTROL))).find(shown);
+  const control = rows.flatMap((row) => Array.from(row.querySelectorAll<HTMLElement>(CONTROL)))
+    .find((element) => !isInputButton(element) && shown(element));
   control?.focus({ preventScroll: true });
 }
 
