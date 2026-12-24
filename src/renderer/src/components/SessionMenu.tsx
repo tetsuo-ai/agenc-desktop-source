@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { exportSavedChat } from "../chatMarkdown.js";
 import { timelineEnabled } from "../timeline.js";
 
 import { ChatDialog, ModalOverlay } from "./ModalOverlay.js";
@@ -165,6 +166,9 @@ export function SessionMenu({
 }): ReactNode {
   const [deleting, setDeleting] = useState(false);
   const [prompt, setPrompt] = useState<PromptState>(startRenaming ? "rename" : null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const exportBusyRef = useRef(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -178,7 +182,7 @@ export function SessionMenu({
     });
     let dismissed = false;
     const dismiss = (): void => {
-      if (dismissed) return;
+      if (dismissed || exportBusyRef.current) return;
       dismissed = true;
       onCloseRef.current();
     };
@@ -241,7 +245,7 @@ export function SessionMenu({
     };
   }, [prompt, deleting, trigger]);
 
-  const estimatedMenuHeight = onMove === undefined ? 232 : 288;
+  const estimatedMenuHeight = onMove === undefined ? 272 : 328;
   const position =
     "left" in anchor
       ? {
@@ -297,6 +301,26 @@ export function SessionMenu({
               <PencilIcon />
               <span>Rename…</span>
             </button>
+            <button className="cwd-menu-item session-menu-action" type="button" role="menuitem"
+              disabled={exporting}
+              onClick={() => {
+                exportBusyRef.current = true;
+                setExporting(true);
+                setExportError(null);
+                void (async () => {
+                  await exportSavedChat(session.sessionId, menuLabel, window.agenc);
+                  onClose();
+                })().catch((error: unknown) => {
+                  setExportError(error instanceof Error ? error.message : "Could not export this chat.");
+                }).finally(() => {
+                  exportBusyRef.current = false;
+                  setExporting(false);
+                });
+              }}>
+              <FolderArrowIcon />
+              <span>{exporting ? "Exporting\u2026" : "Export as Markdown\u2026"}</span>
+            </button>
+            {exportError !== null && <p role="alert">{exportError}</p>}
             <div className="session-menu-separator" role="separator" />
             <button
               className="cwd-menu-item session-menu-action"

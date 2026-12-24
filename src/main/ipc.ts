@@ -1,3 +1,4 @@
+import { saveChatMarkdown } from "./chatExport.js";
 /**
  * IPC surface between the Electron main process and the renderer:
  * invoke-style handlers for UI actions plus one push channel
@@ -1974,6 +1975,12 @@ export function registerIpc(
   // prompt so the agent can read the file from disk.
   // Save a copy of a chat media file wherever the user picks (defaults to
   // ~/Downloads). Returns the saved path, or null when cancelled.
+  ipcMain.handle("agenc:exportChatMarkdown", async (event, title: string, markdown: string) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (owner === null) throw new Error("Chat window is unavailable");
+    return saveChatMarkdown(owner, title, markdown);
+  });
+
   ipcMain.handle("agenc:downloadFile", async (_event, source: string) => {
     const file = await mediaFiles.find(source, 0);
     if (file === null) return null;
