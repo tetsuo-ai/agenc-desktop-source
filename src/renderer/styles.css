@@ -7074,13 +7074,14 @@ body.row-dragging {
 .queue-paused {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  /* In a narrow chat the header wraps rather than cutting the reason short. */
+  flex-wrap: wrap;
+  column-gap: 10px;
 }
 
 .queue-paused,
 .queue-unsaved {
-  height: 30px;
+  min-height: 30px;
   /* The text lines up with the rows' text, past their grip and glyph. */
   padding: 0 6px 0 49px;
 }
@@ -7094,6 +7095,34 @@ body.row-dragging {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The count sits beside the reason, and Resume stays at the end. */
+.queue-paused .queue-resume {
+  margin-left: auto;
+}
+
+.queue-paused-count {
+  flex: none;
+  font-size: 13px;
+  line-height: 30px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The compact queue keeps its one 30px header. A reason too long for the space
+   beside the count takes two short lines inside it. */
+.queue.compact .queue-paused {
+  flex-wrap: nowrap;
+}
+
+.queue.compact .queue-paused-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 15px;
+  white-space: normal;
 }
 
 /* Resume has no row to light, so it lights itself. */

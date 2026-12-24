@@ -257,7 +257,12 @@ export function QueuedMessages({
         <div className="queue-head">
           {hold !== undefined && (
             <div className="queue-paused" role="status">
-              <span className="queue-paused-text">{HOLD_TEXT[hold]}</span>
+              <span className="queue-paused-text" title={HOLD_TEXT[hold]}>{HOLD_TEXT[hold]}</span>
+              {items.length > 0 && (
+                <span className="queue-paused-count">
+                  {items.length === 1 ? "1 message" : `${items.length} messages`}
+                </span>
+              )}
               {onResume !== undefined && (
                 <button
                   className="queue-resume"
