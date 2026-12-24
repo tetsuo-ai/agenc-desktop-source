@@ -16,6 +16,15 @@
 .market-waiting .market-wait-line { padding: 14px 16px; }
 .market-waiting .market-wait-actions { flex-wrap: wrap; max-width: 100%; gap: 8px 12px; }
 .market-waiting .market-wait-actions > .market-button { min-height: 30px; min-width: 84px; max-width: 100%; white-space: normal; }
+.market-waiting .market-wait-row[hidden] { display: none; }
+.market-wait-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 8px; color: var(--text-secondary); font-size: 12px; }
+.market-wait-search > label { flex: 0 1 320px; min-width: 0; white-space: nowrap; }
+.market-wait-search input::-webkit-search-cancel-button { display: none; }
+.market-wait-search > button:disabled { visibility: hidden; }
+/* A search hides rows: the visible ends keep the list's corners, and a list with nothing to show draws no frame. */
+.market-waiting .market-wait-row:nth-child(1 of :not([hidden])) { border-radius: 11px 11px 0 0; }
+.market-waiting .market-wait-row:nth-last-child(1 of :not([hidden])) { border-bottom: 0; border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
+.market-wait-list:not(:has(> li:not([hidden]))) { display: none; }
 .market-wait-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 11px 2px; }
 .market-wait-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .market-wait-text strong { font-weight: 600; line-height: 1.35; }

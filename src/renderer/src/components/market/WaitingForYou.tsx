@@ -6,14 +6,14 @@
  * action. Anything that moves money opens with Review, which shows the very
  * card that asks today (its quote, its figures, its checks and its yes) under
  * the row; a delivery or a turn-down opens its job. After a few rows the rest
- * wait behind "Show all".
+ * wait behind "Show all". A list that long can also be searched by title.
  *
  * Only how things look and where they sit lives here: every approval, quote,
  * check and idempotency key stays in the card that owns it.
  */
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { MarketBoundary } from "./MarketBoundary.js";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { JobLink, RecoveryView, JobAction } from "../../../../vendor/agenc-wallet/business.js";
 import { formatUsd, formatWait, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import type { ApprovalView, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
@@ -313,7 +313,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
   return rows;
 }
 
-function Row({ row, open, onToggle }: { readonly row: WaitingRow; readonly open: boolean; readonly onToggle: () => void }) {
+function Row({ row, open, hidden, onToggle }: { readonly row: WaitingRow; readonly open: boolean; readonly hidden: boolean; readonly onToggle: () => void }) {
   const detailsId = useId();
   const { card, expired } = useWorkQuote<HTMLDivElement>(row.work, !!row.work);
   const lapse = expired && row.work;
@@ -322,7 +322,7 @@ function Row({ row, open, onToggle }: { readonly row: WaitingRow; readonly open:
   const opens = "details" in action;
   const body = opens ? action.details : row.more;
   return (
-    <li className={`market-wait-row market-need${open ? " open" : ""}`} aria-label={row.title}>
+    <li className={`market-wait-row market-need${open ? " open" : ""}`} aria-label={row.title} hidden={hidden}>
       <div ref={card} className="market-wait-line" data-work={row.work ? "" : undefined}>
         <div className="market-wait-text">
           <strong>{row.title}</strong>
@@ -350,12 +350,31 @@ function Row({ row, open, onToggle }: { readonly row: WaitingRow; readonly open:
   );
 }
 
-/** The list itself, for any set of rows: a heading, the rows, and "Show all" after a few. */
+/** The list itself, for any set of rows: a heading, a title search when it is long, the rows, and "Show all" after a few. */
 export function WaitingList({ rows }: { readonly rows: readonly WaitingRow[] }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [all, setAll] = useState(false);
-  if (rows.length === 0) return null;
-  const shown = all ? rows : rows.slice(0, WAITING_SHOWN);
+  const [query, setQuery] = useState("");
+  // Once used, the field stays while the list shrinks, so a search can always be seen and cleared.
+  const [searched, setSearched] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  if (rows.length === 0) {
+    // An emptied queue starts over: nothing filters what arrives next.
+    if (searched) {
+      setSearched(false);
+      setQuery("");
+    }
+    return null;
+  }
+  const needle = query.toLowerCase();
+  const matches = rows.filter((row) => row.title.toLowerCase().includes(needle));
+  const shown = new Set((all ? matches : matches.slice(0, WAITING_SHOWN)).map((row) => row.key));
+  // A row opened before the search stays mounted out of sight, so its card keeps what it was doing.
+  const mounted = rows.filter((row) => shown.has(row.key) || (query !== "" && opened.has(row.key)));
+  const clear = (): void => {
+    setQuery("");
+    field.current?.focus();
+  };
   const toggle = (key: string): void => setOpened((now) => {
     const next = new Set(now);
     if (next.has(key)) next.delete(key);
@@ -369,14 +388,38 @@ export function WaitingList({ rows }: { readonly rows: readonly WaitingRow[] }) 
         Waiting for you
         <span className="market-count">{actionableCount(rows, Date.now())}</span>
       </h3>
+      {(searched || rows.length > WAITING_SHOWN) && (
+        <div className="market-wait-search">
+          <label className="market-field market-field-row">
+            Search titles
+            <input
+              ref={field}
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              value={query}
+              onFocus={() => setSearched(true)}
+              onChange={(event) => { setSearched(true); setQuery(event.target.value); }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || query === "" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                clear();
+              }}
+            />
+          </label>
+          <button type="button" className="market-link" disabled={query === ""} onClick={clear}>Clear search</button>
+          <span role="status">{query === "" ? "" : matches.length === 0 ? "No titles match" : `Matches: ${matches.length} of ${rows.length}`}</span>
+        </div>
+      )}
       <ul className="market-wait-list market-approvals">
-        {shown.map((row) => (
-          <MarketBoundary key={row.key} what="This" of={row} row><Row row={row} open={opened.has(row.key)} onToggle={() => toggle(row.key)} /></MarketBoundary>
+        {mounted.map((row) => (
+          <MarketBoundary key={row.key} what="This" of={row} row><Row row={row} open={opened.has(row.key)} hidden={!shown.has(row.key)} onToggle={() => toggle(row.key)} /></MarketBoundary>
         ))}
       </ul>
-      {rows.length > WAITING_SHOWN && (
+      {matches.length > WAITING_SHOWN && (
         <button type="button" className="market-link market-wait-all" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${rows.length}`}
+          {all ? "Show fewer" : `Show all ${matches.length}`}
         </button>
       )}
     </section>
