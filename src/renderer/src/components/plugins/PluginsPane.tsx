@@ -181,10 +181,12 @@ function PluginSearch({
   readonly compact?: boolean;
   readonly onChange: (value: string) => void;
 }): ReactNode {
+  const input = useRef<HTMLInputElement>(null);
   return (
     <label className={`plugin-search ${compact ? "compact" : ""}`}>
       <SearchIcon />
       <input
+        ref={input}
         type="search"
         value={value}
         placeholder={placeholder}
@@ -192,7 +194,11 @@ function PluginSearch({
         onChange={(event) => onChange(event.target.value)}
       />
       {value.length > 0 && (
-        <button type="button" aria-label="Clear search" onClick={() => onChange("")}>
+        <button type="button" aria-label="Clear search" onClick={() => {
+          onChange("");
+          // The button goes away with the query: the next typed word belongs in this field.
+          input.current?.focus();
+        }}>
           <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
             <path d="m6 6 8 8M14 6l-8 8" />
           </svg>
