@@ -27,7 +27,7 @@ export function UsdcCredits({ overview, refresh }: Props) {
   const sending = useRef(false);
   const action = useAction(() => {});
   const main = overview.main.address;
-  const name = (row: UsdcCredit) => row.recipient === main ? "Your main balance"
+  const name = (row: Pick<UsdcCredit, "recipient">) => row.recipient === main ? "Your main balance"
     : overview.agents.find(agent => agent.address === row.recipient)?.name;
 
   useEffect(() => {
@@ -82,6 +82,13 @@ export function UsdcCredits({ overview, refresh }: Props) {
     });
   }
 
+  // Whole token units only: a sum can pass the range Number holds exactly.
+  const totals = new Map<string, { count: number; units: bigint }>();
+  for (const { recipient, credit } of rows) {
+    const total = totals.get(recipient) ?? { count: 0, units: 0n };
+    totals.set(recipient, { count: total.count + 1, units: total.units + BigInt(credit.units!) });
+  }
+
   const reviewing = !!quote && !outcome;
   const pending = outcome?.state === "pending";
   const busy = action.busy || reading || reviewing || pending;
@@ -94,6 +101,12 @@ export function UsdcCredits({ overview, refresh }: Props) {
     </div>
     {error && <p role="alert">{error}</p>}
     {load > 0 && !error && !reading && !rows.length && <p role="status">No USDC credits are due.</p>}
+    {rows.length > 0 && <ul className="market-owed" aria-label="USDC still owed, by recipient">
+      {[...totals].map(([recipient, total]) => <li key={recipient}>
+        {name({ recipient }) ?? `Unknown recipient ${recipient}`} · {total.count} {total.count === 1 ? "credit" : "credits"} · {
+          creditAmount({ ...rows[0]!.credit, units: String(total.units), lamports: String(total.units) })} still owed
+      </li>)}
+    </ul>}
     {rows.map(row => <div key={row.task + "/" + row.recipient} className="market-setting">
       <div>
         <strong>{name(row) ?? row.recipient} · {creditAmount(row.credit)}</strong>

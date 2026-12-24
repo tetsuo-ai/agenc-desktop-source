@@ -16,6 +16,7 @@ html:root .market-workspace-panel { min-height: 0; overflow: auto; padding-top: 
 /* AgenC's connection refused this install for the rest of the day: said in full ink, not a warning colour, so it reads in every theme. */
 .market-workspace .market-subtitle-limit { color: var(--text); }
 .market-muted { color: var(--text-secondary); }
+.market-owed { margin: 0 0 8px; padding: 0; list-style: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .market-label { color: var(--text-secondary); font-size: 12px; }
 .market-warn { color: var(--warn); }
 .market-error { color: var(--err); overflow-wrap: anywhere; }
