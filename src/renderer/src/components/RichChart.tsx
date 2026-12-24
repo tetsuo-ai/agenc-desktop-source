@@ -53,6 +53,7 @@ function csv(chart: RichChartSpec): string {
 // unique slice labels, and a pie folds its smallest slices into "Other".
 function ChartPreview({ chart }: { chart: RichChartSpec }): JSX.Element {
   const id = useId(), box = useRef<HTMLDivElement>(null), width = useChartWidth(box);
+  const legend = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(() => chart.series.map(() => true));
   const [index, setIndex] = useState<number | null>(null);
   const [showData, setShowData] = useState(false);
@@ -83,11 +84,15 @@ function ChartPreview({ chart }: { chart: RichChartSpec }): JSX.Element {
   };
   const onKey = (e: KeyboardEvent<SVGSVGElement>) => { if (e.key === "Escape") { setIndex(null); return; } if (!xSlots.length) return; let next = index ?? 0; if (e.key === "ArrowRight" || e.key === "ArrowDown") next++; else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next--; else if (e.key === "Home") next = 0; else if (e.key === "End") next = xSlots.length - 1; else return; e.preventDefault(); setIndex(bound(next, 0, xSlots.length - 1)); };
   const toggle = (i: number) => setVisible(previous => previous.filter(Boolean).length === 1 && previous[i] ? previous : previous.map((v, j) => j === i ? !v : v));
+  const hasHidden = chart.kind !== "pie" && visible.includes(false);
+  // The button ends the legend, so showing and hiding it moves neither the header's buttons nor the toggles.
+  // It leaves with the last hidden series, so focus goes to the first series toggle.
+  const showAll = () => { setVisible(chart.series.map(() => true)); setIndex(null); legend.current?.querySelector("button")?.focus(); };
   const copy = async () => { try { const text = csv(chart); if (window.agenc) await window.agenc.clipboardWrite(text); else await navigator.clipboard.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { setCopied(false); } };
   const xText = hovered === null ? "" : chart.kind === "category" ? chart.categories[hovered]! : chart.kind === "pie" ? layout.pieSlices[hovered]?.label ?? "" : formatChartNumber(hovered, chart.xFormat, true);
   return <figure className="rich-chart" aria-labelledby={`${id}-caption`}>
     <header className="rich-chart-header"><div><figcaption id={`${id}-caption`} className="rich-chart-caption">{chart.title}</figcaption>{chart.subtitle && <p className="rich-chart-subtitle">{chart.subtitle}</p>}</div><div className="rich-chart-actions"><button type="button" aria-pressed={showData} onClick={() => setShowData(v => !v)}>Data</button><button type="button" onClick={copy}>{copied ? "Copied" : "Copy CSV"}</button></div></header>
-    <div className="rich-chart-legend" aria-label="Chart series">{chart.kind === "pie" ? layout.pieSlices.map((s, i) => <span key={i}><i style={{ background: color(i) }} />{s.label} {formatChartNumber(s.percent, { style: "percent", decimals: 0 })}</span>) : chart.series.map((s, i) => <button type="button" key={i} aria-pressed={visible[i]} onClick={() => toggle(i)} className={visible[i] ? "" : "is-hidden"}><i style={{ background: color(i) }} />{s.name}</button>)}</div>
+    <div className="rich-chart-legend" aria-label="Chart series" ref={legend}>{chart.kind === "pie" ? layout.pieSlices.map((s, i) => <span key={i}><i style={{ background: color(i) }} />{s.label} {formatChartNumber(s.percent, { style: "percent", decimals: 0 })}</span>) : chart.series.map((s, i) => <button type="button" key={i} aria-pressed={visible[i]} onClick={() => toggle(i)} className={visible[i] ? "" : "is-hidden"}><i style={{ background: color(i) }} />{s.name}</button>)}{hasHidden && <button type="button" className="rich-chart-show-all" onClick={showAll}>Show all series</button>}</div>
     <div className="rich-chart-plot" ref={box}>
       {width === 0 ? <div className="rich-chart-pending" role="status">Preparing chart…</div> : <>
       <svg className="rich-chart-svg" width={layout.width} height={layout.height} role="img" tabIndex={0} aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onPointerMove={selectPoint} onPointerLeave={() => setIndex(null)} onKeyDown={onKey}>
