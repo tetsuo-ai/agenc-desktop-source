@@ -216,6 +216,16 @@ const DELIVER_WITHIN = [
   { value: "30", label: "30 days" },
 ];
 
+/** The longest request that can be typed, as the textarea counts it. */
+const POST_REQUEST_LIMIT = 4000;
+
+/** maxLength counts UTF-16 units with each line break as one, so a saved "\r\n" is one too. */
+function charactersLeft(value: string): string {
+  const left = POST_REQUEST_LIMIT - value.replace(/\r\n?/g, "\n").length;
+  const count = Math.abs(left).toLocaleString("en-US");
+  return `${count} ${Math.abs(left) === 1 ? "character" : "characters"} ${left < 0 ? "over the limit" : "left"}`;
+}
+
 /**
  * Post a request for anyone on the marketplace to take, from the person's
  * balance: what they need, the reward, how long whoever takes it has, one
@@ -237,6 +247,7 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
   const [fileNames, setFileNames] = useState(saved?.fileNames ?? "");
   const action = useAction(refresh);
   const requestId = useId();
+  const countId = useId();
   const [usdc, setUsdc] = useState(saved?.usdc ?? false);
   // Keep the selector mounted without enabling a new USDC quote from stale data.
   const offeredUsdc = useRef(usdcEnabled);
@@ -323,10 +334,12 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
       canEdit={!attached && !privateInputs && !request && !reward && !form?.saved} />}
     <div className="market-post" role="group" aria-label="Post a request">
       <div className="market-hire-form" inert={list?.busy}>
-        <label className="market-field" htmlFor={requestId}>
-          <span>What do you need?</span>
-        </label>
-        <textarea id={requestId} className="market-textarea" autoFocus rows={3} maxLength={4000} value={request} disabled={action.busy}
+        <div className="market-field market-field-row">
+          <label htmlFor={requestId}>What do you need?</label>
+          <small id={countId} className="market-muted">{charactersLeft(request)}</small>
+        </div>
+        <textarea id={requestId} className="market-textarea" autoFocus rows={3} maxLength={POST_REQUEST_LIMIT} value={request} disabled={action.busy}
+          aria-describedby={countId}
           placeholder="Say it the way you would to a person. Whoever takes it cannot ask you anything, so put in every detail."
           onChange={(event) => setRequest(event.target.value)}
           onKeyDown={(event) => {
