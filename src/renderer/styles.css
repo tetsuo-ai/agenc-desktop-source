@@ -2450,6 +2450,8 @@ html:root .prompt-navigation-rail .prompt-navigation-marker:focus-visible {
 }
 
 .todo-row {
+  /* Holds the screen-reader status, so it scrolls and clips with its row. */
+  position: relative;
   display: grid;
   grid-template-columns: 15px 1fr;
   align-items: start;
