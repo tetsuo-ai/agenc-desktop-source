@@ -178,26 +178,27 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState("");
   const paged = useRef(false);
+  /** The newest read, first page or continuation. An answer to any earlier one is dropped. */
+  const newest = useRef(0);
+  const cancelPoll = useRef(() => {});
   const [checked, setChecked] = useState("");
   const [filters, setFilters] = useState<JobFilters>(NO_JOB_FILTERS);
   const stamp = () => setChecked(new Date().toLocaleTimeString());
   useEffect(() => {
     paged.current = false;
-    let current = true;
-    let cancel = () => {};
     const look = async () => {
-      if (paged.current) return;
+      const turn = ++newest.current;
       const next = await readPublicJobs({ page_size: 100 });
-      if (!current || paged.current) return;
+      if (turn !== newest.current) return;
       // Keep the last readable rows until a fresh first page succeeds.
       if (next.ok) stamp();
       setPage(shown => next.ok || !shown?.ok ? next : shown);
       setFailure(next.ok ? "" : next.message || NOT_READ.message);
       setLoading(false);
-      cancel = scheduleMarketRead(READ_AGAIN_MS, () => void look());
+      cancelPoll.current = scheduleMarketRead(READ_AGAIN_MS, () => void look());
     };
     const unwatch = whenMarketShown(() => void look());
-    return () => { current = false; unwatch(); cancel(); };
+    return () => { newest.current++; unwatch(); cancelPoll.current(); };
   }, [round]);
   // A continuation pauses the first-page poll while its cursor is in use. Resume after the last page.
   useEffect(() => {
@@ -219,8 +220,11 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   const problem = minimumProblem(filters.currency, filters.minimum);
   const more = async (cursor: string) => {
     paged.current = true;
+    cancelPoll.current();
     setLoading(true);
+    const turn = ++newest.current;
     const next = await readPublicJobs({ cursor });
+    if (turn !== newest.current) return;
     if (next.ok) {
       stamp();
       const added = (next.tasks ?? []).filter(job => !jobs.some(shown => shown.pda === job.pda));
