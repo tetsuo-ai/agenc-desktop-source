@@ -3,6 +3,9 @@ import type { MarketBackupInfo } from "../../../../shared/market.js";
 import { dayText } from "../../market.js";
 import { Sheet } from "./parts.js";
 
+/** Said by the file chooser, before any backup file is picked. */
+export const BACKUP_PRIVACY_HINT = "Keep backup files private, and use only a backup you recognize.";
+
 function shortAddress(address: string): string {
   return address.length > 12 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
 }
@@ -78,9 +81,10 @@ export function RestoreBackup({ holdsMoney, onNotice, refresh, onClose }: {
       {picked === null ? (
         <>
           <p>Bring back a balance and its agents from a backup file you saved earlier, on this or another computer.</p>
+          <p className="market-muted" id="restore-backup-privacy-hint">{BACKUP_PRIVACY_HINT}</p>
           {error && <p className="market-error" role="alert">{error}</p>}
           <div className="market-actions">
-            <button type="button" className="market-button market-button-primary" disabled={busy} onClick={pick}>
+            <button type="button" className="market-button market-button-primary" disabled={busy} aria-describedby="restore-backup-privacy-hint" onClick={pick}>
               {busy ? "Opening…" : "Choose the backup file"}
             </button>
             <button type="button" className="market-button" disabled={busy} onClick={onClose}>Cancel</button>
