@@ -2,6 +2,9 @@ import { useRef, useState } from "react";
 import type { ServicePin } from "../../../../vendor/agenc-wallet/seller-terms.js";
 import { capabilityWords } from "./sellerAmounts.js";
 
+/** Shown under the sample client request field; it is never part of the request sent to the rehearsal. */
+export const SAMPLE_REQUEST_HINT = "Use fictional examples, and leave out personal details.";
+
 export interface RehearseRequest {
   files: { name: string; bytes: Uint8Array }[];
   entry: string;
@@ -64,7 +67,8 @@ export function ServiceRehearsal({ rehearse, onChange, disabled }: {
         {files.length > 1 && " The entry point can read the selected references in /inbox."}</p>
       <label>Required output filenames, one per line<textarea value={outputs} onChange={e => { invalidate(); setOutputs(e.target.value); }} /></label>
       <label>Run limit in seconds<input type="number" min={1} max={120} value={seconds} onChange={e => { invalidate(); setSeconds(e.target.value); }} /></label>
-      <label>Sample client request<textarea value={sample} onChange={e => { invalidate(); setSample(e.target.value); }} /></label>
+      <label>Sample client request<textarea aria-describedby="service-rehearsal-sample-hint" value={sample} onChange={e => { invalidate(); setSample(e.target.value); }} /></label>
+      <p className="market-muted" id="service-rehearsal-sample-hint">{SAMPLE_REQUEST_HINT}</p>
       <button type="button" disabled={!entry || !outputs.trim() || !sample.trim()} onClick={() => void run()}>{busy ? "Running rehearsal" : "Rehearse"}</button>
     </>}
     {result && <div role="status">
