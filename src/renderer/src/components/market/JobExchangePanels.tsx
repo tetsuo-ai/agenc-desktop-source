@@ -149,6 +149,7 @@ export function ExchangeThread({
       {thread && (
         <JobConversation
           {...thread}
+          isPrivate={hasPrivateDelivery(job, features)}
           me={
             (job.role === "buying"
               ? job.parties?.creatorWallet
