@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DIAGRAM_LIMITS, diagramLabelUnits, layoutRichDiagram, parseRichDiagram, wrapDiagramLabel, type DiagramDirection, type PositionedDiagramNode } from "../richDiagram.js";
 import "../rich-diagram.css";
 
@@ -43,6 +43,35 @@ function geometry(a: PositionedDiagramNode, b: PositionedDiagramNode, direction:
   };
 }
 
+export const DIAGRAM_ZOOM_STEPS: readonly number[] = [.1, .25, .5, .75, 1, 1.25, 1.5, 2, 3];
+
+export const DIAGRAM_KEYBOARD_HELP = "Keyboard: plus or equals zooms in, minus zooms out, zero fits the diagram.";
+
+export interface DiagramZoomKeyEvent {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+}
+
+/** Maps an unmodified +, =, - or 0 key press to a zoom action. Modifier combinations (browser zoom) and every other key return null. */
+export function diagramZoomKeyAction(event: DiagramZoomKeyEvent): "in" | "out" | "fit" | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (event.key === "+" || event.key === "=") return "in";
+  if (event.key === "-") return "out";
+  if (event.key === "0") return "fit";
+  return null;
+}
+
+/** Same stepping rules as the zoom buttons: bounded by the steps, zooming out to or below the fitted scale returns to Fit. */
+export function nextDiagramZoom(zoom: "fit" | number, fitScale: number, increase: boolean): "fit" | number {
+  const current = zoom === "fit" ? fitScale : zoom;
+  const steps = DIAGRAM_ZOOM_STEPS;
+  const next = increase ? steps.find((step) => step > current + .001) : [...steps].reverse().find((step) => step < current - .001);
+  if (!increase && (next === undefined || next <= fitScale)) return "fit";
+  return next ?? 3;
+}
+
 /** Renders only parsed data as React SVG. No HTML, script, external resources or Mermaid execution. */
 export function RichDiagram({ source, language = "mermaid" }: { source: string; language?: string }) {
   const result = useMemo(() => parseRichDiagram(source, language), [source, language]);
@@ -50,6 +79,7 @@ export function RichDiagram({ source, language = "mermaid" }: { source: string; 
   const descriptionId = useId();
   const layout = useMemo(() => result.ok ? layoutRichDiagram(result.diagram) : null, [result]);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const helpId = useId();
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   useEffect(() => {
     setZoom("fit");
@@ -77,11 +107,18 @@ export function RichDiagram({ source, language = "mermaid" }: { source: string; 
     }
   };
   const stepZoom = (increase: boolean): void => {
-    const current = zoom === "fit" ? fitScale() : zoom;
-    const steps = [.1, .25, .5, .75, 1, 1.25, 1.5, 2, 3];
-    const next = increase ? steps.find((step) => step > current + .001) : [...steps].reverse().find((step) => step < current - .001);
-    if (!increase && (next === undefined || next <= fitScale())) fit();
-    else setZoom(next ?? 3);
+    const next = nextDiagramZoom(zoom, fitScale(), increase);
+    if (next === "fit") fit();
+    else setZoom(next);
+  };
+  const onViewportKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    // Only keys pressed while the viewport itself has focus; never browser zoom or modified shortcuts.
+    if (event.target !== event.currentTarget || event.defaultPrevented) return;
+    const action = diagramZoomKeyAction(event);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "fit") fit();
+    else stepZoom(action === "in");
   };
   return <figure className="rich-diagram">
     <figcaption className="rich-diagram-header">{diagram.title || "Diagram"}<span>{diagram.nodes.length} nodes · {diagram.edges.length} connections</span>
@@ -93,7 +130,8 @@ export function RichDiagram({ source, language = "mermaid" }: { source: string; 
         <output className="rich-diagram-zoom-status" aria-live="polite">{zoom === "fit" ? "Fitted" : `${Math.round(zoom * 100)}%`}</output>
       </div>
     </figcaption>
-    <div className="rich-diagram-viewport" ref={viewportRef} tabIndex={0} role="region" aria-label="Diagram. Use zoom controls or scroll to explore.">
+    <span id={helpId} className="visually-hidden">{DIAGRAM_KEYBOARD_HELP}</span>
+    <div className="rich-diagram-viewport" ref={viewportRef} tabIndex={0} role="region" aria-label="Diagram. Use zoom controls or scroll to explore." aria-describedby={helpId} aria-keyshortcuts="+ = - 0" onKeyDown={onViewportKeyDown}>
       <svg viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} preserveAspectRatio="xMidYMid meet" style={zoom === "fit" ? { width: "100%", height: "auto", maxWidth: layout.width, maxHeight: 500 } : { width: layout.width * zoom, height: layout.height * zoom }} role="img" aria-labelledby={`${titleId} ${descriptionId}`}>
         <title id={titleId}>{diagram.title || "Diagram"}</title>
         <desc id={descriptionId}>{diagram.nodes.map((node) => `${node.id}: ${node.label}`).join("; ")}. {diagram.edges.map((edge) => `${edge.from} ${edge.arrow ? "connects to" : "connects with"} ${edge.to}${edge.label ? `: ${edge.label}` : ""}`).join("; ")}</desc>
