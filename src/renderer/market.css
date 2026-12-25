@@ -413,6 +413,9 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-activity-text { grid-column: 2; }
 .market-activity-amount { grid-column: 3; font-variant-numeric: tabular-nums; }
 .market-activity-in .market-activity-amount { color: var(--ok); }
+.market-activity-time time:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.market-activity-exact { display: none; }
+.market-activity-time time:focus .market-activity-exact, .market-activity-time time:focus-within .market-activity-exact { display: block; white-space: normal; font-size: 11px; }
 .market-activity-time { grid-column: 4; font-size: 12px; text-align: right; white-space: nowrap; }
 
 .market-notice { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 52px 20px; border-radius: var(--radius-surface); background: var(--section); color: var(--text-secondary); text-align: center; }

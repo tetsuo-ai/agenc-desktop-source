@@ -1,4 +1,5 @@
 import { TakeBackWarning } from "./TakeBackWarning.js";
+import { activityTimeLabel, exactActivityTime } from "./activityExactTime.js";
 import { roomRehearsal, SupplierSettings } from "./SellerRoomFields.js";
 import { SellerRoomNote, sellerStuck } from "./SellerRoomNote.js";
 import { AccountHistory, ContestRegistrations, TransferDecision } from "./ConnectedJobPanels.js";
@@ -1382,10 +1383,10 @@ const ACTIVITY_TONE: Record<ActivityView["kind"], "in" | "out" | "plain"> = {
   note: "plain",
 };
 
-function Activity({ activity }: { readonly activity: readonly ActivityView[] }) {
+export function Activity({ activity }: { readonly activity: readonly ActivityView[] }) {
   const [all, setAll] = useState(false);
   if (activity.length === 0) return null;
-  const shown = all ? activity : activity.slice(0, 6);
+  const shown = activityPreview(activity, all);
   return (
     <section className="market-section" aria-labelledby="market-activity-title">
       <div className="market-section-head">
@@ -1402,11 +1403,27 @@ function Activity({ activity }: { readonly activity: readonly ActivityView[] }) 
             <span className="market-activity-dot" aria-hidden="true" />
             <span className="market-activity-text">{marketMessage(entry.text, entry.kind)}</span>
             {(entry.amount?.mint != null || entry.amount?.usdCents != null) && <span className="market-activity-amount">{entry.amount.mint === USDC_MINT ? creditAmount(entry.amount) : marketDollars(entry.amount)}</span>}
-            <span className="market-activity-time market-muted">{timeAgo(entry.ts)}</span>
+            <ActivityTime ts={entry.ts} />
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** The Lately preview shows the first six entries in their given order until Show all is chosen. */
+export function activityPreview<T>(activity: readonly T[], all: boolean): readonly T[] {
+  return all ? activity : activity.slice(0, 6);
+}
+
+/** Keeps the relative time visible and offers the exact local and UTC time to pointer, keyboard and screen reader users. */
+function ActivityTime({ ts }: { readonly ts: number }) {
+  const relative = Number.isFinite(ts) ? timeAgo(ts) : "unknown time";
+  const exact = exactActivityTime(ts);
+  return (
+    <span className="market-activity-time market-muted">
+      <time dateTime={exact.iso ?? undefined} tabIndex={0} title={exact.text} aria-label={activityTimeLabel(relative, exact)}>{relative}<span className="market-activity-exact" aria-hidden="true">{exact.text}</span></time>
+    </span>
   );
 }
 
