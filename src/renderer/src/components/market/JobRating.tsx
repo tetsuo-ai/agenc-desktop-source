@@ -6,6 +6,8 @@ import { MarketSelect } from "./parts.js";
 
 const STAR_CHOICES = ["1", "2", "3", "4", "5"].map((n) => ({ value: n, label: n }));
 /** Said before the person publishes: a review is read by everyone, not only the seller. */
+/** Id of the public audience reminder beside the final rating confirmation. */
+export const PUBLIC_AUDIENCE_REMINDER_ID = "job-rating-public-audience";
 export const PUBLIC_REVIEW_LINE = "Your review is public. Market signs it with the address that paid and publishes it.";
 
 interface Props {
@@ -72,7 +74,9 @@ export function JobRating({ quote, actualStars, reputation, onQuote, onRate, onR
         <p>Payer <code style={{ overflowWrap: "anywhere" }}>{approved.payer}</code></p>
       </SolDetails>
       <p>Quote expires {new Date(approved.expiresAt).toLocaleString()}.</p>
-      <button type="button" className="market-button market-button-primary" disabled={loading || Date.now() >= approved.expiresAt} onClick={() => onRate(approved.id, approved.score)}>Confirm rating</button>
+      {/* The public audience reminder stays visible in the final rating confirmation, tied to the control that publishes the rating. */}
+      <p className="market-muted" id={PUBLIC_AUDIENCE_REMINDER_ID}>{PUBLIC_REVIEW_LINE}</p>
+      <button type="button" className="market-button market-button-primary" aria-describedby={PUBLIC_AUDIENCE_REMINDER_ID} disabled={loading || Date.now() >= approved.expiresAt} onClick={() => onRate(approved.id, approved.score)}>Confirm rating</button>
     </>}
     {review ? <p>Verified creator review by {review.creator}: {review.stars} of 5. {shownWords(review.text)}</p> : onReview && (!writing
       ? <button type="button" className="market-button" onClick={() => setWriting(true)}>Leave a review</button>
