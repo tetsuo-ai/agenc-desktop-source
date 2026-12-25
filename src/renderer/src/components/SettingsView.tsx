@@ -199,7 +199,7 @@ const GENERAL_ROWS = settingRows("general", {
   goalSpend: { name: "Spend limit", desc: "A goal stops when it has cost this much. 0 removes the limit.", also: ["goals", "budget", "cost", "dollars"] },
   goalTime: { name: "Time limit", desc: "A goal stops when it has run this long. 0 removes the limit.", also: ["goals", "hours"] },
   linkPreviews: { name: "Link previews", desc: "Show the title, text and image of links in chats. Pages are fetched from this computer.", also: ["links", "url"] },
-  notifications: { name: "Desktop notifications", desc: "Task completion and approvals while the app is in the background.", also: ["notify", "alerts"] },
+  notifications: { name: "Desktop notifications", desc: "Task completion and approvals while the app is in the background. These alerts can be visible during screen sharing. Turn them off here, or use your system's Do Not Disturb or notification settings.", also: ["notify", "alerts", "screen sharing"] },
 });
 
 /**
@@ -398,18 +398,18 @@ function ShortcutInput({
  * index; `title` and `desc` replace them on screen for a row whose words
  * follow its state. A row that is not a setting (a loading line) is a `note`.
  */
-type RowProps = { readonly desc?: string; readonly children?: ReactNode } & (
+type RowProps = { readonly desc?: string; readonly descId?: string; readonly children?: ReactNode } & (
   | { readonly setting: SettingRow; readonly title?: string; readonly note?: never }
   | { readonly note: true; readonly title: string; readonly setting?: never }
 );
 
-function Row({ setting, note, title, desc, children }: RowProps): ReactNode {
+function Row({ setting, note, title, desc, descId, children }: RowProps): ReactNode {
   const text = desc ?? setting?.desc;
   return (
     <div className="setting-row" {...(note ? SETTING_NOTE : settingAttrs(setting))}>
       <div className="setting-text">
         <div className="setting-title">{title ?? setting?.name}</div>
-        {text && <div className="setting-desc">{text}</div>}
+        {text && <div className="setting-desc" id={descId}>{text}</div>}
       </div>
       {children !== undefined && (
         <div className="setting-control">{children}</div>
@@ -544,10 +544,12 @@ function Switch({
   label,
   checked,
   onChange,
+  describedBy,
 }: {
   readonly label: string;
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
+  readonly describedBy?: string;
 }): ReactNode {
   return (
     <button
@@ -555,6 +557,7 @@ function Switch({
       role="switch"
       aria-label={label}
       aria-checked={checked}
+      aria-describedby={describedBy}
       onClick={() => onChange(!checked)}
     >
       <span className="knob" />
@@ -1446,10 +1449,11 @@ export function SettingsView({
                 </>) : null}
                 <div className="settings-group-label">Notifications</div>
                 <div className="settings-group">
-                  <Row setting={GENERAL_ROWS.notifications}>
+                  <Row setting={GENERAL_ROWS.notifications} descId="desktop-notifications-desc">
                     <Switch
                       label="Desktop notifications"
                       checked={settings.notifications}
+                      describedBy="desktop-notifications-desc"
                       onChange={(value) => set("notifications", value)}
                     />
                   </Row>
