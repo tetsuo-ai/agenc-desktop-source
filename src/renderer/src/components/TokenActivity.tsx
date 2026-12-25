@@ -466,6 +466,7 @@ export function TokenActivityDashboard({ previewDays }: {
   hoverRef.current = hover;
   const scheduleDrawRef = useRef<() => void>(() => {});
   const [showData, setShowData] = useState(false);
+  const [showCsvPreview, setShowCsvPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -658,11 +659,11 @@ export function TokenActivityDashboard({ previewDays }: {
     setTip({ left: Math.max(0, Math.min(chartWidth - 174, left)), top: 8, row: rows[next]! });
   };
 
+  const activityCsv = buildActivityCsv(rows, view, cumulativeTotals);
+
   const copyActivityCsv = async (): Promise<void> => {
-    const csv = [`Date,Tokens${view === "burn" ? ",Cumulative" : ""},Input,Output,Turns,Cost USD,Cost estimated`, ...rows.map((row, index) => `${row.key},${row.tokens}${view === "burn" ? `,${cumulativeTotals[index]}` : ""},${Math.round(row.input)},${Math.round(row.output)},${row.turns},${row.costKnown ? row.cost : ""},${row.costEstimated === true}`)].join("\r\n");
     try {
-      if (window.agenc) await window.agenc.clipboardWrite(csv);
-      else await navigator.clipboard.writeText(csv);
+      await writeActivityCsvToClipboard(activityCsv);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch { setCopied(false); }
@@ -780,7 +781,7 @@ export function TokenActivityDashboard({ previewDays }: {
             <span>365 day telemetry · {filterLabel}</span>
           </div>
           <div className="tka-chart-value">{hoverValue}</div>
-          <div className="tka-chart-actions"><button type="button" aria-pressed={showData} onClick={() => setShowData(value => !value)}>Data</button><button type="button" onClick={() => void copyActivityCsv()}>{copied ? "Copied" : "Copy CSV"}</button></div>
+          <div className="tka-chart-actions"><button type="button" aria-pressed={showData} onClick={() => setShowData(value => !value)}>Data</button><button type="button" aria-pressed={showCsvPreview} onClick={() => setShowCsvPreview(value => !value)}>Preview CSV</button><button type="button" onClick={() => void copyActivityCsv()}>{copied ? "Copied" : "Copy CSV"}</button></div>
         </div>
         <div className="tka-chart-wrap" ref={wrapRef}>
           <canvas
@@ -841,6 +842,15 @@ export function TokenActivityDashboard({ previewDays }: {
             </span>
           ))}
         </div>
+        {showCsvPreview && (
+          <TokenActivityCsvPreview
+            csv={activityCsv}
+            filterLabel={filterLabel}
+            copied={copied}
+            onCopy={() => void copyActivityCsv()}
+            onCancel={() => setShowCsvPreview(false)}
+          />
+        )}
         {showData && <div className="tka-table-scroll"><table><caption>{view === "burn" ? "Cumulative token burn" : "Daily token activity"} data</caption><thead><tr><th scope="col">Date</th><th scope="col">Tokens</th>{view === "burn" && <th scope="col">Cumulative</th>}<th scope="col">Input</th><th scope="col">Output</th><th scope="col">Turns</th><th scope="col">Cost</th></tr></thead><tbody>{rows.map((row, index) => <tr key={row.key}><th scope="row">{row.key}</th><td>{formatChartNumber(row.tokens, undefined, true)}</td>{view === "burn" && <td>{formatChartNumber(cumulativeTotals[index] ?? 0, undefined, true)}</td>}<td>{formatChartNumber(Math.round(row.input), undefined, true)}</td><td>{formatChartNumber(Math.round(row.output), undefined, true)}</td><td>{row.turns}</td><td>{activityCostLabel(row.cost, row.costKnown, row.costEstimated, true)}</td></tr>)}</tbody></table></div>}
       </div>
 
@@ -879,5 +889,193 @@ export function TokenActivityDashboard({ previewDays }: {
         </div>
       </footer>
     </div>
+  );
+}
+
+
+export interface ActivityCsvRowLike {
+  readonly key: string;
+  readonly tokens: number;
+  readonly input: number;
+  readonly output: number;
+  readonly turns: number;
+  readonly cost: number;
+  readonly costKnown: boolean;
+  readonly costEstimated?: boolean;
+}
+
+export interface ActivityCsvPreviewData {
+  readonly headers: readonly string[];
+  readonly totalRows: number;
+  readonly sampleRows: readonly (readonly string[])[];
+  readonly truncatedCount: number;
+  readonly csv: string;
+}
+
+export function formatActivityCsvField(value: string | number | boolean): string {
+  const text = String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function buildActivityCsv(
+  rows: readonly ActivityCsvRowLike[],
+  view: "activity" | "burn",
+  cumulativeTotals: readonly number[],
+): string {
+  const header = `Date,Tokens${view === "burn" ? ",Cumulative" : ""},Input,Output,Turns,Cost USD,Cost estimated`;
+  const lines = rows.map((row, index) => {
+    const fields: Array<string | number | boolean> = [
+      row.key,
+      row.tokens,
+      ...(view === "burn" ? [cumulativeTotals[index] ?? 0] : []),
+      Math.round(row.input),
+      Math.round(row.output),
+      row.turns,
+      row.costKnown ? row.cost : "",
+      row.costEstimated === true,
+    ];
+    return fields.map(formatActivityCsvField).join(",");
+  });
+  return [header, ...lines].join("\r\n");
+}
+
+export function parseCsvPreviewLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      cells.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current);
+  return cells;
+}
+
+export function buildActivityCsvPreview(csv: string, maxSampleRows = 5): ActivityCsvPreviewData {
+  const lines = csv ? csv.split(/\r?\n/).filter((line) => line.length > 0) : [];
+  const headers = lines.length > 0 ? parseCsvPreviewLine(lines[0]!) : [];
+  const dataLines = lines.slice(1);
+  const limit = Math.max(0, maxSampleRows);
+  const sampleRows = dataLines.slice(0, limit).map(parseCsvPreviewLine);
+  return {
+    headers,
+    totalRows: dataLines.length,
+    sampleRows,
+    truncatedCount: Math.max(0, dataLines.length - sampleRows.length),
+    csv,
+  };
+}
+
+export async function writeActivityCsvToClipboard(
+  csv: string,
+  writers?: {
+    readonly agencWrite?: (text: string) => Promise<void>;
+    readonly browserWrite?: (text: string) => Promise<void>;
+  },
+): Promise<void> {
+  if (writers?.agencWrite) {
+    await writers.agencWrite(csv);
+    return;
+  }
+  if (writers?.browserWrite) {
+    await writers.browserWrite(csv);
+    return;
+  }
+  if (typeof window !== "undefined" && window.agenc) {
+    await window.agenc.clipboardWrite(csv);
+    return;
+  }
+  await navigator.clipboard.writeText(csv);
+}
+
+/**
+ * Local-only CSV export preview. Inspecting the preview never writes to the clipboard.
+ */
+export function TokenActivityCsvPreview({
+  csv,
+  filterLabel,
+  copied,
+  onCopy,
+  onCancel,
+}: {
+  readonly csv: string;
+  readonly filterLabel: string;
+  readonly copied?: boolean;
+  readonly onCopy: () => void;
+  readonly onCancel: () => void;
+}) {
+  const preview = buildActivityCsvPreview(csv, 5);
+  return (
+    <section className="tka-csv-preview" aria-label="Token activity CSV preview">
+      <div className="tka-csv-preview-header">
+        <strong>CSV export preview · {filterLabel}</strong>
+        <span>
+          {preview.totalRows} {preview.totalRows === 1 ? "row" : "rows"}
+          {preview.truncatedCount > 0 ? ` (showing first ${preview.sampleRows.length})` : ""}
+        </span>
+      </div>
+      <p className="tka-csv-preview-note">
+        Copies the current filtered token activity table as CRLF-delimited CSV to your clipboard only when you choose Copy CSV. Opening this preview does not write to your clipboard.
+      </p>
+      <p className="tka-csv-preview-columns">
+        Columns ({preview.headers.length}): {preview.headers.join(", ")}
+      </p>
+      {preview.totalRows === 0 ? (
+        <p className="tka-csv-preview-empty" role="status">
+          No data rows match the current filter. Only the header row would be copied.
+        </p>
+      ) : (
+        <div className="tka-table-scroll">
+          <table>
+            <caption>Sample of CSV rows to be copied</caption>
+            <thead>
+              <tr>
+                {preview.headers.map((header) => (
+                  <th key={header} scope="col">{header}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {preview.sampleRows.map((cells, rowIndex) => (
+                <tr key={rowIndex}>
+                  {cells.map((cell, cellIndex) => (
+                    <td key={cellIndex}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="tka-chart-actions">
+        <button type="button" onClick={onCopy}>
+          {copied ? "Copied" : "Copy CSV"}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </section>
   );
 }
