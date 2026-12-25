@@ -386,3 +386,68 @@ export async function readReviewFiles(files: File[]) {
     return { name: file.name, base64 };
   }));
 }
+
+
+export interface PublicEvidenceFileLike {
+  readonly name: string;
+  readonly size: number;
+}
+
+export interface PublicEvidenceSummaryData {
+  readonly basenames: readonly string[];
+  readonly count: number;
+  readonly totalBytes: number;
+  readonly formattedSize: string;
+}
+
+/** Extract only the final filename segment so local directory paths are never displayed. */
+export function evidenceFileBasename(nameOrPath: string): string {
+  const trimmed = nameOrPath.trim();
+  if (!trimmed) return "";
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1]! : "";
+}
+
+export function formatEvidenceSize(bytes: number): string {
+  const safe = Number.isFinite(bytes) && bytes > 0 ? Math.floor(bytes) : 0;
+  if (safe < 1024) return `${safe} B`;
+  const kb = safe / 1024;
+  return kb >= 100 ? `${Math.round(kb)} KB` : `${Number(kb.toFixed(1))} KB`;
+}
+
+export function summarizePublicEvidenceFiles(files: readonly PublicEvidenceFileLike[]): PublicEvidenceSummaryData {
+  const basenames = files.map((file) => evidenceFileBasename(file.name)).filter(Boolean);
+  const totalBytes = files.reduce((sum, file) => sum + (Number.isFinite(file.size) && file.size > 0 ? Math.floor(file.size) : 0), 0);
+  return {
+    basenames,
+    count: files.length,
+    totalBytes,
+    formattedSize: formatEvidenceSize(totalBytes),
+  };
+}
+
+/**
+ * Read-only summary of the public evidence attachment basenames, count, and combined size
+ * that will be shared when submitting a review decision.
+ */
+export function PublicEvidenceSummary({ files }: { readonly files: readonly PublicEvidenceFileLike[] }) {
+  const summary = summarizePublicEvidenceFiles(files);
+  return (
+    <section className="market-evidence-summary" aria-label="Public evidence files to be shared">
+      <p className="market-muted" role="status">
+        {summary.count === 0
+          ? "No public evidence files selected (0 files, 0 B)."
+          : `Will share ${summary.count} ${summary.count === 1 ? "file" : "files"} (${summary.formattedSize} total):`}
+      </p>
+      {summary.basenames.length > 0 && (
+        <ul className="market-evidence-list">
+          {summary.basenames.map((basename, index) => (
+            <li key={`${basename}-${index}`} className="market-evidence-item">
+              {basename}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

@@ -21,7 +21,7 @@ import { MarketWorkerJobs } from "./MarketWorkerJobs.js";
  * that waits for the person.
  */
 
-import { ReviewHistory, ReviewTerms, ReviewUpdate, readReviewFiles, reviewAmount, useReviewRecord } from "./JobReview.js";
+import { PublicEvidenceSummary, ReviewHistory, ReviewTerms, ReviewUpdate, readReviewFiles, reviewAmount, useReviewRecord } from "./JobReview.js";
 import type { ReviewAction, ReviewDraft, ReviewQuote } from "../../../../vendor/agenc-wallet/reviews.js";
 import { tabListKeys } from "../../chatKeyboard.js";
 import { ChatDialog } from "../ModalOverlay.js";
@@ -1095,6 +1095,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               <input type="file" multiple accept=".txt,.md,.json,.csv,.png,.jpg,.jpeg,.gif,.webp,.pdf,.zip"
                 onChange={event => setFiles(Array.from(event.target.files ?? []))} />
             </label>
+            <PublicEvidenceSummary files={files} />
             <small>Anyone with the address can read these notes and files. Up to eight files, 256 KB total.</small>
             {privateDelivery && <p className="market-warn">This job is private. This note and its files are not, so leave private details out.</p>}
             {asksPublicNote && <PublicNoteConsent agreed={publicNote} disabled={action.busy} onChange={setPublicNote} />}
