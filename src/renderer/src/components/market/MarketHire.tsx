@@ -247,6 +247,7 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
   const brief = useBriefFields(saved);
   const [privateInputs, setPrivateInputs] = useState<{ stage: PrivateRequirement; outputs: string }>();
   const [attached, setAttached] = useState(false);
+  const [showPrivacyPreview, setShowPrivacyPreview] = useState(false);
   const unavailableId = useId();
   const [slots, setSlots] = useState(saved?.slots ?? "1");
   const amount = usdc ? (showUsdc && slots === "1" ? parseUsdc(reward) : null) : rewardCents ? {usdCents:rewardCents} : null;
@@ -381,7 +382,23 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
         <RefreshQuote draft={draft} uncertain={uncertain} busy={blocked} />
         {waiting ? <p className="market-muted" role="status">{waiting}</p> : draft.error && <p role="alert">{draft.error}</p>}
         <ActionError error={action.error} detail={action.detail} />
+        {showPrivacyPreview && (
+          <PublicRequestPrivacyPreview
+            brief={request}
+            acceptanceText={brief.criteria}
+            onReturnToEdit={() => setShowPrivacyPreview(false)}
+          />
+        )}
         <div className="market-actions">
+          <button
+            type="button"
+            className="market-button"
+            aria-expanded={showPrivacyPreview}
+            disabled={action.busy}
+            onClick={() => setShowPrivacyPreview((open) => !open)}
+          >
+            {showPrivacyPreview ? "Return to edit" : "Preview public request"}
+          </button>
           <button type="button" key={quote?.id} className="market-button market-button-primary market-purchase-decision" disabled={!canPost} onClick={submit}
             {...(action.busy || !quote ? { children: postButtonLabel(undefined, action.busy) } : payment ?? { children: "Cost unavailable" })} />
           <button type="button" className="market-button" key={"add-" + quote?.id} disabled={!canAdd}
@@ -394,6 +411,167 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
       </div>
     </div>
     </>
+  );
+}
+
+
+export type PrivacyMatchKind = "email" | "home-path";
+
+export interface PrivacyMatch {
+  readonly kind: PrivacyMatchKind;
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface PrivacySegment {
+  readonly text: string;
+  readonly kind?: PrivacyMatchKind;
+}
+
+export interface PublicRequestPrivacyPreviewData {
+  readonly brief: string;
+  readonly briefMatches: readonly PrivacyMatch[];
+  readonly acceptanceChecks: readonly { readonly text: string; readonly matches: readonly PrivacyMatch[] }[];
+  readonly totalMatches: number;
+}
+
+// Matches likely email addresses and local macOS (/Users/...), Linux (/home/...), or tilde (~/) home-directory paths.
+const PRIVACY_PATTERN =
+  /(?<email>[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})|(?<homePath>(?:(?:\/Users\/|\/home\/)[A-Za-z0-9._-]+(?:\/[^\s"'<>)`\],;]*)?|(?:^|(?<=[\s(\[{"']))~\/(?:[^\s"'<>)`\],;]+)))/g;
+
+export function findPublicRequestPrivacyMatches(text: string): PrivacyMatch[] {
+  if (!text) return [];
+  const matches: PrivacyMatch[] = [];
+  const regex = new RegExp(PRIVACY_PATTERN.source, "g");
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const value = m[0];
+    if (!value) {
+      regex.lastIndex += 1;
+      continue;
+    }
+    const kind: PrivacyMatchKind = m.groups?.email ? "email" : "home-path";
+    matches.push({ kind, value, start: m.index, end: m.index + value.length });
+  }
+  return matches;
+}
+
+export function splitPrivacySegments(text: string, matches: readonly PrivacyMatch[]): PrivacySegment[] {
+  if (!text) return [];
+  if (matches.length === 0) return [{ text }];
+  const segments: PrivacySegment[] = [];
+  let cursor = 0;
+  for (const match of matches) {
+    if (match.start > cursor) {
+      segments.push({ text: text.slice(cursor, match.start) });
+    }
+    segments.push({ text: text.slice(match.start, match.end), kind: match.kind });
+    cursor = match.end;
+  }
+  if (cursor < text.length) {
+    segments.push({ text: text.slice(cursor) });
+  }
+  return segments;
+}
+
+export function buildPublicRequestPrivacyPreview(input: {
+  readonly brief: string;
+  readonly acceptanceText: string;
+}): PublicRequestPrivacyPreviewData {
+  const briefMatches = findPublicRequestPrivacyMatches(input.brief);
+  const acceptanceChecks = input.acceptanceText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((text) => ({ text, matches: findPublicRequestPrivacyMatches(text) }));
+  const totalMatches =
+    briefMatches.length + acceptanceChecks.reduce((sum, item) => sum + item.matches.length, 0);
+  return {
+    brief: input.brief,
+    briefMatches,
+    acceptanceChecks,
+    totalMatches,
+  };
+}
+
+function MarkedPrivacyText({ text, matches }: { readonly text: string; readonly matches: readonly PrivacyMatch[] }) {
+  const segments = splitPrivacySegments(text, matches);
+  return (
+    <>
+      {segments.map((segment, index) =>
+        segment.kind ? (
+          <mark
+            key={index}
+            className="market-privacy-mark"
+            data-privacy-kind={segment.kind}
+            title={segment.kind === "email" ? "Likely email address" : "Likely local home-directory path"}
+          >
+            {segment.text}
+          </mark>
+        ) : (
+          <span key={index}>{segment.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * Local-only privacy preview of the public brief and acceptance checks.
+ * Never persists matches, sends the preview, rewrites draft text, or includes private files.
+ */
+export function PublicRequestPrivacyPreview({
+  brief,
+  acceptanceText,
+  onReturnToEdit,
+}: {
+  readonly brief: string;
+  readonly acceptanceText: string;
+  readonly onReturnToEdit: () => void;
+}) {
+  const preview = buildPublicRequestPrivacyPreview({ brief, acceptanceText });
+  return (
+    <section className="market-privacy-preview" aria-label="Local public request privacy preview">
+      <div className="market-privacy-preview-header">
+        <strong>Local privacy preview (public text only)</strong>
+        <button type="button" className="market-button" onClick={onReturnToEdit}>
+          Return to edit
+        </button>
+      </div>
+      <p className="market-muted">
+        Stays on this device and is never sent or saved. Private files are excluded from this preview.
+      </p>
+      <p className={preview.totalMatches > 0 ? "market-warn" : "market-muted"} role="status">
+        {preview.totalMatches > 0
+          ? `Found ${preview.totalMatches} item${preview.totalMatches === 1 ? "" : "s"} to review (email addresses or local home-directory paths).`
+          : "No likely email addresses or local home-directory paths found in the public text."}
+      </p>
+      <div className="market-privacy-preview-section">
+        <div className="market-privacy-preview-label">Public brief</div>
+        {preview.brief.trim() ? (
+          <p className="market-privacy-preview-text">
+            <MarkedPrivacyText text={preview.brief} matches={preview.briefMatches} />
+          </p>
+        ) : (
+          <p className="market-muted">No public brief entered yet.</p>
+        )}
+      </div>
+      <div className="market-privacy-preview-section">
+        <div className="market-privacy-preview-label">Acceptance checks</div>
+        {preview.acceptanceChecks.length > 0 ? (
+          <ul className="market-privacy-preview-list">
+            {preview.acceptanceChecks.map((item, idx) => (
+              <li key={idx}>
+                <MarkedPrivacyText text={item.text} matches={item.matches} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="market-muted">No acceptance checks entered.</p>
+        )}
+      </div>
+    </section>
   );
 }
 
