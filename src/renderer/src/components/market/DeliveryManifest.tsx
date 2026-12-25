@@ -14,6 +14,11 @@ export interface DeliveryManifestProps {
   onRetry: () => void;
   onRead: (file: DeliveryFile) => Promise<void>;
 }
+/** The file count and total size, from the list alone. Nothing is downloaded to know them. */
+function filesTotal(files: readonly DeliveryFile[]): string {
+  const bytes = files.reduce((total, file) => total + file.bytes, 0);
+  return `${files.length.toLocaleString()} ${files.length === 1 ? "file" : "files"} · ${bytes.toLocaleString()} ${bytes === 1 ? "byte" : "bytes"} in total`;
+}
 export function DeliveryManifest({ text, literal = false, files, previews, repairs, verified, reviewEndsAt, onRetry, onRead }: DeliveryManifestProps) {
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -33,6 +38,7 @@ export function DeliveryManifest({ text, literal = false, files, previews, repai
     {(!verified || failed) && <p role="status">Payment approval is pending. The current delivery could not be verified. <button type="button" className="market-link" onClick={() => { setFailed(false); onRetry(); }}>Retry</button></p>}
     {repairs.length > 0 && <><h4>Files to repair</h4><ul>{repairs.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
     {verified && text !== null && <DeliveryText text={text} literal={literal} className="market-request" />}
+    {verified && !failed && files.length > 0 && <p className="market-muted">{filesTotal(files)}</p>}
     {verified && files.length > 0 && <ul className="market-files">{files.map(file => {
       const preview = previews?.get(file.name);
       return <li key={file.name} className="market-file">
