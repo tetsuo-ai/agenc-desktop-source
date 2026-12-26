@@ -18,6 +18,7 @@ const LANGUAGE_NAMES: Record<WhisperLanguage, string> = {
   ja: "Japanese", ko: "Korean", ar: "Arabic", hi: "Hindi", tr: "Turkish",
 };
 const LEGACY_LANGUAGES: readonly WhisperLanguage[] = ["auto", "en", "es"];
+const VOCABULARY_NOTE = `Up to ${WHISPER_MAX_PROMPT_CHARS} characters. Saved when you leave this field.`;
 
 /** Settings > Whisper, for the settings search (settingsSearch.ts). */
 export const WHISPER_ROWS = settingRows("whisper", {
@@ -112,6 +113,9 @@ export function WhisperSettings(): ReactNode {
   const [hoveredWave, setHoveredWave] = useState<WhisperWaveStyle | null>(null);
   const [focusedWave, setFocusedWave] = useState<WhisperWaveStyle | null>(null);
   const waveButtons = useRef<(HTMLButtonElement | null)[]>([]);
+  // Counted as maxLength counts, in UTF-16 units. An input method can run past
+  // the maximum until its text is committed, so the count stops at zero.
+  const promptLeft = Math.max(0, WHISPER_MAX_PROMPT_CHARS - promptDraft.length);
   const languages = optionsSupported ? WHISPER_LANGUAGES : LEGACY_LANGUAGES;
   // Preserve the label for a saved unsupported choice, while still letting the
   // user select one of the older engine's supported languages to recover.
@@ -233,13 +237,16 @@ export function WhisperSettings(): ReactNode {
         <EngineOption supported={optionsSupported} wide>
           <input type="text" aria-label="Whisper vocabulary hints" maxLength={WHISPER_MAX_PROMPT_CHARS}
             value={promptDraft} placeholder="Names, acronyms, specialist terms"
-            title="Up to 500 characters. Saved when you leave this field."
+            title={VOCABULARY_NOTE} aria-describedby={`${id}-vocabulary-left ${id}-vocabulary-note`}
             onChange={event => setPromptDraft(event.target.value.replace(/[\u0000-\u001f\u007f]/gu, " "))}
             onBlur={() => {
               const prompt = sanitizeWhisperPrompt(promptDraft);
               setPromptDraft(prompt);
               if (optionsSupported) updateWhisperConfig({ prompt });
             }} />
+          <small id={`${id}-vocabulary-left`} className="whisper-settings-vocabulary-left">{promptLeft} {promptLeft === 1 ? "character" : "characters"} left</small>
+          {/* A description replaces the title for screen readers, so the note is named too. */}
+          <span id={`${id}-vocabulary-note`} hidden>{VOCABULARY_NOTE}</span>
         </EngineOption>
       </WhisperRow>
       <WhisperRow setting={WHISPER_ROWS.acceleration}>
