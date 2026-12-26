@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { UsageInfo } from "../../../shared/types.js";
-import { deepSeekTurnEstimate } from "../sessionUsage.js";
+import { deepSeekTurnEstimate, type ModelUsage } from "../sessionUsage.js";
 import type { SessionSpend } from "../store.js";
 import { formatCount } from "../store.js";
 import { inspectChatContext, inspectContext } from "../contextInspection.js";
@@ -12,6 +12,7 @@ import { currentPlanWindows } from "../outsideUsageView.js";
 import { OutsideSessionUsage, UsageByModel } from "./OutsideSessionUsage.js";
 import { DeepSeekLimits } from "./DeepSeekLimits.js";
 import { timelineEnabled } from "../timeline.js";
+import { Select } from "./Select.js";
 import "./context-polish.css";
 
 const tokens = (value: number | null | undefined): string => value == null ? "Not measured" : formatCount(value);
@@ -20,6 +21,22 @@ function cost(usage: UsageInfo | null): string {
   const billed = deepSeekTurnEstimate(usage.deepSeekBilledEstimateUsd, 0, usage.costUsd);
   const suffix = billed !== undefined ? " estimated" : usage.deepSeekNative ? " peak" : usage.costEstimated ? " estimated" : "";
   return `$${(billed ?? usage.costUsd).toFixed(4)}${suffix}`;
+}
+
+type ModelOrder = "original" | "tokens" | "name";
+const MODEL_ORDERS: readonly { readonly value: ModelOrder; readonly label: string }[] = [
+  { value: "original", label: "Original order" },
+  { value: "tokens", label: "Most tokens first" },
+  { value: "name", label: "Model name" },
+];
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** A sorted copy. The sort is stable, so equal rows stay as the session recorded them. */
+function orderedModels(rows: readonly ModelUsage[], order: ModelOrder): readonly ModelUsage[] {
+  if (order === "original") return rows;
+  // By name means by the name the row shows.
+  return [...rows].sort(order === "tokens" ? (a, b) => b.totalTokens - a.totalTokens
+    : (a, b) => byName.compare(compactComposerModelLabel(a.provider, a.model), compactComposerModelLabel(b.provider, b.model)));
 }
 
 export function TokenCorePanel({ sessionId, connectionGeneration, model, provider, modelLabel, providerLabel,
@@ -65,6 +82,7 @@ export function TokenCorePanel({ sessionId, connectionGeneration, model, provide
   callbackRef.current = { onClose, onUsageSnapshot };
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [modelOrder, setModelOrder] = useState<ModelOrder>("original");
   const ownUsage = outsideUsage !== undefined;
   // The picker's Usage row hides a window whose reset has passed; so does this.
   const [clock, setClock] = useState(Date.now);
@@ -144,7 +162,10 @@ export function TokenCorePanel({ sessionId, connectionGeneration, model, provide
   const cache = snapshot === null && status === "loading" && !running && knownSession
     ? spend?.cacheHitRate : snapshot?.cacheHitRate;
   const modelRows = (empty: string): ReactNode => <>
-    {(spend?.modelUsage ?? []).map(row => <div className="tcore-model-usage-row" key={JSON.stringify([row.provider, row.model])}>
+    {(spend?.modelUsage.length ?? 0) > 1 && <div className="tcore-model-order"><span aria-hidden="true">Order</span>
+      <Select ariaLabel="Model order" value={modelOrder} options={MODEL_ORDERS} onChange={value => setModelOrder(value as ModelOrder)} />
+    </div>}
+    {orderedModels(spend?.modelUsage ?? [], modelOrder).map(row => <div className="tcore-model-usage-row" key={JSON.stringify([row.provider, row.model])}>
       <span title={`${row.provider} / ${row.model}`}><strong>{compactComposerModelLabel(row.provider, row.model)}</strong><small>{row.provider}</small></span><span>{formatCount(row.totalTokens)} tokens</span>
     </div>)}
     {(spend?.unattributedTokens ?? 0) > 0 && <div className="tcore-model-usage-row"><span>Model not recorded</span><span>{formatCount(spend!.unattributedTokens)} tokens</span></div>}

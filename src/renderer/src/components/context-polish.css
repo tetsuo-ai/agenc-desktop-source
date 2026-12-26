@@ -114,6 +114,11 @@ html .dialog.tcore.context-polished.docked { width: 100%; height: 100%; padding:
 .tcore.context-polished .tcore-model-usage summary { padding: 6px 0; }
 .tcore.context-polished .tcore-model-usage-row { gap: 8px; }
 .tcore.context-polished .tcore-model-usage-row small { font-size: 11px; }
+.tcore.context-polished .tcore-model-order { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.tcore.context-polished .tcore-model-order .select { width: 180px; }
+.tcore.context-polished .tcore-model-order .select-trigger { padding: 4px 8px; font-size: 12px; }
+/* The menu clips what leaves it, so an option's focus ring is drawn inside. */
+.tcore.context-polished .tcore-model-order .select-option:focus-visible { outline-offset: -2px; }
 .tcore-deepseek-rates { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tcore-deepseek-rates :is(th, td) { padding: 4px 0; text-align: right; }
 .tcore-deepseek-rates th:first-child { text-align: left; }
