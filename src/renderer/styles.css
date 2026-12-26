@@ -19229,6 +19229,12 @@ html:not(.theme-dark) .timeline-transcript-row {
   color: var(--ui-text);
   background: var(--ui-surface-1);
 }
+.tl-command .tl-terminal[data-wrap="false"] {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.tl-command-bar { display: flex; justify-content: flex-end; padding: 2px 4px; font-size: 12px; }
+.tl-command .tl-command-bar button[aria-pressed="true"] { background: var(--ui-accent-soft); }
 .timeline-chat .jump-bottom {
   border-radius: var(--radius-round);
   color: var(--ui-text);

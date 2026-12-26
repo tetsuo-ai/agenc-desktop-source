@@ -21,7 +21,7 @@ async function mount(output: string) {
     } }));
   });
   await render(output);
-  const click = () => act(async () => { dom.document.querySelector("button")!.dispatchEvent(new MiniEvent("click")); });
+  const click = () => act(async () => { dom.document.querySelectorAll("button").find(node => node.getAttribute("class") === "tl-output-copy")!.dispatchEvent(new MiniEvent("click")); });
   return { dom, write, render, click, close: () => act(async () => root.unmount()) };
 }
 

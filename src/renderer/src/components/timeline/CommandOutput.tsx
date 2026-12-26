@@ -35,14 +35,18 @@ function CopyOutput({ spans }: { readonly spans: readonly AnsiSpan[] }) {
 }
 
 export function CommandOutput({ part }: CommandOutputProps) {
+  const [wrap, setWrap] = useState(true);
   const output = part.output ?? "";
   const bounded = output.slice(-COMMAND_OUTPUT_CAP);
   const spans = useMemo(() => ansiSpans(bounded), [bounded]);
   const dropped = part.outputDropped || output.length > COMMAND_OUTPUT_CAP;
   const exitKnown = part.exitCode !== undefined && Number.isInteger(part.exitCode);
   return <section className="tl-part tl-command" aria-label="Command output">
+    {spans.length > 0 && <div className="tl-command-bar"><button type="button" aria-pressed={wrap}
+      // A mouse press would otherwise clear a selection made in the output.
+      onMouseDown={(event) => event.preventDefault()} onClick={() => setWrap((value) => !value)}>Wrap lines</button></div>}
     {dropped ? <p className="tl-output-dropped">Earlier output was dropped.</p> : null}
-    <pre className="tl-terminal" tabIndex={0} aria-label={`Output for ${part.title}`}><code>{spans.length ? spans.map((span, i) => <span key={i} style={span.style.color && !span.style.backgroundColor ? {
+    <pre className="tl-terminal" data-wrap={wrap} tabIndex={0} aria-label={`Output for ${part.title}`}><code>{spans.length ? spans.map((span, i) => <span key={i} style={span.style.color && !span.style.backgroundColor ? {
       ...span.style, color: `color-mix(in srgb, ${span.style.color}, var(--ui-text) var(--tl-ansi-ink, 0%))`,
     } : span.style}>{span.text}</span>) : part.state === "running" ? "Waiting for output…" : "No output reported."}</code></pre>
     {(exitKnown || spans.length > 0) && <footer className="tl-muted">
