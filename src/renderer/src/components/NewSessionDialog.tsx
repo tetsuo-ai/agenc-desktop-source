@@ -3,7 +3,7 @@
  * model/provider override and the daemon permission mode.
  */
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 
 import type {
   PermissionMode,
@@ -51,6 +51,9 @@ export function NewSessionDialog({
   const [customModel, setCustomModel] = useState("");
   const [restarting, setRestarting] = useState(false);
   const [restarted, setRestarted] = useState(false);
+  // Unique per mounted dialog, so each label reaches its own input.
+  const cwdId = useId();
+  const modelId = useId();
 
   // Electron prefixes IPC errors with the remote method name; keep the meat.
   const shownError = (localError ?? error)?.replace(
@@ -144,9 +147,10 @@ export function NewSessionDialog({
           Sessions run in the AgenC daemon; this window is just the harness.
         </p>
         <div className="field">
-          <label>Working directory</label>
+          <label htmlFor={cwdId}>Working directory</label>
           <div style={{ display: "flex", gap: 8 }}>
             <input
+              id={cwdId}
               type="text"
               value={cwd}
               placeholder="Choose a project directory…"
@@ -168,6 +172,7 @@ export function NewSessionDialog({
           <div className="field">
             <label>Provider</label>
             <Select
+              ariaLabel="Provider"
               value={provider}
               options={providerOptions}
               onChange={(value) => {
@@ -178,8 +183,9 @@ export function NewSessionDialog({
             />
           </div>
           <div className="field">
-            <label>Model</label>
+            <label htmlFor={modelId}>Model</label>
             <input
+              id={modelId}
               type="text"
               value={effectiveModel}
               placeholder={
@@ -195,6 +201,7 @@ export function NewSessionDialog({
         <div className="field">
           <label>Permission mode</label>
           <Select
+            ariaLabel="Permission mode"
             value={permissionMode}
             options={[...permissionOptionsFor()]}
             onChange={(value) => setPermissionMode(value as PermissionMode)}
