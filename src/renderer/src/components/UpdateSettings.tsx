@@ -48,6 +48,8 @@ export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
     : state.installNote;
   const checkedDate = state?.checkedAt !== null && state?.checkedAt !== undefined
     ? new Date(state.checkedAt) : null;
+  const lastCheck = checkedDate !== null && !Number.isNaN(checkedDate.valueOf())
+    ? { iso: checkedDate.toISOString(), local: checkedDate.toLocaleString() } : null;
   const releaseDate = state?.releaseDate !== null && state?.releaseDate !== undefined
     ? new Date(state.releaseDate) : null;
   return (
@@ -64,8 +66,7 @@ export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
             <span title={state?.currentVersion ?? appVersion}>v{state?.currentVersion ?? appVersion}</span>
           </div>
           <button className="btn-secondary app-updates-button" type="button"
-            title={checkedDate !== null && !Number.isNaN(checkedDate.valueOf())
-              ? `Last checked ${checkedDate.toLocaleString()}` : undefined}
+            title={lastCheck ? `Last checked ${lastCheck.local}` : undefined}
             disabled={state?.canCheck !== true || actionPending} onClick={onCheck}>
             {state?.status === "checking" || busy === "check" ? "Checking…" : "Check for updates"}
           </button>
@@ -76,6 +77,9 @@ export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
           <span className="app-updates-status-title">{statusLabel}</span>
           {available && <span className="app-updates-version">Version {state.availableVersion}</span>}
         </div>
+        {lastCheck && (
+          <p className="app-updates-hint">Last checked <time dateTime={lastCheck.iso}>{lastCheck.local}</time></p>
+        )}
         {explanation !== null && (
           <p className="app-updates-message" aria-live="polite">{explanation}</p>
         )}
