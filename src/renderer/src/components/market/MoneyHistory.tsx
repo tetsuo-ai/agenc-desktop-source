@@ -234,7 +234,15 @@ function HistoryPage(first: Props) {
   const [older, setOlder] = useState<Page>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const { rows, gaps, next, query } = older ?? first;
+  const needle = search.trim().toLowerCase();
+  const includes = (value?: string | null) => value?.toLowerCase().includes(needle);
+  const matches = (row: HistoryRow) => includes(row.signature) || includes(row.jobId) || includes(row.account)
+    || includes(row.externalSender) || row.usdcCredits?.some(credit => includes(credit.task))
+    || row.usdcMovements?.some(leg => includes(leg.task) || includes(leg.recipient));
+  const entries = joinTransfers(rows);
+  const shown = needle ? entries.filter(entry => "pair" in entry ? entry.pair.some(matches) : matches(entry)) : entries;
 
   async function loadOlder() {
     if (!next) return;
@@ -253,7 +261,11 @@ function HistoryPage(first: Props) {
     {/* rt13-a bug 4: never a history that disagrees with Home without saying so. */}
     {first.catchingUp && !older && <p role="status">Still catching up. The newest moves of money can take a few seconds to show here.</p>}
     {gaps.map(g => <div key={g.account + g.message}><p>{g.message}</p><details className="market-details"><summary>Details</summary>Account {g.account}</details></div>)}
-    <ul>{joinTransfers(rows).map((r) => "pair" in r
+    <input type="search" aria-label="Search this page by receipt, job ID or account" placeholder="Receipt, job ID or account"
+      value={search} onChange={event => setSearch(event.currentTarget.value)} />
+    {search && <button type="button" onClick={() => setSearch("")}>Clear</button>}
+    <p role="status">{shown.length} of {entries.length} on this page{needle && !shown.length && " · No matching transactions"}</p>
+    <ul>{shown.map((r) => "pair" in r
       ? <TransferEntry key={r.pair[0].account + r.pair[0].signature} pair={r.pair} amount={first.amount} onReceipt={first.onReceipt}/>
       : <HistoryEntry key={r.account + r.signature} row={r} amount={first.amount} onReceipt={first.onReceipt}/>)}</ul>
     {next && <button disabled={busy} onClick={() => void loadOlder()}>Older</button>}
