@@ -18,7 +18,7 @@ async function mount() {
   const stored = new Map<string, string>();
   const localStorage = {
     getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value),
+    setItem: vi.fn((key: string, value: string) => { stored.set(key, value); }),
   };
   Object.assign(dom.window, { localStorage });
   const { createRoot } = await import("react-dom/client");
@@ -42,8 +42,11 @@ async function mount() {
   const setCollapsed = (collapsed: boolean) => act(async () => root.render(createElement(Harness, { collapsed })));
   await setCollapsed(false);
   const undo = () => buttonNamed(dom, "Undo");
+  const dismiss = () => buttonNamed(dom, "Dismiss");
   return {
-    initial, undo, setCollapsed,
+    initial, undo, dismiss, setCollapsed,
+    writes: localStorage.setItem,
+    pressDismiss: () => act(async () => { dismiss()!.dispatchEvent(new MiniEvent("click")); }),
     region: dom.document.querySelector('[role="status"]')!,
     menu: (id: string, archived = true) => act(async () => fromMenu(id, { archived })),
     update: (id: string, patch: SessionMeta) => act(async () => direct(id, patch)),
@@ -163,4 +166,150 @@ it("replaces the previous undo, dismisses on manual unarchive and skips internal
     await h.update("d", { deleted: true });
     expect(h.undo()).toBeUndefined();
   } finally { await h.close(); }
+});
+
+it("dismisses the notice without undoing or writing metadata, and cancels its timer", async () => {
+  const h = await mount();
+  try {
+    await h.menu("a");
+    await advance(2000);
+    expect(h.dismiss()!.getAttribute("type")).toBe("button");
+    expect(h.dismiss()!.getAttribute("aria-label")).toBe("Dismiss archive notice");
+    const written = h.writes.mock.calls.length;
+    await h.pressDismiss();
+    expect(h.region.textContent).toBe("");
+    await advance(20);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(h.writes).toHaveBeenCalledTimes(written);
+    expect(loadSessionMeta().a).toEqual({ ...h.initial.a, archived: true });
+  } finally { await h.close(); }
+});
+
+it("gives a later archive its own six seconds, also for the same chat, and keeps its Undo", async () => {
+  const h = await mount();
+  try {
+    for (const id of ["a", "b"] as const) {
+      await h.menu("a");
+      await advance(2000);
+      await h.pressDismiss();
+      if (id === "a") await h.update("a", { archived: false });
+      await h.menu(id);
+      await advance(5999);
+      expect(h.undo()).toBeDefined();
+      await advance(1);
+      expect(h.undo()).toBeUndefined();
+    }
+    await h.menu("d");
+    await h.pressDismiss();
+    await h.menu("c");
+    await h.event("click");
+    expect(loadSessionMeta().c?.archived).toBe(false);
+    expect(loadSessionMeta().d?.archived).toBe(true);
+  } finally { await h.close(); }
+});
+
+it("does not carry a hover or focus pause from a dismissed notice to the next one", async () => {
+  const h = await mount();
+  try {
+    for (const [type, id] of [["pointerover", "a"], ["focusin", "b"]] as const) {
+      await h.menu(id);
+      await h.event(type);
+      await h.pressDismiss();
+      await h.update(id, { archived: false });
+      await h.menu(id);
+      await advance(6000);
+      expect(h.undo()).toBeUndefined();
+    }
+  } finally { await h.close(); }
+});
+
+it("holds the countdown while Dismiss has the focus or the pointer", async () => {
+  const h = await mount();
+  try {
+    await h.menu("a");
+    for (const type of ["focusin", "pointerover"]) {
+      await act(async () => { h.dismiss()!.dispatchEvent(new MiniEvent(type)); });
+    }
+    await advance(20_000);
+    expect(h.dismiss()).toBeDefined();
+  } finally { await h.close(); }
+});
+
+it.each([
+  ["Activity, which replaces the Archived list", { inert: false, archived: false }, "Activity"],
+  ["the Show the sidebar button when the sidebar is hidden", { inert: true, archived: true }, "Show"],
+])("moves focus from Dismiss to %s", async (_name, layout, expected) => {
+  const dom = installMiniDom();
+  const { createRoot } = await import("react-dom/client");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as Element);
+  let fromMenu: (id: string, patch: SessionMeta) => void;
+  function Harness() {
+    const [meta, setMeta] = useState<SessionMetaMap>({});
+    const { changeFromMenu, notice } = useArchiveUndo(meta, useCallback((id: string, patch: SessionMeta) => setMeta(previous => ({ ...previous, [id]: patch })), []));
+    fromMenu = changeFromMenu;
+    return createElement("div", null,
+      createElement("aside", { inert: layout.inert },
+        createElement("button", { className: "activity-button" }, "Activity"),
+        layout.archived && createElement("button", { className: "archived-toggle" }, "Archived")),
+      createElement("button", { className: "sidebar-reveal" }, "Show"),
+      notice);
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    await act(async () => fromMenu("a", { archived: true }));
+    const button = buttonNamed(dom, "Dismiss")!;
+    button.focus();
+    await act(async () => { button.dispatchEvent(new MiniEvent("click")); });
+    await advance(20);
+    expect(dom.document.activeElement).toBe(buttonNamed(dom, expected));
+  } finally { await act(async () => root.unmount()); }
+});
+
+it.each([
+  [false, "key", 0], [false, "mouse", 1], [true, "key", 0], [true, "mouse", 1],
+] as const)("keeps focus in the real sidebar after Dismiss, timeline %s, by %s", async (timeline, _by, detail) => {
+  const dom = installMiniDom();
+  Object.assign(dom.window, {
+    agenc: { platform: "darwin", timeline },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  });
+  // The mini page has no dataset; the sidebar reads each row's chat from it.
+  const create = dom.document.createElement.bind(dom.document);
+  dom.document.createElement = tag => {
+    const element = create(tag);
+    return Object.defineProperty(element, "dataset", { get: () => ({ sessionId: element.getAttribute("data-session-id") ?? undefined }) });
+  };
+  const { createRoot } = await import("react-dom/client");
+  const { Sidebar } = await import("../src/renderer/src/components/Sidebar.js");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as Element);
+  const session = { sessionId: "a", createdAt: "2026-03-09T09:00:00.000Z" };
+  const noop = () => {};
+  let fromMenu: (id: string, patch: SessionMeta) => void;
+  function Harness() {
+    const [meta, setMeta] = useState<SessionMetaMap>({});
+    const { changeFromMenu, notice } = useArchiveUndo(meta, useCallback((id: string, patch: SessionMeta) => setMeta(previous => ({ ...previous, [id]: patch })), []));
+    fromMenu = changeFromMenu;
+    const archived = meta.a?.archived === true;
+    return createElement(Sidebar, {
+      status: "connected", activeSessionId: null, avatarImage: "data:image/svg+xml,%3Csvg%2F%3E", sessionMeta: meta, runningSessions: {},
+      attentionSessions: {}, knownWorkspaces: [], onProjectFocused: noop, onSelectSession: noop,
+      sessions: archived ? [] : [session], archivedSessions: archived ? [session] : [], archiveNotice: notice,
+    } as never);
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    await act(async () => fromMenu("a", { archived: true }));
+    const button = buttonNamed(dom, "Dismiss")!;
+    button.focus();
+    const toggle = dom.document.querySelector(".archived-toggle")!;
+    const focus = vi.spyOn(toggle, "focus");
+    await act(async () => { button.dispatchEvent(Object.assign(new MiniEvent("click"), { detail })); });
+    await advance(20);
+    expect(buttonNamed(dom, "Dismiss")).toBeUndefined();
+    expect(dom.document.activeElement).toBe(toggle);
+    // A mouse click must not scroll a long list to its Archived section; a key press shows where focus went.
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: detail > 0 });
+  } finally { await act(async () => root.unmount()); }
 });

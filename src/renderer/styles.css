@@ -16311,6 +16311,7 @@ html.theme-glass.theme-dark .app-sidebar .side-primary-item.active {
   border-radius: var(--radius-control);
   font-size: 13px;
 }
+.archive-undo span { margin-right: auto; white-space: nowrap; }
 .archive-undo button {
   min-height: 28px;
   padding: 0 8px;
