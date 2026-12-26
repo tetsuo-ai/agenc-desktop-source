@@ -39,8 +39,8 @@ export function CustomAgentSettings() {
           setName(""); setCommand(""); invalidateAgentList();
         }).catch((cause: Error) => setError(cause.message)).finally(() => setSaving(false));
       }}>
-        <input type="text" aria-label="Agent name" placeholder="Name" value={name} maxLength={48} onChange={e => setName(e.target.value)} />
-        <input type="text" aria-label="ACP command" placeholder="Command" value={command} maxLength={2048} onChange={e => setCommand(e.target.value)} />
+        <input type="text" aria-label="Agent name" placeholder="Name" value={name} maxLength={48} onChange={e => { setName(e.target.value); setError(""); }} />
+        <input type="text" aria-label="ACP command" placeholder="Command" value={command} maxLength={2048} onChange={e => { setCommand(e.target.value); setError(""); }} />
         <button className="btn-secondary" disabled={saving || !name.trim() || !command.trim()}>Add agent</button>
       </form>
       {error && <div role="alert" className="settings-feedback is-error">{error}</div>}
