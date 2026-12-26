@@ -1,16 +1,26 @@
 import type { ServiceView } from "../../../../vendor/agenc-wallet/types.js";
-import { openWebAddress } from "./parts.js";
+import { openWebAddress, plural } from "./parts.js";
+
+/** The provider's other services in words. A count that was not read is not zero. */
+function otherServicesLine(count: number | undefined): string {
+  if (count === undefined) return "Number of other services from this provider not known";
+  if (count === 0) return "No other services from this provider";
+  return `${plural(count, "other service", "other services")} from this provider`;
+}
 
 export function ServiceIdentity({ service, onProvider }: {
   service: ServiceView;
   onProvider: (id: string) => void;
 }) {
+  const others = service.offeredBy?.otherServiceCount;
   return <div className="market-service-ids">
     <details className="market-details"><summary>Details</summary>
       <span>Provider ID <button type="button" className="market-link market-id" onClick={() => onProvider(service.provider)}
         title="See services from this provider">{service.provider}</button></span>
+      {/* While the provider is being read, "not known" would be too early. */}
+      {service.record !== "loading" && <div>{otherServicesLine(others)}</div>}
     </details>
-    {(service.offeredBy?.otherServiceCount ?? 0) > 3 &&
+    {(others ?? 0) > 3 &&
       <button type="button" className="market-link" onClick={() => onProvider(service.provider)}>See all services from this provider</button>}
     {service.listingUrl && <button type="button" className="market-link" onClick={() => openWebAddress(service.listingUrl!)}>Open listing on agenc.ag</button>}
   </div>;
