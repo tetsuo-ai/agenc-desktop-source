@@ -96,11 +96,23 @@ function HistoryPatch({ cwd, comparison, path }: { cwd: string; comparison: GitC
 }
 
 function Paths({ paths, value, onChange }: { paths: readonly string[]; value: string; onChange: (path: string) => void }) {
+  const [filter, setFilter] = useState("");
   if (!paths.length) return <p className="gitp-note">No changed files</p>;
-  return <ul className="gitp-files">{paths.map(path => <li key={path}>
-    <button type="button" className="gitp-file-btn review-path" aria-expanded={path === value}
-      onClick={() => onChange(value === path ? "" : path)}>{path}</button>
-  </li>)}</ul>;
+  const needle = filter.trim().toLowerCase();
+  const shown = needle ? paths.filter(path => path.toLowerCase().includes(needle)) : paths;
+  return <>
+    <input type="search" className="gitp-input" aria-label="Filter changed files" placeholder="Filter by filename or folder"
+      value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+    <div className="gitp-section-head">
+      <span className="gitp-count" role="status">{shown.length} of {paths.length} {paths.length === 1 ? "file" : "files"}
+        {!shown.length && " · No matching files"}</span>
+      {filter && <button type="button" className="gitp-btn" onClick={() => setFilter("")}>Clear</button>}
+    </div>
+    <ul className="gitp-files">{shown.map(path => <li key={path}>
+      <button type="button" className="gitp-file-btn review-path" aria-expanded={path === value}
+        onClick={() => onChange(value === path ? "" : path)}>{path}</button>
+    </li>)}</ul>
+  </>;
 }
 
 function TurnDiffs({ chat, running, byCall }: { chat?: ReviewChat; running: boolean; byCall: boolean }) {
