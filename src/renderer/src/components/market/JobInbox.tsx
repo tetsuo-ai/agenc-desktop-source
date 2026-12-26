@@ -12,6 +12,16 @@ export const labels = {
   refund: "Check refund",
   unreadable: "Delivery can't be read",
 };
+
+function hasDueTime(ms: number | null): ms is number {
+  return typeof ms === "number" && Number.isFinite(new Date(ms).getTime());
+}
+
+function ExactDueTime({ ms }: { ms: number }) {
+  const iso = new Date(ms).toISOString();
+  return <time dateTime={iso}>Due (UTC) {iso}</time>;
+}
+
 export function JobInbox({
   actions,
   open,
@@ -32,7 +42,7 @@ export function JobInbox({
             <strong>{row.title}</strong>
             <span>
               {labels[row.event]}
-              {row.dueAt != null &&
+              {hasDueTime(row.dueAt) &&
                 " · " + new Date(row.dueAt).toLocaleString()}
             </span>
             {row.stage !== "new" && (
@@ -41,6 +51,12 @@ export function JobInbox({
                   ? "Due within an hour"
                   : "Check the current outcome"}
               </small>
+            )}
+            {hasDueTime(row.dueAt) && (
+              <details className="market-details">
+                <summary>Exact due time</summary>
+                <ExactDueTime ms={row.dueAt} />
+              </details>
             )}
             <div className="market-actions">
               <button className="market-button" onClick={() => open(row)}>
@@ -70,16 +86,17 @@ export function JobInbox({
 export function inboxLine(row: JobAction): string[] {
   const parts: string[] = [labels[row.event]];
   // rt15-a 3: the same date words as the rest of Market ("Nov 29, 4:40 PM"), the year only for another year.
-  if (row.dueAt != null) parts.push(`Due ${whenWords(row.dueAt)}`);
+  if (hasDueTime(row.dueAt)) parts.push(`Due ${whenWords(row.dueAt)}`);
   if (row.stage !== "new") parts.push(row.stage === "soon" ? "Due within an hour" : "Check the current outcome");
   return parts;
 }
 
-/** What a reminder keeps behind Details: dismissing it. */
+/** The Waiting row already has its own Details button. */
 export function InboxDetails({ row, refresh }: { row: JobAction; refresh: () => void }) {
   const action = useAction(refresh);
   return (
     <div className="market-actions">
+      {hasDueTime(row.dueAt) && <ExactDueTime ms={row.dueAt} />}
       <button
         className="market-button"
         disabled={action.busy}
