@@ -197,6 +197,9 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
 
   const push = pushState(status);
   const allPicked = status.files.length > 0 && picked.length === status.files.length;
+  const selectedCount = revision ? status.files.filter(file => file.staged).length : picked.length;
+  const total = status.files.length;
+  const selection = `${selectedCount} of ${total}${status.truncated ? "+" : ""} ${total === 1 && !status.truncated ? "file" : "files"}`;
   const canCommit = (revision !== undefined || picked.length > 0) && message.trim().length > 0 && busy === null;
   const prBlocked = !github ? "Checking GitHub" : !github.signedIn ? github.message
     : status.upstream === null ? "Push this branch first."
@@ -251,7 +254,9 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
                 onChange={() => setSelected(allPicked ? new Set() : new Set(status.files.filter((file) => file.kind !== "conflicted").map((file) => file.path)))} />
               <span>{revision ? "Staged files" : "Files to commit"}</span>
             </label>
-            <span className="gitp-count">{status.files.length}{status.truncated ? "+" : ""}</span>
+            <span className="gitp-count" role="status" aria-label={`${selection} ${revision ? "staged" : "selected for commit"}`}>
+              {selection}
+            </span>
           </div>
           {status.files.length === 0 ? <p className="gitp-note">No changes</p> : (
             <ul className="gitp-files">
