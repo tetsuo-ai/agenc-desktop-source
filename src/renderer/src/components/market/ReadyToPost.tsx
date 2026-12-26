@@ -150,6 +150,34 @@ export function PostedLine({ list, onJobs }: { list: PostList; onJobs?: () => vo
   </p>;
 }
 
+/** Full first line, trimmed and case-insensitive, before the display title is shortened. Blank titles are ignored. */
+export function repeatedRequestTitleKey(request: string): string | null {
+  const firstLine = request.split(/\r\n|\n|\r/, 1)[0] ?? "";
+  const title = firstLine.trim();
+  return title ? title.toLowerCase() : null;
+}
+
+/** Revisions of waiting requests whose full first line matches another waiting request. */
+export function repeatedWaitingTitleRevisions(
+  rows: readonly PreparedPost[],
+  pendingRevision?: string,
+): Set<string> {
+  const counts = new Map<string, number>();
+  const keys = new Map<string, string>();
+  for (const row of rows) {
+    if (row.posted || row.revision === pendingRevision) continue;
+    const key = repeatedRequestTitleKey(row.fields.request);
+    if (!key) continue;
+    keys.set(row.revision, key);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const flagged = new Set<string>();
+  for (const [revision, key] of keys) {
+    if ((counts.get(key) ?? 0) > 1) flagged.add(revision);
+  }
+  return flagged;
+}
+
 function rowStatus(row: PreparedPost, held: boolean, posting?: string) {
   if (held) return posting === row.revision ? "Posting" : "Posting not confirmed.";
   return row.problem ? "Not posted. " + row.problem : "Waiting";
@@ -160,6 +188,7 @@ export function ReadyToPost({ list, disabled, connectionPaused, canEdit }: {
 }) {
   const { rows, pending, posting, message } = list;
   const waiting = rows.filter(row => !row.posted && row.revision !== pending?.revision);
+  const repeated = repeatedWaitingTitleRevisions(rows, pending?.revision);
   const count = waiting.length;
   const total = totals(waiting), record = recordOnce(waiting);
   const locked = disabled || list.busy || !list.ready;
@@ -183,6 +212,7 @@ export function ReadyToPost({ list, disabled, connectionPaused, canEdit }: {
         return <li key={row.revision}>
           <div className="market-service-main">
             <strong>{title}</strong>
+            {!held && repeated.has(row.revision) && <span className="market-warn" role="note">Repeated title</span>}
             <span>Reward {rewardText(row.cost, f.reward!)} · {time}</span>
             <span className="market-muted" data-market-exact-amount={f.usdc ? "" : undefined}>Total {costText(row.cost) ?? "unavailable"}</span>
             <details className="market-details">

@@ -23,3 +23,4 @@
 .market-post-list .market-details p { white-space: pre-wrap; }
 .market-post-list .market-actions, .market-post .market-actions { flex-wrap: wrap; }
 .market-post-list > button { justify-self: start; white-space: normal; max-width: 100%; }
+.market-post-list strong + .market-warn { margin-left: 8px; font-size: 12px; font-weight: 500; }
