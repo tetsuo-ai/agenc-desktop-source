@@ -79,6 +79,7 @@ describe("a local page's or file's card in the chat look", () => {
   it("closes the Open in menu with the button that opened it", async () => {
     const dom = installMiniDom();
     vi.stubGlobal("Node", MiniNode);
+    vi.stubGlobal("getComputedStyle", () => ({ zoom: "1" }));
     dom.window.agenc = { timeline: true, linkTitle: async () => null };
     const { createRoot } = await import("react-dom/client");
     const container = dom.document.createElement("div");
