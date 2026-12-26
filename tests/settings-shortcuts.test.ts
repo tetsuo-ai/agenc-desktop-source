@@ -6,7 +6,7 @@ const defaults = { shortcutNewSession: "CommandOrControl+N", shortcutReconnect: 
 describe("Settings shortcuts", () => {
   it("rejects duplicate actions, aliases and reserved native editing/search keys", () => {
     expect(shortcutConflict(defaults, "shortcutNewSession", "CmdOrCtrl+R")).toContain("Reconnect");
-    for (const key of ["K", "C", "V", "X", "Z", "W", "Q"]) {
+    for (const key of ["K", "C", "V", "X", "Z", "W", "Q", "=", "Plus", "-", "0"]) {
       expect(shortcutConflict(defaults, "shortcutNewSession", `CommandOrControl+${key}`)).toContain("Reserved");
     }
     expect(shortcutConflict(defaults, "shortcutNewSession", "CommandOrControl+Shift+N")).toBeNull();

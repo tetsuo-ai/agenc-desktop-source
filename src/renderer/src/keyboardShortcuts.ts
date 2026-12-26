@@ -10,6 +10,9 @@ export const SHORTCUT_ROWS = settingRows("shortcuts", {
   newSession: { name: "New session", desc: "Start with your session defaults.", also: ["new chat"] },
   reconnect: { name: "Reconnect to the daemon", desc: "Reconnect without restarting the daemon." },
   modelPicker: { name: "Open the model picker", desc: "Choose a model from the chat screen." },
+  zoomIn: { name: "Zoom In", also: ["size"] },
+  zoomOut: { name: "Zoom Out", also: ["size"] },
+  actualSize: { name: "Actual Size", also: ["zoom", "reset"] },
   history: { name: "Recall sent messages in an empty chat box", also: ["up", "down", "history"] },
   send: { name: "Send the message", also: ["enter"] },
   newline: { name: "Insert a newline", also: ["shift enter", "line break"] },
@@ -65,7 +68,11 @@ export const sheetKeys = (platform: string) => acceleratorParts(SHEET_ACCELERATO
 export const newlineKeys = (modifiedSend: boolean) => modifiedSend ? ["Enter"] : ["Shift", "Enter"];
 
 export function fixedShortcuts(platform: string) {
+  const modifier = platform === "darwin" ? "Cmd" : "Ctrl";
   return {
+    zoomIn: { row: SHORTCUT_ROWS.zoomIn, chords: [[modifier, "+"], [modifier, "="]] },
+    zoomOut: { row: SHORTCUT_ROWS.zoomOut, chords: [[modifier, "-"]] },
+    actualSize: { row: SHORTCUT_ROWS.actualSize, chords: [[modifier, "0"]] },
     history: { row: SHORTCUT_ROWS.history, chords: [["↑"], ["↓"]] },
     searchSessions: { row: SHORTCUT_ROWS.searchSessions, chords: [acceleratorParts("CommandOrControl+K", platform)] },
     searchSettings: { row: SHORTCUT_ROWS.searchSettings, chords: [acceleratorParts("CommandOrControl+F", platform)] },
@@ -84,6 +91,9 @@ export function shortcutGroups(settings: ShortcutPreferences, platform: string):
       ...EDITABLE_SHORTCUTS.map(({ setting, row, fallback }) =>
         item(row.name, acceleratorParts(settings[setting] || fallback, platform))),
       fixedItem(fixed.searchSessions),
+      fixedItem(fixed.zoomIn),
+      fixedItem(fixed.zoomOut),
+      fixedItem(fixed.actualSize),
       item("Move between the sidebar, chat and message box", ["F6"], ["Shift", "F6"]),
       item("Move through the sidebar", ["↑"], ["↓"]),
       item("Rename a focused session", ["F2"]),

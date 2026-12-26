@@ -487,6 +487,7 @@ function buildMenu(shortcuts?: MenuShortcuts): Menu {
       appName: app.name,
       shortcuts,
       actions: {
+        resizeUi: delta => mainWindow?.webContents.send("menu:ui-size", delta),
         newSession: () => mainWindow?.webContents.send("menu:new-session"),
         modelPicker: () => mainWindow?.webContents.send("menu:model-picker"),
         reconnect: () => { void updateWorkGate.run(() => bridge.reconnect()).catch(() => {}); },

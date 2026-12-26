@@ -53,6 +53,9 @@ describe("Keyboard shortcuts", () => {
       for (const row of Object.values(SHORTCUT_ROWS)) expect(keys.has(row.name), row.name).toBe(true);
       for (const { row, chords } of Object.values(fixedShortcuts(platform))) expect(keys.get(row.name)).toEqual(chords);
       expect(keys.get(SHORTCUT_ROWS.all.name)).toEqual([[primary, "/"]]);
+      expect(keys.get(SHORTCUT_ROWS.zoomIn.name)).toEqual([[primary, "+"], [primary, "="]]);
+      expect(keys.get(SHORTCUT_ROWS.zoomOut.name)).toEqual([[primary, "-"]]);
+      expect(keys.get(SHORTCUT_ROWS.actualSize.name)).toEqual([[primary, "0"]]);
       expect(keys.get(SHORTCUT_ROWS.newSession.name)).toEqual([[primary, "Shift", "J"]]);
       expect(keys.get(SHORTCUT_ROWS.reconnect.name)).toEqual([[alt, "F12"]]);
       expect(keys.get(SHORTCUT_ROWS.modelPicker.name)).toEqual([[primary, alt, "7"]]);

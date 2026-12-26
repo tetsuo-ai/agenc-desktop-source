@@ -2469,6 +2469,11 @@ export function App({
     return saveSettings(next);
   }, []);
 
+  useEffect(() => window.agenc.onMenuUiSize?.(delta => {
+    const current = settingsRef.current;
+    changeSettings({ ...current, uiFontSize: delta === 0 ? 13 : Math.max(12, Math.min(18, current.uiFontSize + delta)) });
+  }), [changeSettings]);
+
   const changeAvatar = useCallback((choice: AvatarChoice) => {
     setAvatarChoice(choice);
     saveAvatarChoice(choice);
