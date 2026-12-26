@@ -74,6 +74,9 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
   const editorPicker = useChatMenuButton(true, editorMenu, () => setEditorMenu(false));
   const [github, setGithub] = useState<GitHubCliReadiness | null>(null);
   const [cleanup, setCleanup] = useState<CleanupPlan | null>(null);
+  /** The worktree whose path was copied last, and how that went. */
+  const [copied, setCopied] = useState<{ readonly path: string; readonly words: string } | null>(null);
+  const copies = useRef(0);
   const loaded = useRef(false);
   const generation = useRef(0);
 
@@ -108,6 +111,8 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
     setDiff(null);
     setResult(null);
     setCleanup(null);
+    copies.current += 1;
+    setCopied(null);
     setMessage("");
     setRevision(undefined);
     void refresh();
@@ -170,6 +175,14 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
       setBusy(null);
       void refresh();
     }
+  };
+
+  // Only the last copy speaks: a slow answer for another row says nothing.
+  const copyPath = (path: string): void => {
+    const mine = ++copies.current;
+    const say = (words: string): void => { if (mine === copies.current) setCopied({ path, words }); };
+    setCopied(null);
+    void window.agenc.clipboardWrite(path).then(() => say("Copied"), () => say("Could not copy"));
   };
 
   const header = (
@@ -315,6 +328,8 @@ export function GitPanel({ cwd, chat, keepFolders, running = false, onClose, onO
             {ourWorktrees.map((item) => (
               <li key={item.path} className={item.current ? "current" : ""} title={item.path}>
                 <BranchIcon /><span>{worktreeName(item)}</span>{item.current && <span className="gitp-chip">this chat</span>}
+                <span className="gitp-dim gitp-copied" role="status">{copied?.path === item.path ? copied.words : ""}</span>
+                <button type="button" className="gitp-link" aria-label={`Copy path ${item.path}`} onClick={() => copyPath(item.path)}>Copy path</button>
               </li>
             ))}
           </ul>
