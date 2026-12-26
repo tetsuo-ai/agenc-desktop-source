@@ -9,6 +9,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -134,7 +135,10 @@ export function QueuedMessages({
     readonly id: string;
     readonly top: number;
     readonly right: number;
+    readonly keyboard: boolean;
   } | null>(null);
+  const menuIndex = menu ? items.findIndex(item => item.id === menu.id) : -1;
+  const [announcement, setAnnouncement] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -197,8 +201,27 @@ export function QueuedMessages({
     if (editing !== null) inputRef.current?.focus();
   }, [editing]);
 
+  useLayoutEffect(() => {
+    if (announcement) menuTriggerRef.current?.focus();
+  }, [announcement]);
+
+  useLayoutEffect(() => {
+    const panel = menuRef.current;
+    if (!menu || !panel || !menuTriggerRef.current) return;
+    const height = panel.getBoundingClientRect().height;
+    if (menu.top + height > window.innerHeight - 6) {
+      const top = menuTriggerRef.current.getBoundingClientRect().top;
+      panel.style.top = `${Math.max(6, top - height - 6)}px`;
+    }
+    if (menu.keyboard) panel.querySelector("button")?.focus();
+  }, [menu]);
+
   useEffect(() => {
     if (menu === null) return;
+    if (menuIndex === -1) {
+      setMenu(null);
+      return;
+    }
     const onDown = (event: MouseEvent): void => {
       if (
         menuRef.current !== null &&
@@ -229,7 +252,15 @@ export function QueuedMessages({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", onBlur);
     };
-  }, [menu]);
+  }, [menu, menuIndex]);
+
+  const move = (offset: -1 | 1): void => {
+    const to = menuIndex + offset;
+    if (!menu || menuIndex < 0 || to < 0 || to >= items.length) return;
+    onReorder(menu.id, to);
+    setMenu(null);
+    setAnnouncement(`Moved message to position ${to + 1} of ${items.length}.`);
+  };
 
   // A queue that cannot be saved says so even while its only prompt is in
   // flight and no row is left to show.
@@ -253,6 +284,7 @@ export function QueuedMessages({
       className={`queue ${compact ? "compact" : ""} ${overflowing ? "overflowing" : ""}`}
       ref={listRef}
     >
+      <span className="visually-hidden" role="status">{announcement}</span>
       {(hold !== undefined || unsaved) && (
         <div className="queue-head">
           {hold !== undefined && (
@@ -355,6 +387,7 @@ export function QueuedMessages({
             title="More"
             aria-expanded={menu?.id === item.id}
             onClick={(event) => {
+              setAnnouncement("");
               menuTriggerRef.current = event.currentTarget;
               const rect = event.currentTarget.getBoundingClientRect();
               setMenu(
@@ -362,6 +395,7 @@ export function QueuedMessages({
                   ? null
                   : {
                       id: item.id,
+                      keyboard: !event.detail,
                       top: rect.bottom + 6,
                       right: window.innerWidth - rect.right,
                     },
@@ -377,12 +411,12 @@ export function QueuedMessages({
         </div>
       ))}
 
-      {menu !== null &&
+      {menu !== null && menuIndex >= 0 &&
         createPortal(
           <div
             className="queue-menu"
             ref={menuRef}
-            style={{ top: menu.top, right: menu.right }}
+            style={{ top: menu.top, right: menu.right, maxHeight: "calc(100vh - 12px)", overflowY: "auto" }}
           >
             <button
               className="queue-menu-item"
@@ -410,6 +444,18 @@ export function QueuedMessages({
                 <path d="M8 5.4v5.2M5.4 8h5.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
               </svg>
               Open in side chat
+            </button>
+            <button type="button" className="queue-menu-item" disabled={menuIndex === 0} onClick={() => move(-1)}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M8 13V3m-5 5 5-5 5 5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              </svg>
+              Move earlier
+            </button>
+            <button type="button" className="queue-menu-item" disabled={menuIndex === items.length - 1} onClick={() => move(1)}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M8 3v10m-5-5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              </svg>
+              Move later
             </button>
             <button
               className="queue-menu-item"
