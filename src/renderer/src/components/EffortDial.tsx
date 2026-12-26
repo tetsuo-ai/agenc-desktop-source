@@ -183,6 +183,8 @@ export function EffortDial({
                 event.currentTarget.releasePointerCapture(event.pointerId);
               }}
               onKeyDown={(event) => {
+                // Shortcuts with a modifier belong to the system or the window.
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 const step =
                   event.key === "ArrowRight" || event.key === "ArrowUp"
                     ? 1
