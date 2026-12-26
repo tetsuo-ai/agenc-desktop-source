@@ -63,6 +63,7 @@ export function OpenSourceNoticesDialog({
   readonly onClose: () => void;
 }): ReactNode {
   const titleId = useId();
+  const licenseId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
@@ -86,8 +87,8 @@ export function OpenSourceNoticesDialog({
         <section className="open-source-notice">
           <p>TradingView Lightweight Charts™<br />Copyright (с) 2025 TradingView, Inc. <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer noopener">TradingView</a></p>
           <details>
-            <summary>Apache 2.0 license</summary>
-            <pre>{lightweightChartsLicense}</pre>
+            <summary id={licenseId}>Apache 2.0 license</summary>
+            <pre role="region" tabIndex={0} aria-labelledby={licenseId}>{lightweightChartsLicense}</pre>
           </details>
         </section>
         <div className="dialog-actions">

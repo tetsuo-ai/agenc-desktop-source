@@ -3889,11 +3889,13 @@ html.theme-glass .profile-card {
 .open-source-notice pre {
   max-height: 260px;
   margin-top: 8px;
+  padding: 4px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
 }
+.open-source-notice pre:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
 
 .setting-control {
   flex: none;
