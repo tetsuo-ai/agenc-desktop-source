@@ -330,12 +330,8 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-inquiry-thread { border-top: 1px solid var(--border); padding-top: 8px; overflow-wrap: anywhere; }
 .market-inquiry .market-button { justify-self: start; }
 .market-provider-status { display: grid; gap: 3px; }
-.market-provider-times { gap: 3px 16px; }
-.market-provider-times > span { white-space: nowrap; }
-.market-provider-times time { color: var(--text); font-variant-numeric: tabular-nums; }
-@container (max-width: 700px) {
-  .market-inquiries .market-provider-times time { display: block; }
-}
+.market-online { color: var(--ok); white-space: nowrap; }
+.market-online::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: var(--radius-round); background: currentColor; vertical-align: 1px; }
 .market-service-description { overflow-wrap: anywhere; white-space: pre-line; line-height: 1.55; }
 .market-service-description.folded { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
 .market-service-details > .market-link { justify-self: start; margin-top: -6px; }

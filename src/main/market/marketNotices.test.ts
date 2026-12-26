@@ -153,6 +153,11 @@ describe("market notices", () => {
     );
   });
 
+  it("says of a delivery that only declines the work that nothing was done, not that it is ready to be paid", () => {
+    expect(jobNotice(job({ deliveryLack: "declined" }), NOW)?.body).toMatch(/^This delivery only says that the work was not done\. Turn it down before .+ or it is paid automatically\.$/);
+    expect(jobNotice(job({ deliveryLack: "no_pull_request" }), NOW)?.body).toMatch(/^You asked for a GitHub pull request\. This delivery has no link to one\. Decide before .+ or it is paid automatically\.$/);
+  });
+
   it("announces contest review and share release separately", () => {
     const terms = { deadline: 1, reviewWindowSecs: 60, eligibility: null, listingDurationSecs: null,
       contest: { maxEntries: 2, releaseAt: 172801, entryDepositLamports: "10000000" } };

@@ -168,6 +168,8 @@ export class MiniElement extends MiniNode {
 
   focus(): void { if (this.ownerDocument !== null) this.ownerDocument.activeElement = this; }
   blur(): void { if (this.ownerDocument?.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
+  /** A text field's selection: there is none to see here. */
+  select(): void {}
   getBoundingClientRect(): typeof emptyRect { return emptyRect; }
   scrollIntoView(): void {}
   setSelectionRange(): void {}

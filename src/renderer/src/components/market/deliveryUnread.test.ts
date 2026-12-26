@@ -2,10 +2,13 @@
 // computers (T2's cat limerick, T5's moon couplet) showed no text in the job, only a fingerprint, while their review
 // time ran out. Those workers recorded only the delivery's fingerprint (its hex as the result data) and published it
 // nowhere Market reads deliveries from. The buyer reads why, what they can do, and when it is paid by itself.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DELIVERY_UNREAD_WORDS } from "../../../../vendor/agenc-wallet/types.js";
+import { deliveryReadWarning } from "../../../../shared/deliveryUnread.js";
+import { DELIVERY_UNREAD_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { approveBlocked } from "./approveBlocked.js";
-import { deliveryUnreadLines, unreadWaitLines } from "./DeliveryUnread.js";
+import { DeliveryReadWarning, deliveryUnreadLines, unreadWaitLines } from "./DeliveryUnread.js";
 
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
 const job = { canAskChanges: true, canRefund: true, autoApproveAt: NOW + 15 * 3_600_000 } as const;
@@ -65,5 +68,28 @@ describe("a delivery that cannot be read here", () => {
     expect(approveBlocked(true, undefined, null)?.text).toBe("This delivery is not shown here, so it cannot be paid from here.");
     expect(approveBlocked(true, record, "ab".repeat(32))).toBeNull();
     expect(approveBlocked(true, record, "cd".repeat(32))?.text).toBe("The delivery changed since it was shown. Read it again, then approve.");
+  });
+});
+
+// Seven deliveries on one person's requests only said "I'm sorry, but I can't assist with that request.", and the card
+// offered "Approve and pay" beside them like for any other.
+describe("a delivery that was read and does not hold what was asked for", () => {
+  const read = { role: "buying", status: "delivered", terms: undefined, autoApproveAt: NOW + 6 * 86_400_000,
+    deliveryRead: { state: "readable", checkedAt: NOW, autoTurnDown: true, asksChanges: true } } as unknown as JobView;
+  const shown = (job: JobView) => renderToStaticMarkup(createElement(DeliveryReadWarning, { job }));
+
+  it("says so on its card, with when it is paid by itself, and promises nothing that Market does not do", () => {
+    expect(shown({ ...read, deliveryLack: "declined" })).toMatch(
+      /^<p class="market-warn" role="alert">This delivery only says that the work was not done\. Turn it down before Dec 9, 2026, [^<]+ or it is paid automatically\.<\/p>$/);
+    expect(shown({ ...read, deliveryLack: "no_pull_request" })).toMatch(
+      /^<p class="market-warn" role="alert">You asked for a GitHub pull request\. This delivery has no link to one\. Decide before Dec 9, 2026, [^<]+ or it is paid automatically\.<\/p>$/);
+    expect(shown({ ...read, deliveryLack: "declined", autoApproveAt: null })).toBe('<p class="market-warn" role="alert">This delivery only says that the work was not done.</p>');
+    // One that cannot be read keeps its words, with what Market does by itself.
+    expect(shown({ ...read, deliveryRead: { state: "unreadable", checkedAt: NOW, autoTurnDown: true } })).toContain("Market turns it down for you.");
+    expect(shown(read)).toBe("");
+  });
+  it("says nothing where nobody waits for the buyer", () => {
+    for (const other of [{ role: "working" }, { status: "paid" }, { terms: { contest: {} } }, { finalMissingFile: true }] as unknown as Partial<JobView>[])
+      expect(deliveryReadWarning({ ...read, deliveryLack: "declined", ...other })).toBeNull();
   });
 });

@@ -5,12 +5,17 @@
 import { beforeAll, expect, it } from "vitest";
 import { measureInLook } from "./helpers/look-page";
 
+/** The reason that stands in the field when a decision opens, the part of it that is selected, and whether it can be sent so. */
+interface Begins { readonly note: string; readonly selected: string; readonly ready: boolean }
+
 interface Shown {
   readonly text: string;
   readonly buttons: readonly string[];
+  /** The buttons that stand out. */
+  readonly first: readonly string[];
   /** With a reason written: whether "Yes, turn it down" and Ask for changes' "Send" can be pressed, and what the job said. */
-  readonly turnDown?: { readonly disabled: boolean; readonly text: string; readonly buttons: readonly string[] };
-  readonly change?: { readonly disabled: boolean; readonly text: string };
+  readonly turnDown?: { readonly disabled: boolean; readonly text: string; readonly buttons: readonly string[]; readonly begins: Begins };
+  readonly change?: { readonly disabled: boolean; readonly text: string; readonly begins: Begins };
   /** What the wallet was asked to send. */
   readonly sent?: readonly unknown[];
 }
@@ -22,6 +27,8 @@ interface Result {
   readonly readable?: Shown;
   readonly otherDelivery?: Shown;
   readonly unreachable?: Shown;
+  readonly declined?: Shown;
+  readonly noPullRequest?: Shown;
 }
 
 let result: Result;
@@ -54,18 +61,21 @@ beforeAll(async () => {
       };
       const button = (label) => [...document.querySelector(".market-job-panel").querySelectorAll("button")].find(b => b.textContent.trim() === label);
       // Opens a decision, writes its reason, and reads whether it can be sent; sends the turn-down when asked to.
-      const decide = async (open, yes, send) => {
+      const decide = async (open, yes, send, own = true) => {
         button(open).click();
         await wait(() => document.querySelector(".market-job-panel textarea"), 6000, open);
-        write(document.querySelector(".market-job-panel textarea"), "Nothing was uploaded for this delivery.");
+        await new Promise(r => setTimeout(r, 300));
+        const field = document.querySelector(".market-job-panel textarea");
+        const begins = { note: field.value, selected: field.value.slice(field.selectionStart, field.selectionEnd), ready: !button(yes).disabled };
+        if (own) write(field, "Nothing was uploaded for this delivery.");
         await new Promise(r => setTimeout(r, 300));
         const panel = document.querySelector(".market-job-panel");
-        const out = { disabled: button(yes).disabled, text: panel.innerText, buttons: [...panel.querySelectorAll("button")].map(b => b.textContent.trim()) };
+        const out = { disabled: button(yes).disabled, text: panel.innerText, buttons: [...panel.querySelectorAll("button")].map(b => b.textContent.trim()), begins };
         if (send && !out.disabled) { button(yes).click(); await wait(() => sent.length > 0, 6000, "sent"); }
         else { button("Never mind").click(); await new Promise(r => setTimeout(r, 100)); }
         return out;
       };
-      const show = async (shown, send = false) => {
+      const show = async (shown, send = false, own = true) => {
         sent.length = 0;
         window.agenc.marketCall = async (method, params) => {
           if (method === "jobs.reviewRecord") return { ok: true, result: { quote: { id: "review_q", canPay: true, deliveryHash: hash, submissionCount: 1,
@@ -83,9 +93,10 @@ beforeAll(async () => {
         const panel = () => document.querySelector(".market-job-panel");
         await wait(() => panel() && [...panel().querySelectorAll("button")].some(b => b.textContent.trim() === "Turn it down"), 6000, "shown");
         await new Promise(r => setTimeout(r, 300));
-        const out = { text: panel().innerText, buttons: [...panel().querySelectorAll("button")].map(b => b.textContent.trim()) };
+        const words = (which) => [...panel().querySelectorAll(which)].map(b => b.textContent.trim());
+        const out = { text: panel().innerText, buttons: words("button"), first: words(".market-button-primary") };
         out.change = await decide("Ask for changes", "Send", false);
-        out.turnDown = await decide("Turn it down", "Yes, turn it down", send);
+        out.turnDown = await decide("Turn it down", "Yes, turn it down", send, own);
         out.sent = sent.slice();
         root.unmount();
         return out;
@@ -96,7 +107,9 @@ beforeAll(async () => {
         const readable = await show(job({ text: "A cat on a mat in the sun", uri: null, hash, verified: true, files: [], textTruncated: false }));
         const otherDelivery = await show(job({ text: "A cat on a mat in the sun", uri: null, hash: "41".repeat(32), verified: true, files: [], textTruncated: false }));
         const unreachable = await show(job(null, { deliveryUnread: "unreachable" }));
-        return { unread, mismatch, readable, otherDelivery, unreachable };
+        const declined = await show(job({ text: "I'm sorry, but I can't assist with that request.", uri: null, hash, verified: true, files: [], textTruncated: false }, { deliveryLack: "declined" }), true, false);
+        const noPullRequest = await show(job({ text: "The change is described here.", uri: null, hash, verified: true, files: [], textTruncated: false }, { deliveryLack: "no_pull_request" }), true);
+        return { unread, mismatch, readable, otherDelivery, unreachable, declined, noPullRequest };
       } catch (error) {
         return { failed: (String(error).slice(0, 800) + " " + errors.join(" | ")).slice(0, 2000) };
       }
@@ -123,6 +136,30 @@ it("offers no Approve and pay for a delivery that cannot be read, and keeps the 
   expect(result.readable!.text).toContain("A cat on a mat in the sun");
   expect(result.readable!.text).not.toContain("cannot be shown here");
   expect(result.readable!.buttons.some(label => label.startsWith("Approve and pay"))).toBe(true);
+});
+
+// 12-25, seven requests on mainnet were answered with "I'm sorry, but I can't assist with that request." alone.
+it("lets Turn it down stand out, not the payment, for a delivery that only declines the work", () => {
+  const declined = result.declined!;
+  expect(declined.text).toContain("This delivery only says that the work was not done. Turn it down before ");
+  expect(declined.first).toEqual(["Turn it down"]);
+  // Paying stays the person's choice.
+  expect(declined.buttons.some(label => label.startsWith("Approve and pay"))).toBe(true);
+  expect(result.readable!.first).toEqual([expect.stringMatching(/^Approve and pay/)]);
+});
+
+// Market read the delivery and knows what it lacks, so nobody has to type it.
+it("begins the turn-down with what the delivery lacks, and lets the person's own words take its place", () => {
+  const reason = "This delivery only says that the work was not done.";
+  expect(result.declined!.turnDown!.begins).toEqual({ note: reason, selected: reason, ready: true });
+  expect(result.declined!.sent).toEqual([{ jobId: "job_cat", review: { action: "reject", quoteId: "review_q", note: reason, attachments: [], files: [] } }]);
+  const link = "I asked for a GitHub pull request. This delivery has no link to one.";
+  expect(result.noPullRequest!.turnDown!.begins).toEqual({ note: link, selected: link, ready: true });
+  expect(result.noPullRequest!.sent).toEqual([{ jobId: "job_cat", review: { action: "reject", quoteId: "review_q", note: "Nothing was uploaded for this delivery.", attachments: [], files: [] } }]);
+  // Any other delivery, and a request for changes, begin with an empty reason as before.
+  const empty = { note: "", selected: "", ready: false };
+  for (const shown of [result.unread!, result.mismatch!, result.readable!]) expect(shown.turnDown!.begins).toEqual(empty);
+  for (const shown of [result.declined!, result.noPullRequest!, result.readable!]) expect(shown.change!.begins).toEqual(empty);
 });
 
 // 0.1.23, the same jobs on a tester's Mac: "Turn it down" opened, a reason was written, and "Yes, turn it down" stayed

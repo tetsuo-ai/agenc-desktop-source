@@ -1,8 +1,17 @@
 import { formatWait } from "../../../../vendor/agenc-wallet/format.js";
-import { DELIVERY_UNREAD_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
+import { DELIVERY_LACK_WORDS, DELIVERY_UNREAD_WORDS, type DeliveryLack, type JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { decidedUnread, deliveryReadWarning, UNREADABLE_ASKS_NOTE, UNREADABLE_AUTO_NOTE, UNREAD_DECISION, unreadDecisionWords } from "../../../../shared/deliveryUnread.js";
 
 export { decidedUnread, UNREAD_DECISION };
+
+/**
+ * What "Why are you turning this down?" begins with when the wallet read the delivery and found that it lacks what was
+ * asked for (`JobView.deliveryLack`). It goes to the provider in the person's name, so they see it and can write their own.
+ */
+export const LACK_REASONS: Readonly<Record<DeliveryLack, string>> = {
+  declined: DELIVERY_LACK_WORDS.declined,
+  no_pull_request: "I asked for a GitHub pull request. This delivery has no link to one.",
+};
 
 /** When a delivered job is paid if nobody reviews it, as one sentence, or nothing. */
 function paidByLine(job: Pick<JobView, "autoApproveAt">, now: number): string[] {
@@ -64,16 +73,18 @@ export function DeliveryUnread({ job, privateDelivery = false, onTryAgain, busy 
 /**
  * The wallet looked at this delivery and it cannot be read (404 or 410, empty, or not its fingerprint): said on the
  * job's card with when it is paid by itself, and that Market turns it down shortly before when the setting is on.
- * Shown beside a delivery that was read, too: it may be that a copy was read while another place is gone.
+ * Shown beside a delivery that was read, too: it may be that a copy was read while another place is gone, and one that
+ * was read can say itself that nothing was done. Market turns none of those down.
  */
 export function DeliveryReadWarning({ job }: { readonly job: JobView }) {
   const words = deliveryReadWarning(job);
   if (words === null) return null;
+  const unread = job.deliveryLack === undefined;
   return (
     <p className="market-warn" role="alert">
       {words}
-      {job.deliveryRead?.autoTurnDown === true && <> {UNREADABLE_AUTO_NOTE}</>}
-      {job.deliveryRead?.asksChanges === true && <> {UNREADABLE_ASKS_NOTE}</>}
+      {unread && job.deliveryRead?.autoTurnDown === true && <> {UNREADABLE_AUTO_NOTE}</>}
+      {unread && job.deliveryRead?.asksChanges === true && <> {UNREADABLE_ASKS_NOTE}</>}
     </p>
   );
 }

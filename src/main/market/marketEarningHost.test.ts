@@ -527,6 +527,7 @@ function start(options: {
   verifyPairedService?: (pin?: string, agentId?: string) => Promise<void>;
   /** No API key for a stranger's paid job now (`paidJobModel` finds none). */
   paidJobKeyMissing?: () => boolean;
+  chatKeysOnly?: () => readonly string[];
   /** How long after Earns On got no answer the host looks again. */
   restoreAgainMs?: number;
   /** How a job runs where there is a room (`EXECUTOR`). */
@@ -587,6 +588,7 @@ function start(options: {
     ...(options.pairedExecutor !== undefined ? { pairedExecutor: options.pairedExecutor } : {}),
     ...(options.verifyPairedService !== undefined ? { verifyPairedService: options.verifyPairedService } : {}),
     ...(options.paidJobKeyMissing !== undefined ? { paidJobKeyMissing: options.paidJobKeyMissing } : {}),
+    ...(options.chatKeysOnly !== undefined ? { chatKeysOnly: options.chatKeysOnly } : {}),
     ...(options.restoreAgainMs !== undefined ? { restoreAgainMs: options.restoreAgainMs } : {}),
     ...(options.roomCheck !== undefined ? { roomCheck: options.roomCheck } : {}),
     onState: () => undefined,
@@ -691,6 +693,19 @@ describe("real money with no API key for strangers' paid jobs", () => {
     const on = await host.call("earn.set", { agentId: "agent_1", enabled: true });
     expect(on.ok, JSON.stringify(on)).toBe(true);
     expect(fake.agentsOf("mainnet")[0]!.enabled).toBe(true);
+  });
+
+  it("names the keys that are for the person's own chats only, also when they cannot be read", async () => {
+    let read = (): readonly string[] => ["abliteration.ai"];
+    const named = expect.stringMatching(/^Your abliteration\.ai API key is for your own chats only\. For paid jobs, add another provider’s API key /);
+    const { host } = start({ paidJobKeyMissing: () => true, chatKeysOnly: () => read() });
+    await host.ensureStarted();
+    const earns = () => host.call("earn.set", { agentId: "agent_1", enabled: true });
+    expect(await earns()).toMatchObject({ ok: false, error: { message: named } });
+    const off = start({ takeJobs: false, paidJobKeyMissing: () => true, chatKeysOnly: () => read() }).host;
+    expect(await off.setTakeJobs(true)).toMatchObject({ ok: false, message: named });
+    read = () => { throw new Error("unreadable"); };
+    expect(await earns()).toMatchObject({ ok: false, error: { message: NO_KEY } });
   });
 
   it("never switches off an agent already earning when the key goes, and Off still works", async () => {

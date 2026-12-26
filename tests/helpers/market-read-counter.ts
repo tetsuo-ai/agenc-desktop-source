@@ -78,6 +78,8 @@ export interface CountedMarketOptions {
    * mood, so the list can change or fail on its own.
    */
   readonly find?: (params: Record<string, unknown>, answer: () => Promise<unknown>) => Promise<unknown>;
+  /** The pretend Market on real money's network, as for a person who has a wallet. Practice money unless set. */
+  readonly mainnet?: boolean;
 }
 
 /**
@@ -94,7 +96,11 @@ export async function mountCountedMarket(start: WalletMood = "answers", options:
   });
   vi.stubGlobal("crypto", globalThis.crypto);
   const { createMockMarket } = await import("../../src/renderer/src/devMockMarket.js");
-  const api = createMockMarket() as unknown as Record<string, unknown> & { marketCall: (method: string, params: unknown) => Promise<{ ok: boolean; result?: unknown }> };
+  const api = createMockMarket() as unknown as Record<string, unknown> & {
+    marketCall: (method: string, params: unknown) => Promise<{ ok: boolean; result?: unknown }>;
+    marketSetNetwork: (next: "mainnet") => Promise<unknown>;
+  };
+  if (options.mainnet) await api.marketSetNetwork("mainnet");
   let mood = start;
   /** How long each request takes in the "late" mood. */
   let lateMs = 45_000;

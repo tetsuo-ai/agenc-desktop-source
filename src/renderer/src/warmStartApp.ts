@@ -4,7 +4,7 @@
  */
 import type { MarketHostState } from "../../shared/market.js";
 import { warmMarketPanel } from "./market.js";
-import { warmServices } from "./components/market/useServices.js";
+import { recallServices, warmServices } from "./components/market/useServices.js";
 import { warmPluginCatalog } from "./components/plugins/PluginsSurface.js";
 import { afterPaint, waitForMarketReady, warmStart, whenIdle } from "./warmStart.js";
 
@@ -22,6 +22,8 @@ export function startWarmUp(): void {
   if (started || typeof agenc?.marketWarm !== "function") return;
   started = true;
   const marketWarm = agenc.marketWarm;
+  // What Hire showed last time is there before anything is asked of the network.
+  void recallServices("mainnet");
   let pluginTries = 0;
   const warmPlugins = async (): Promise<boolean> => {
     pluginTries += 1;

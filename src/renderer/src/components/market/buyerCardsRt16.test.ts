@@ -195,6 +195,8 @@ describe("hire and post cards follow their jobs (rt16-b bug 4)", () => {
     expect(buyerLaterWords(bought("j", "refunded", { result: {} as JobView["result"] }))).toBe("Hired. You turned it down, and the price came back to you.");
     expect(buyerLaterWords(bought("j", "working"))).toBe("Hired. Sea haiku is working on it.");
     expect(buyerLaterWords(bought("j", "delivered"))).toBe("Hired. Sea haiku delivered it. Waiting for you to approve it.");
+    // A delivery that only declines the work does not wait to be approved.
+    expect(buyerLaterWords({ ...bought("j", "delivered"), deliveryLack: "declined" })).toBe("Hired. This delivery only says that the work was not done. Open the job to decide.");
   });
 
   it("says what became of a post: taken, delivered, paid", () => {

@@ -151,7 +151,7 @@ function CallDiffs({ turn }: { turn: ChatTurn }) {
 
 function PartFiles({ part, scope, sessionId, stepId }: { part?: ChangesPart; scope: string; sessionId?: string; stepId?: string }) {
   const [path, setPath] = useState("");
-  if (!part || part.skipped || !part.files.length) return <p className="gitp-note">No changes reported</p>;
+  if (!part || !part.files.length) return <p className="gitp-note">No changes reported</p>;
   const selected = part.files.find(file => file.path === path);
   return <>
     <Paths paths={part.files.map(file => file.path)} value={path} onChange={setPath} />

@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { choosePaidJobModel, coreModelDefaults, NOT_FOR_PAID_JOBS, paidJobModelLine } from "./paidJobModel.js";
-import { paidJobModelNow } from "./paidJobModelNow.js";
+import { choosePaidJobModel, coreModelDefaults, keysForChatsOnly, NOT_FOR_PAID_JOBS, PAID_JOB_KEY_MISSING, paidJobKeyMissingWords, paidJobModelLine } from "./paidJobModel.js";
+import { chatKeysNow, paidJobModelNow } from "./paidJobModelNow.js";
 import { keysForProvider, readJobKeys } from "./jobRoom/jobKeysClient.js";
 import { serveJobKeys } from "./jobKeys.js";
 import { jobEnvironment, KEY_REFUSED_EXIT, paidJobKeyProblem } from "./jobRoom/job.js";
@@ -45,6 +45,29 @@ describe("a stranger's paid job and sign-ins", () => {
     }
     expect(choosePaidJobModel({ env: { GITHUB_TOKEN: "gh" }, defaultProvider: "github", defaultModel: "gpt-6" })).toBeNull();
     expect(choosePaidJobModel({ env: { GITHUB_TOKEN: "gh" }, defaultProvider: null, defaultModel: null, signIns: true })?.provider).toBe("github");
+  });
+
+  // Somebody whose only key was from abliteration.ai read "For paid jobs, add an API key" with that key in Settings.
+  it("says that a key is there and is for the person's own chats only", async () => {
+    const names = (env: Record<string, string>) => keysForChatsOnly({ env, defaultProvider: null, defaultModel: null });
+    expect(names({ ABLIT_KEY: "a" })).toEqual(["abliteration.ai"]);
+    expect(names({ ABLITERATION_API_KEY: "a", VENICE_API_KEY: "v" }).sort()).toEqual(["Venice AI", "abliteration.ai"]);
+    expect(names({ ZAI_CODING_PLAN_API_KEY: "z", QWEN_TOKEN_PLAN_API_KEY: "q" }).sort()).toEqual(["QwenCloud Token Plan", "Z.AI Coding Plan"]);
+    // A key that paid jobs can use is not named, nor is a GitHub token, which may be there for git alone.
+    expect(names({ DEEPSEEK_API_KEY: "sk-d", GITHUB_TOKEN: "gh" })).toEqual([]);
+    expect(names({})).toEqual([]);
+    expect(paidJobModelLine(null, null, ["abliteration.ai"])).toBe("Your abliteration.ai API key is for your own chats only. For paid jobs, add another provider’s API key for AgenC in Settings > Providers or use a connected agent’s own login. In Settings > Market, choose Claude Code, Codex, Grok Build, OpenCode, Hermes, Antigravity, Pi or DeepSeek Harness.");
+    expect(paidJobKeyMissingWords(["Venice AI", "abliteration.ai"])).toMatch(/^Your Venice AI and abliteration\.ai API keys are for your own chats only\. For paid jobs, add another provider’s API key /);
+    expect(paidJobKeyMissingWords([])).toBe(PAID_JOB_KEY_MISSING);
+    // With a key for paid jobs the line names what they run on.
+    expect(paidJobModelLine({ provider: "deepseek", model: null }, null, ["abliteration.ai"])).toBe("Paid jobs run on your DeepSeek API key, with its default model.");
+    // The Custom endpoint, when it is set to one of the two.
+    const home = await mkdtemp(join(tmpdir(), "paid-job-chat-keys-"));
+    try {
+      await writeFile(join(home, "config.toml"), 'model_provider = "openai-compatible"\nmodel = "m"\n[providers.openai-compatible]\nbase_url = "https://api.abliteration.ai/v1"\n');
+      expect(chatKeysNow({ OPENAI_COMPATIBLE_API_KEY: "k" }, home)).toEqual(["OpenAI compatible"]);
+      expect(chatKeysNow({ DEEPSEEK_API_KEY: "sk-d" }, join(home, "missing"))).toEqual([]);
+    } finally { await rm(home, { recursive: true, force: true }); }
   });
 
   it.each([

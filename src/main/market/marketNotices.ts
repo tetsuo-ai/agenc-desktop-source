@@ -20,7 +20,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { formatMoney, formatUsd } from "../../vendor/agenc-wallet/format.js";
 import type { WalletEvent, WalletMethod } from "../../vendor/agenc-wallet/protocol.js";
-import { unreadableDeliveryWords, type ApprovalView, type JobView, type WorkerQuote } from "../../vendor/agenc-wallet/types.js";
+import { deliveryLackWords, unreadableDeliveryWords, type ApprovalView, type JobView, type WorkerQuote } from "../../vendor/agenc-wallet/types.js";
 import { versionWords, type MarketCallResult, type MarketNoticeLink, type MarketOfferAsk } from "../../shared/market.js";
 
 /** Small port so the policy is unit tested without Electron. */
@@ -104,7 +104,9 @@ export function jobNotice(
       // A request's title is its first words, not a name.
       title: job.kind === "request" ? `Delivered: ${jobTitle(job.title)}` : `${jobTitle(job.title)} is ready`,
       body: (version === null ? "" : `${version}. `) + ("finalMissingFile" in job && job.finalMissingFile && job.autoApproveAt !== null
-        ? lastFileWords(job, job.autoApproveAt, nowMs) : job.autoApproveAt !== null
+        ? lastFileWords(job, job.autoApproveAt, nowMs) : job.deliveryLack
+          // Read, and it does not hold what was asked for. That it waits to be paid is not the news here.
+          ? deliveryLackWords(job.deliveryLack, job.autoApproveAt) : job.autoApproveAt !== null
           ? `Look at it and approve it to pay ${formatMoney(job.price)}. If nobody looks, it is paid by itself ${plainWait(job.autoApproveAt, nowMs)}.`
           : `Look at it and approve it to pay ${formatMoney(job.price)}.`),
     };

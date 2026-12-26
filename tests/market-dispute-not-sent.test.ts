@@ -301,6 +301,22 @@ describe("a dispute that was not sent can be sent again", { timeout: 30_000 }, (
     await view.unmount();
   });
 
+  it("takes the words that were not sent instead of the reason Market began with, also when they come later", async () => {
+    const declined: JobView = { ...delivered(), deliveryLack: "declined" };
+    for (const late of [false, true]) {
+      const state = wallet({ terms: false, ...(!late && { publication: UNSENT_TURN_DOWN }), job: declined, quote: TURN_DOWN_QUOTE });
+      const view = await mount(declined);
+      await press("Turn it down");
+      expect(view.text()).toContain("Why are you turning this down?");
+      state.publication = UNSENT_TURN_DOWN;
+      state.terms = true;
+      await press("Try again");
+      await press("Yes, turn it down");
+      expect(state.sends, late ? "later" : "at once").toEqual([{ jobId: "job_joke", review: { action: "reject", quoteId: TURN_DOWN_QUOTE.id, note: TURN_DOWN_NOTE, attachments: [], files: [] } }]);
+      await view.unmount();
+    }
+  });
+
   it("says on the ticker line that it is reading the costs while they take long, and Never mind still works", async () => {
     const state = wallet({ terms: true, publication: UNSENT });
     let release = () => {};

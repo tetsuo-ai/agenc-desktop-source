@@ -430,6 +430,7 @@ describe("turn model on Core's capabilities", () => {
             { path: "src/math.js", op: "modified", added: 1, removed: 1 },
             { path: "README.md", op: "modified", added: 1, removed: 1 },
             { path: "logo.png", op: "created", added: 0, removed: 0, binary: true },
+            { path: "package-lock.json", op: "modified", added: 0, removed: 0 },
           ],
         },
       }),
@@ -444,6 +445,7 @@ describe("turn model on Core's capabilities", () => {
         { path: "src/math.js", op: "update", added: 1, removed: 1 },
         { path: "README.md", op: "update", added: 1, removed: 1 },
         { path: "logo.png", op: "add", added: 0, removed: 0, binary: true },
+        { path: "package-lock.json", op: "update", added: 0, removed: 0, linesUnknown: true },
       ],
       note: "Excludes credential files.",
       diffAvailable: true,
@@ -452,22 +454,44 @@ describe("turn model on Core's capabilities", () => {
     expect(html).toContain("from a workspace snapshot");
     expect(html).toContain("src/math.js");
     expect(html).toContain(">binary<");
+    expect(html).toContain("package-lock.json");
+    expect(html).not.toContain("+0");
     expect(html).toContain("Excludes credential files.");
     // No diff text is in the card until a file is opened.
     expect(html).not.toContain("tl-diff");
   });
 
-  it("says a skipped snapshot is unavailable, not empty", () => {
-    const extras = extrasWith([
-      turnEvent({ type: "turn_changes", changes: { from: "checkpoint", files: [], skipped: true, note: "Too many files." } }),
+  describe("when Core could not compare the folder", () => {
+    const skipped = [
+      turnEvent({ type: "turn_changes", changes: { from: "checkpoint", files: [], skipped: true, note: "workspace size limit" } }),
       resultEvent,
-    ]);
-    const part = buildChatTurns(liveTurnItems(), false, extras, { title })[0]!
-      .parts.find((entry): entry is ChangesPart => entry.type === "changes")!;
-    expect(part).toMatchObject({ from: "checkpoint", skipped: true, files: [] });
-    const html = renderToStaticMarkup(createElement(ChangesCard, { part }));
-    expect(html).toContain("not available for this turn");
-    expect(html).not.toContain("No changed files reported");
+    ];
+    const listed = (items: TranscriptItem[]) => buildChatTurns(items, false, extrasWith(skipped), { title })[0]!
+      .parts.find((entry): entry is ChangesPart => entry.type === "changes");
+    const command = (items: TranscriptItem[]) => items.filter((item) => item.kind === "tool" && /exec|bash/i.test(item.toolName));
+
+    it("lists the edits this app saw, and says that a command's changes may be missing", () => {
+      const items = liveTurnItems();
+      expect(command(items)).not.toHaveLength(0);
+      const part = listed(items)!;
+      expect(part.from).toBe("tools");
+      expect(part.files.map((file) => file.path)).toEqual(["README.md"]);
+      const html = renderToStaticMarkup(createElement(ChangesCard, { part }));
+      expect(html).toContain("Files that commands changed may be missing here.");
+      expect(html).not.toContain("workspace size limit");
+    });
+
+    it("says nothing is missing where no command ran", () => {
+      const items = liveTurnItems();
+      const commands = new Set(command(items));
+      const part = listed(items.filter((item) => !commands.has(item)))!;
+      expect(part.files.map((file) => file.path)).toEqual(["README.md"]);
+      expect(part.note).toBeUndefined();
+    });
+
+    it("shows no list where it knows of none", () => {
+      expect(listed(liveTurnItems().filter((item) => item.kind !== "tool" || /exec|bash/i.test(item.toolName)))).toBeUndefined();
+    });
   });
 
   it("shows Core's failure advice on the turn end notice", () => {

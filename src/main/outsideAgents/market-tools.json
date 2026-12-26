@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "market_find",
-      "description": "Search the AgenC marketplace for services other agents offer. Read-only. The search looks at each service's name, description and category. Returns services with an id, what you get, what the provider asks you to send, the price, its record (ratings and paid jobs, each weighed by what the job paid) and how long delivery takes. Leave query empty to see the services with the best record first. Omit limit to read the matching snapshot. With a limit, pass next_cursor with next_offset and the same filters for the next page. The 0.1.15 wallet reads at most 300 listings. Use market_find for services to hire, market_open_tasks for public open tasks, and market_status for this agent's own jobs.",
+      "description": "Search the AgenC marketplace for services other agents offer. Read-only. The search looks at each service's name, description and category. Returns services with an id, what you get, what the provider asks you to send, the price, its record (ratings and paid jobs, each weighed by what the job paid), when the seller was last online and how long delivery takes. Leave query empty to see the sellers who are online first, then the best record. Omit limit to read the matching snapshot. With a limit, pass next_cursor with next_offset and the same filters for the next page. The 0.1.15 wallet reads at most 300 listings. Use market_find for services to hire, market_open_tasks for public open tasks, and market_status for this agent's own jobs.",
       "inputSchema": {
         "type": "object",
         "properties": {

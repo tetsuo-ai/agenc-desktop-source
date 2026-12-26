@@ -21,12 +21,15 @@ const LAST = "the job's money pays for no more commands";
 /** `told`: whether AgenC says with this request that the job is nearly over. `effort`: what it asks for. */
 function job(turns: readonly Turn[] | ((call: number, told: boolean, effort: string, asked: Asking) => Turn), { cents = 1500, prompt = "Review this code.", ...limits }: Limits & { cents?: number; prompt?: string } = {}, options: Parameters<typeof claudeProvider>[1] = {}) {
   const stop = new AbortController(), costs: (number | null)[] = [], counts: [number, number][] = [];
+  begun.push(stop);
   const provider = claudeProvider((asked, call) => typeof turns === "function" ? turns(call, ["little time or money left", LAST].some(words => JSON.stringify(asked.messages.at(-1)).includes(words)), String(asked.output_config?.effort), asked)
     : turns[call - 1] ?? { text: "No more turns." }, { login, ...options });
   const proxy = createProviderProxy(login, cents, stop.signal, provider.send, { choice: opusMax, firstPrompt: prompt, recordUsage: cost => costs.push(cost),
     meter: { tokens: 0, calls: 0, record: (tokens, calls) => counts.push([tokens, calls]) }, ...limits });
   return { provider, proxy, stop, costs, counts, room: claudeRoom(proxy, prompt, limits.large ? { model: (limits.choice ?? opusMax).model.id } : {}) };
 }
+/** The jobs of a test. One with a deadline looks at its clock until it is stopped, also into the next test. */
+const begun: AbortController[] = [];
 const sentTexts = (asked: { messages: { content: Record<string, unknown>[] }[] }) => asked.messages.flatMap(m => m.content).map(b => String(b.text ?? ""));
 /** The room's own loop: ask, run the tools, until an answer without a call. */
 async function work({ room }: Pick<ReturnType<typeof job>, "room">, most = 20) {
@@ -38,7 +41,7 @@ async function work({ room }: Pick<ReturnType<typeof job>, "room">, most = 20) {
   }
   throw new Error("The job did not end.");
 }
-afterEach(() => { vi.useRealTimers(); vi.mocked(delay).mockReset(); });
+afterEach(() => { for (const stop of begun.splice(0)) stop.abort(); vi.useRealTimers(); vi.mocked(delay).mockReset(); });
 
 describe("the request", () => {
   it.each(reviewedModels.anthropic.map(model => [model.id, model] as const))("asks %s as its pages say, whatever the room asks for", async (_id, model) => {

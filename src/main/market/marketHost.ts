@@ -123,7 +123,7 @@ import { walletLogLine } from "./walletLogLine.js";
 import { RoomFilesError, ROOM_FILES_WORDS, type RoomFilesProgress } from "./jobRoomFiles.js";
 import { earningFile, EARNING_WORDS, type EarningChoice } from "./marketEarning.js";
 import { MarketSecretsError, type NewUnlockSecret } from "./marketSecrets.js";
-import { PAID_JOB_KEY_MISSING } from "./paidJobModel.js";
+import { paidJobKeyMissingWords } from "./paidJobModel.js";
 import { marketJobRoomsDir } from "./marketRooms.js";
 import { MarketCallBook } from "./marketCalls.js";
 import { walletPolls, type PolicyView } from "./clientPolicy.js";
@@ -201,7 +201,8 @@ const LEGACY_WALLET_SOCKET_DIGEST = "9bc296b9314117c3d9d35359fbe36bd7f6db1eab6d8
  * A new version takes the first row, and the released pin of the one before it stays below.
  */
 const WALLET_RELEASES = [
-  ["0.1.44", walletPin.bundle.sha256],
+  ["0.1.45", walletPin.bundle.sha256],
+  ["0.1.44", "dbfa83456caba34c09007c91668b95ae65d6576d8b4bf6d7e3463fd5d7ba2b28"],
   ["0.1.43", "a64b11311247ffc185d859b14c7f05f0ebe1c1427ee1b361061b4fe05af55fba"],
   ["0.1.42", "6e8b867ca26de740f1b45d7e5e40574a874a995149b0eb5cef700c2d68198372"],
   ["0.1.41", "22131a7397519aeaccac8521e1033e629abc0c60db27fb524213bb1d9462a679"],
@@ -471,6 +472,8 @@ export interface MarketHostDeps {
    * jobs from other agents" are not switched on. Absent: never missing.
    */
   readonly paidJobKeyMissing?: () => boolean;
+  /** The providers whose key is there but is for the person's own chats only, by name. With no key for paid jobs, they are named. */
+  readonly chatKeysOnly?: () => readonly string[];
   /** How often a change of whose jobs real money takes looks again while a paid job finishes. Tests set it short. */
   readonly earningLookMs?: number;
   /** How long a control request to the wallet may take before it counts as unknown. Tests set it short. */
@@ -4477,8 +4480,10 @@ export class MarketHost {
     if (id === "dsh") return roomLoginWords({ code: "no-key", agent: id });
     if (isCodexChoice(id)) return "Codex needs its room and a saved login in Settings > Market.";
     if (id && id !== "core" && id !== "claude-code") return paidRoomAgents[id] + " needs its room and a saved credential in Settings > Market.";
-    return id === "claude-code"
-      ? "Claude Code needs its room and your Claude Code login on this computer." : PAID_JOB_KEY_MISSING;
+    if (id === "claude-code") return "Claude Code needs its room and your Claude Code login on this computer.";
+    let chatsOnly: readonly string[] = [];
+    try { chatsOnly = this.#deps.chatKeysOnly?.() ?? []; } catch { /* only words */ }
+    return paidJobKeyMissingWords(chatsOnly);
   }
 
   #tellEarning(progress = false): void {

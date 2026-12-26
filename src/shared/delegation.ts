@@ -187,11 +187,16 @@ export type BudgetDecision =
   | { readonly kind: "ask"; readonly committedCents: number; readonly reason: string }
   | { readonly kind: "refuse"; readonly message: string };
 
-/** What a job holds against the budget: its spend once it ended, its cap while it may still spend. */
+/**
+ * What a job holds against the budget: its cap while it may still spend, then its spend. An ended job whose cost nobody
+ * reported keeps its cap: it may have spent all of it. One whose chat never began has spent nothing.
+ */
 export function committedCents(job: DelegationJobView): number {
   if (job.state === "declined") return 0;
-  if (isEnded(job.state)) return Math.ceil(job.spend.usd * 100);
-  return job.capCents;
+  if (!isEnded(job.state)) return job.capCents;
+  const cents = Math.ceil(job.spend.usd * 100);
+  if (job.spend.mark !== "missing" && Number.isFinite(cents)) return cents;
+  return job.childSessionId === null ? 0 : job.capCents;
 }
 
 /**

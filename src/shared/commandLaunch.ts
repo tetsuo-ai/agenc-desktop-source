@@ -1,4 +1,4 @@
-import { accessSync, closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { accessSync, closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 interface LaunchOptions {
@@ -27,10 +27,11 @@ export function searchPathFolders(env: NodeJS.ProcessEnv, platform: NodeJS.Platf
     .filter((entry) => entry.length > 0);
 }
 
+/** A folder may be entered as a program may be run, so the right alone does not tell them apart. */
 function canRun(file: string): boolean {
   try {
     accessSync(file, constants.X_OK);
-    return true;
+    return statSync(file).isFile();
   } catch {
     return false;
   }

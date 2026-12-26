@@ -1,11 +1,12 @@
 import { shownWords } from "../../../../shared/strangersWords.js";
-import { Availability } from "./ListingInquiry.js";
+import { Availability, OnlineNow } from "./ListingInquiry.js";
 import { SellerDetails } from "./SellerQuote.js";
 import { useState, type ReactNode } from "react";
 import { formatDuration } from "../../../../vendor/agenc-wallet/format.js";
+import { sellerOnline } from "../../../../vendor/agenc-wallet/listing-exchange.js";
 import type { Money, ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 import { receiptAmount } from "../../../../shared/market.js";
-import { marketDollars } from "../../market.js";
+import { marketDollars, useNow } from "../../market.js";
 import { plural } from "./parts.js";
 
 /** The marketplace's category words, as a person would say them. */
@@ -73,7 +74,7 @@ export function ServiceDetails({ service, inquiries }: {
     (description.length > LONG_DESCRIPTION || description.split("\n").length > LONG_DESCRIPTION_LINES);
   return (
     <div className="market-service-details">
-      {inquiries ?? <Availability heartbeat={service.availability?.heartbeat ?? null} />}
+      {inquiries ?? <Availability heartbeat={service.availability?.heartbeat ?? null} lastReport={service.lastReport} />}
       {description !== null ? (
         <>
           <p className={`market-service-description${long && !all ? " folded" : ""}`}>{shownWords(description)}</p>
@@ -122,9 +123,10 @@ export function ServiceDetails({ service, inquiries }: {
 }
 
 /**
- * The line under a service: its stars with how many ratings they are, what
- * buyers paid it and how many buyers, and how fast it delivers. The first two
- * are weighed by money in the wallet; a count of jobs is never shown alone.
+ * The line under a service: whether the seller is online, its stars with how many
+ * ratings they are, what buyers paid it and how many buyers, and how fast it delivers.
+ * Stars and sales are weighed by money in the wallet; a count of jobs is never shown
+ * alone. Of a seller who is not online the line says nothing: the opened service does.
  */
 function salesTotal({ paid, paidUsdc }: { paid: Money; paidUsdc?: Money }) {
   if (!paidUsdc) return marketDollars(paid);
@@ -144,8 +146,10 @@ export function ServiceMeta({ service }: { readonly service: ServiceView }) {
     else if (paid !== null) parts.push(`${plural(service.buyers, "buyer", "buyers")} paid ${paid}`);
   }
   if (service.deliverySecs !== null) parts.push(`delivers within ${formatDuration(service.deliverySecs)}`);
+  const online = sellerOnline(service.availability?.heartbeat?.issued ?? service.lastReport, useNow());
   return (
     <span className="market-muted market-service-meta">
+      {online && <><OnlineNow />{parts.length > 0 && " · "}</>}
       {service.record === "loading" && <span className="market-meta-loading" role="status" aria-label="Reading its record" />}
       {parts.join(" · ")}
     </span>

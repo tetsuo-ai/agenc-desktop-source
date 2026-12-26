@@ -1,5 +1,5 @@
 {
-  "coreSourceCommit": "bcc24e1dbbce67e93dad7ac39a7beae869a90e8c",
+  "coreSourceCommit": "6c5af70728de70b614148b1c0ac4ac115a6ae76b",
   "protocolVersion": "1.39.0",
   "schemaPath": "runtime/src/app-server/protocol/schema.json"
 }

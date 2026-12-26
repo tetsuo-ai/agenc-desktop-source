@@ -17,9 +17,7 @@ export interface ChangesPart {
   readonly diff?: string;
   readonly sectionSteps?: readonly string[];
   readonly from: "tools" | "checkpoint";
-  /** A snapshot that could not compare the folder: unavailable, not "no changes". */
-  readonly skipped?: boolean;
-  /** Core's note on what a snapshot leaves out. */
+  /** What this list may leave out. */
   readonly note?: string;
   /** Core kept a diff the card can ask for, file by file. */
   readonly diffAvailable?: boolean;

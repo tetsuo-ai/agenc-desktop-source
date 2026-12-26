@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { win32 } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, win32 } from "node:path";
 import { commandLaunch, findOnPath, mergeSearchPath, resolveWindowsExecutable, searchPath, searchPathFolders } from "./commandLaunch.js";
 
 const node = "C:\\Program Files\\AgenC\\node.exe", script = "C:\\Program Files\\AgenC\\agenc.mjs";
@@ -53,6 +55,16 @@ describe("shell-free platform command launches", () => {
     const unix = new Set(["/opt/homebrew/bin/node"]);
     expect(findOnPath("node", { PATH: "/usr/bin:/opt/homebrew/bin" }, "darwin", (file) => unix.has(file))).toBe("/opt/homebrew/bin/node");
     expect(findOnPath("node", { Path: "/usr/bin:/opt/homebrew/bin" }, "linux", (file) => unix.has(file))).toBeNull();
+  });
+  it.skipIf(process.platform === "win32")("passes a folder with the program's name on the search path", () => {
+    const root = mkdtempSync(join(tmpdir(), "agenc-path-"));
+    try {
+      mkdirSync(join(root, "first", "codex"), { recursive: true });
+      mkdirSync(join(root, "second"));
+      writeFileSync(join(root, "second", "codex"), "#!/bin/sh\n", { mode: 0o755 });
+      expect(findOnPath("codex", { PATH: `${join(root, "first")}:${join(root, "second")}` })).toBe(join(root, "second", "codex"));
+      expect(findOnPath(join(root, "first", "codex"), {})).toBeNull();
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
   it("merges a single Windows PATH key and does not introduce POSIX separators", () => {
     const env = mergeSearchPath({ Path: "C:\\User;C:\\NODE", PATH: "ignored duplicate", TOKEN: "retained" }, ["C:\\Node"], ["C:\\SSH"], "win32");

@@ -125,7 +125,8 @@ function sealAgain(userDataPath: string, sealer: SecretSealer, password: string)
       if (own !== null && file.fits(content, own)) continue;
       const value = openSealed(password, Buffer.from(sealed, "base64"));
       if (value === null || !file.fits(content, value)) {
-        if (own === null) left += 1;
+        // A wrong key opens one text in 256 as noise. A wallet that does not open with it is as locked as the others.
+        if (own === null || file.holds === "wallet") left += 1;
         continue;
       }
       const again = sealer.encryptString(value).toString("base64");

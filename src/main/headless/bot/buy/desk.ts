@@ -12,7 +12,7 @@ import { formatWait, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js
 import { deliveryChunkAck } from "../../../../vendor/agenc-wallet/job-exchange.js";
 import type { SeenService } from "../../../../vendor/agenc-wallet/protocol.js";
 import { WalletClientError } from "../../../../vendor/agenc-wallet/socket-client.js";
-import { DELIVERY_UNREAD_WORDS, type ApprovalView, type ContestEntry, type JobResult, type JobStatus, type JobView, type ServiceView } from "../../../../vendor/agenc-wallet/types.js";
+import { DELIVERY_LACK_WORDS, DELIVERY_UNREAD_WORDS, type ApprovalView, type ContestEntry, type JobResult, type JobStatus, type JobView, type ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 import { nothingSent } from "../background/asks.js";
 import { BotFailure, NoAnswer, sleptIn, TOOL_MS, type Amount, type Ask, type AskEnd, type AskKind, type BotContext, type OrderEvent, type OwnerRun, type Pace, type ToolAnswer, type ToolCall } from "../contract.js";
 import { shortId } from "../ids.js";
@@ -549,7 +549,7 @@ export class Desk {
     if (payBy !== order.payBy) {
       if (order.payBy) this.#closeReview(order, this.#over(state), another || state === "changes");
       order.payBy = payBy;
-      for (const name of ["reminded", "readFor", "readTo", "refused", "short", "final"] as const) delete order[name];
+      for (const name of ["reminded", "readFor", "readTo", "refused", "short", "declined", "final"] as const) delete order[name];
     }
     if (state === "delivered" && !contest && !job.canAskChanges) order.final = true;
     const moved = state !== order.state || another;
@@ -574,7 +574,14 @@ export class Desk {
       // The wallet sends it back by itself. After two rounds of changes nobody can any more.
       if (files) order.short = { at: this.ctx.now(), files, ...(!job.canAskChanges && { last: true as const }) };
     }
+    const declined = state === "delivered" && !contest && !order.short && !order.declined && job.deliveryLack === "declined";
+    if (declined) order.declined = true;
     if (moved) this.#move(order, state);
+    // The wallet read the text only after the job was called delivered. What was said and asked about it before is over.
+    else if (declined) {
+      this.#news(order, `declined:${order.id}:${order.payBy}`, this.say(order));
+      if ((this.#waitsFor(order)?.state ?? "open") === "open") this.openReview(order, "turn_down", DELIVERY_LACK_WORDS.declined);
+    }
     // Each delivery to a contest is told, the first one with the state.
     if (!moved && order.state === "delivered" && order.deliveries && order.deliveries.length > before) this.#news(order, `deliveries:${order.id}:${order.deliveries.length}`, this.say(order));
     const shares = moved && state === "paid" ? job.contestEntries?.filter(({ status }) => status === "released").length : 0;
@@ -700,6 +707,7 @@ export class Desk {
       if (this.#waitsFor(order) || order.state !== "delivered") return;
       // Nobody pays for what is not there. The only question left is whether it goes back.
       if (order.short) this.openReview(order, "turn_down", `The delivery has no file ${order.short.files}.`);
+      else if (order.declined) this.openReview(order, "turn_down", DELIVERY_LACK_WORDS.declined);
       else if (!(state === "on" && limits?.buy?.payAlone)) this.openReview(order, "pay", "");
     }).catch(error => ctx.log(`order ${id}: ${error instanceof Error ? error.message : "pay ask"}`));
   }
@@ -1078,7 +1086,8 @@ export class Desk {
     const order = await this.look(id);
     if (order.state !== "delivered" || order.short) return this.#answer(order, []);
     const { state, limits } = await this.ctx.limits();
-    if (state === "on" && limits?.buy?.payAlone) {
+    // The limits let the bot pay for work. A text that says there is none is for the owner to decide.
+    if (state === "on" && limits?.buy?.payAlone && !order.declined) {
       const paid = await this.turn(order.id, async open => {
         if (open.state !== "delivered") return open;
         if (open.readFor !== open.payBy) throw new BotFailure("bad_input", "Read the delivery first and check it against what was asked. Use action read.", "now", { order: open.id });
@@ -1525,7 +1534,7 @@ export class Desk {
 
   /** A delivery for whoever did not read it yet. In the chat the look at it brings the question what to do with it. */
   #came(order: Order): string {
-    return !inChat() || order.state !== "delivered" || isContest(order) || order.short ? this.say(order)
+    return !inChat() || order.state !== "delivered" || isContest(order) || order.short || order.declined ? this.say(order)
       : `${named(order)} was delivered. Read it before you answer, and tell the person what came: market_buy with action read and order ${order.id}. ${this.payLine(order)}`;
   }
   /** Where an order stands, in one or two sentences. A posted job ends with its public page, which others need to find it. */
@@ -1573,6 +1582,7 @@ export class Desk {
       case "taken": return `Somebody works on ${title}. ${price} is held.${why || (due ? ` It is due ${due}.` : "")}`;
       case "delivered": return order.short?.last ? `${title} was delivered without ${order.short.files}. Turn it down, or it is paid all the same. ${this.payLine(order)}`
         : order.short ? `${title} was delivered without ${order.short.files}. AgenC sends it back by itself. Nothing is paid.`
+        : order.declined ? `${title} was delivered, but the delivery only says that the work was not done. Turn it down, or it is paid all the same. ${this.payLine(order)}`
         : `${named(order)} was delivered. ${toDecide(order)} ${this.payLine(order)}`;
       case "changes": return `${order.why ? `${title} came back.${why}` : `Changes to ${title} were asked for.`} ${price} stays held.${due ? ` The new delivery is due ${due}.` : ""}`;
       case "turned_down": return `${title} was turned down.${why} ${rule ? `The worker can dispute that until ${rule}. If not, ${price} comes back then.` : `${price} comes back if the worker does not dispute it.`}`;
@@ -1693,7 +1703,7 @@ export class Desk {
     const { state, limits } = await this.ctx.limits();
     if (state === "on" && limits?.buy?.payAlone) return null;
     const order = this.order(read.id), waits = this.#waitsFor(order);
-    if (order.state !== "delivered" || order.over || order.short || !order.payBy || order.payBy !== read.payBy || (waits && (waits.kind !== "pay" || waits.state !== "open"))) return null;
+    if (order.state !== "delivered" || order.over || order.short || order.declined || !order.payBy || order.payBy !== read.payBy || (waits && (waits.kind !== "pay" || waits.state !== "open"))) return null;
     return this.openReview(order, "pay", "");
   }
 

@@ -34,7 +34,7 @@ import { isPictureType, type DeliveryFile } from "../../../../vendor/agenc-walle
 import { pictureProblem } from "../../../../shared/pictureSize.js";
 import type { AgentView, JobResult, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { missingFromDelivery, MissingDeliveryFiles, type CheckedDeliveryFiles } from "./MissingDeliveryFiles.js";
-import { decidedUnread, DeliveryReadWarning, DeliveryUnread, unreadWaitLines } from "./DeliveryUnread.js";
+import { decidedUnread, DeliveryReadWarning, DeliveryUnread, LACK_REASONS, unreadWaitLines } from "./DeliveryUnread.js";
 import { decisionReady } from "./decisionReady.js";
 import { PublicNoteConsent } from "./PublicNoteConsent.js";
 import { workingJobText } from "./roomResultWords.js";
@@ -762,6 +762,9 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const incompatible = replacement && delivery?.result && (!delivery.result.text?.trim() || delivery.result.files?.length);
   const current = delivery?.key === deliveryKey && !incompatible ? delivery : null;
   const shown = current?.result ?? whole.result;
+  // A delivery that only declines the work: "Turn it down" stands out there, not the button that pays for it.
+  const declined = whole.deliveryLack === "declined";
+  const lackReason = whole.deliveryLack ? LACK_REASONS[whole.deliveryLack] : "";
   const loadText = useCallback((read: Promise<JobResult>) => {
     const pending = { key: deliveryKey };
     setDelivery(pending);
@@ -801,6 +804,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const filled = useRef(false);
   const edited = useRef(false);
   const lastKept = useRef<string | undefined>(undefined);
+  const noteField = useRef<HTMLTextAreaElement>(null);
   const [noteError, setNoteError] = useState("");
   // Before the wallet supplies the claim and round, keep edits only for
   // this exact row. Move them to the confirmed delivery on the first read.
@@ -888,7 +892,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
     edited.current = false;
     lastKept.current = undefined;
     setNoteError("");
-    setNote(words?.note ?? "");
+    setNote(words?.note ?? (decision === "reject" ? lackReason : ""));
     setReferences(words?.attachments ?? []);
     setFiles([]);
     setPublicNote(false);
@@ -898,11 +902,15 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   useEffect(() => {
     if (decision === null || filled.current || unsent?.action !== decision || !unsent.review) return;
     filled.current = true;
-    if (note.trim() === "" && references.length === 0) {
+    if ((note.trim() === "" || note === lackReason) && references.length === 0) {
       setNote(unsent.review.note);
       setReferences(unsent.review.attachments);
     }
-  }, [decision, unsent, note, references]);
+  }, [decision, unsent, note, references, lackReason]);
+  // The reason Market began with is selected, so the person's own words take its place.
+  useEffect(() => {
+    if (turningDown && lackReason !== "" && !filled.current) noteField.current?.select();
+  }, [turningDown]);
   // Files chosen for a note live in the file field. When it leaves the screen (the job is closed, or the
   // decision is put away) the field comes back empty, so the chosen files go with it.
   const fileField = open && decision !== null;
@@ -1130,7 +1138,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
           {decision && <>
             <label className="market-field">
               <span>{asking ? "What should change?" : turningDown ? "Why are you turning this down?" : "What evidence supports your dispute?"}</span>
-              <textarea autoFocus value={note} disabled={action.busy} maxLength={2000} rows={3} onChange={event => {
+              <textarea autoFocus ref={noteField} value={note} disabled={action.busy} maxLength={2000} rows={3} onChange={event => {
                 edited.current = filled.current = true;
                 setNote(event.target.value);
                 if (asking) void keepNote(event.target.value);
@@ -1177,7 +1185,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
                 onChange={(quote) => { const reviewed = record.quote!.id; setStars(quote && { reviewQuoteId: reviewed, quote }); }} />}
             {/* Nothing is paid for a delivery the person cannot read here (`DeliveryUnread` says why). */}
             {job.canApprove && plain && shown !== null && (paying || (!paymentBlocked && (!record?.termsAvailable || record.quote?.canPay === true || checkingFiles))) && (
-              <button key={review} type="button" className="market-button market-button-primary" disabled={paying || action.busy || !complete || record === undefined || checkingFiles || holdText}
+              <button key={review} type="button" className={declined ? "market-button" : "market-button market-button-primary"} disabled={paying || action.busy || !complete || record === undefined || checkingFiles || holdText}
                 onClick={pay} {...(paying || action.busy ? { children: "Paying…" } : payButton)} />
             )}
             {guard.held && <CardReadyNote guard={guard} />}
@@ -1199,7 +1207,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               </>
             )}
             {job.canRefund && plain && job.status === "delivered" && offered("reject") && (
-              <button type="button" className="market-button" disabled={action.busy || !complete}
+              <button type="button" className={declined ? "market-button market-button-primary" : "market-button"} disabled={action.busy || !complete}
                 onClick={() => begin("reject")}>Turn it down</button>
             )}
             {onReview && plain && job.status === "needs_approval" && (

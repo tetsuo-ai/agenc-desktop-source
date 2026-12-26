@@ -72,6 +72,7 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   deepseek: "DeepSeek", gemini: "Google Gemini", mistral: "Mistral", openrouter: "OpenRouter", groq: "Groq",
   "ollama-cloud": "Ollama Cloud", kimi: "Kimi (Moonshot)", qwen: "Qwen", minimax: "MiniMax", zai: "Z.AI",
   "nvidia-nim": "NVIDIA NIM", cerebras: "Cerebras", venice: "Venice AI", abliteration: "abliteration.ai",
+  "qwen-token-plan": "QwenCloud Token Plan", "zai-coding-plan": "Z.AI Coding Plan",
 };
 
 /** A provider's name as Settings > Providers shows it. */

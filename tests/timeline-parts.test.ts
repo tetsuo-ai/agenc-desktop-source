@@ -69,16 +69,13 @@ describe("the plan and changes cards in the chat look", () => {
     }
   });
 
-  it("says no word on where the changes came from, and plain words when they are not known", () => {
+  it("says no word on where the changes came from", () => {
     look();
     for (const from of ["tools", "checkpoint"] as const) {
       const html = renderToStaticMarkup(createElement(ChangesCard, { part: { ...changes, from } }));
       expect(html).toContain('<header class="tl-head"><strong>Changes</strong></header>');
       expect(html).not.toMatch(/from tool calls|workspace snapshot/);
     }
-    const skipped = renderToStaticMarkup(createElement(ChangesCard, { part: { ...changes, from: "checkpoint", skipped: true, files: [] } }));
-    expect(skipped).toContain(">Not known for this turn.</p>");
-    expect(skipped).not.toContain("snapshot");
   });
 });
 

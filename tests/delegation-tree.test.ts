@@ -39,6 +39,10 @@ describe("budget", () => {
     expect(committedCents(job("a", null))).toBe(50);
     expect(committedCents(job("a", null, { state: "delivered", spend: { usd: 0.031, mark: "reported" } }))).toBe(4);
     expect(committedCents(job("a", null, { state: "declined" }))).toBe(0);
+    // Nobody reported a cost: the job may have spent all it was allowed to, unless its chat never began.
+    expect(committedCents(job("a", null, { state: "delivered", childSessionId: "chat" }))).toBe(50);
+    expect(committedCents(job("a", null, { state: "delivered", childSessionId: "chat", spend: { usd: Number.NaN, mark: "reported" } }))).toBe(50);
+    expect(committedCents(job("a", null, { state: "cancelled", childSessionId: null }))).toBe(0);
     const day = 24 * 60 * 60 * 1000;
     const jobs = [job("a", null, { createdAt: 0 }), job("b", null, { createdAt: 0, payerAgentId: "a2" }), job("old", null, { createdAt: -day })];
     expect(decideBudget(jobs, payer, 50, 10)).toEqual({ kind: "run", committedCents: 50 });

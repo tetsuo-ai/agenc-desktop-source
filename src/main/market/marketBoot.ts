@@ -47,7 +47,7 @@ import type { PiRoomAgent } from "../../shared/piRoomAgents.js";
 import { paidRoomAgents, type AcpRoomAgent, type PaidAgentChoice } from "../../shared/paidRoomAgents.js";
 import { jobKeyLine, serveJobKeys } from "./jobKeys.js";
 import { coreJobModel, coreJobSetting } from "./coreJobEffort.js";
-import { paidJobModelNow } from "./paidJobModelNow.js";
+import { chatKeysNow, paidJobModelNow } from "./paidJobModelNow.js";
 import { paidJobModelLine } from "./paidJobModel.js";
 
 /**
@@ -1218,8 +1218,10 @@ export function createMarketHost(options: {
       const choice = paidAgent.choice();
       if (choice !== "core") return paidAgentLine(choice, paidModelChoice(rooms, choice));
       const job = paidJobModelNow(paidJobSessionEnv(), options.agencHome());
-      return paidJobModelLine(job, job && coreJobModel(job, paidCoreEffort(rooms) ?? undefined).effort);
+      return paidJobModelLine(job, job && coreJobModel(job, paidCoreEffort(rooms) ?? undefined).effort,
+        job === null ? chatKeysNow(paidJobSessionEnv(), options.agencHome()) : []);
     },
+    chatKeysOnly: () => chatKeysNow(paidJobSessionEnv(), options.agencHome()),
     // With no such key, real money's Earns and "Take jobs" are not switched on (`marketHost.ts`).
     paidJobKeyMissing: () => {
       const choice = paidAgent.choice();

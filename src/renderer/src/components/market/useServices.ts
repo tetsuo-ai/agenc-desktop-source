@@ -3,6 +3,7 @@ import type { Money, ServiceView } from "../../../../vendor/agenc-wallet/types.j
 import type { DiscoveryPage } from "../../../../vendor/agenc-wallet/discovery.js";
 import type { DiscoveryFilters } from "./ServiceFilters.js";
 import { fillServiceRow, readServiceWindow, readServicePage, refreshServiceRows, SERVICES_PAGE } from "./discoveryPages.js";
+import { keepServices, readKeptServices, type KeptPage } from "./keptServices.js";
 import { READ_GAP_MS, rereadMs } from "./readPace.js";
 import { isWindowVisible, onWindowVisibility } from "../../windowVisibility.js";
 
@@ -19,6 +20,8 @@ export const HIRE_READ_MS = 20_000;
 export const HIRE_FOLLOW_MS = 10 * 60_000;
 /** The list says how old it is once the read it shows is older than this. */
 export const HIRE_STALE_MS = 60_000;
+/** Hire opened on an old list: it says so when the new one is not there after this. */
+const AGE_AFTER_MS = 2_500;
 
 export interface ServiceSearch {
   readonly filters: DiscoveryFilters;
@@ -61,21 +64,39 @@ export interface ServiceSearch {
 
 /**
  * The first page of what is on offer with no search, per network, read before
- * Hire was opened (`warmServices`) or the last time it was shown, and when that
- * read began. Hire opens on it and reads it again in place.
+ * Hire was opened (`warmServices`), the last time it was shown, or in an
+ * earlier start of the app (`recallServices`), and when that read began. Hire
+ * opens on it and reads it again in place.
  */
-const warmPages = new Map<string, { page: DiscoveryPage; at: number }>();
+const warmPages = new Map<string, KeptPage>();
+/** The list is read every 20 s while Hire is on screen; it is written down for the next start this often. */
+const KEEP_EVERY_MS = 60_000;
+const keptAt = new Map<string, number>();
+
+function warmed(scope: string, page: KeptPage): void {
+  warmPages.set(scope, page);
+  if (page.at - (keptAt.get(scope) ?? 0) < KEEP_EVERY_MS) return;
+  keptAt.set(scope, page.at);
+  void keepServices(scope, page);
+}
+
+/** What Hire showed in an earlier start of the app, until something newer is read. */
+export async function recallServices(scope: string): Promise<void> {
+  const kept = await readKeptServices(scope);
+  if (kept !== undefined && !warmPages.has(scope)) warmPages.set(scope, kept);
+}
 
 /** For tests: forget the pages read before Hire was opened. */
 export function forgetWarmServices(): void {
   warmPages.clear();
+  keptAt.clear();
 }
 
-/** Read Hire's first page for this network before it is opened. Only reads; a failure leaves nothing. */
+/** Read Hire's first page for this network before it is opened. Only reads; a failure leaves what was there. */
 export async function warmServices(scope: string, reader?: Parameters<typeof readServicePage>[2]): Promise<boolean> {
   try {
     const at = Date.now();
-    warmPages.set(scope, { page: await readServiceWindow({}, 1, () => true, reader), at });
+    warmed(scope, { page: await readServiceWindow({}, 1, () => true, reader), at });
     return true;
   } catch {
     return false;
@@ -162,7 +183,7 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
       // Rows that could not be checked against the chain are as the site's list had them: the list is no fresher.
       if (listing === null) setReadAt((last) => (answer.unchecked && last !== null ? last : started));
       if (scope !== undefined && query.trim() === "" && Object.keys(filters).length === 0 && !answer.unchecked) {
-        warmPages.set(scope, { page: answer, at: started });
+        warmed(scope, { page: answer, at: started });
       }
       failures.current = 0;
       setError(null);
@@ -189,11 +210,14 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     const warm = enabled && first.current && scope !== undefined && query.trim() === "" && Object.keys(filters).length === 0 ? warmPages.get(scope) : undefined;
     if (warm !== undefined) {
       setResult(warm.page);
-      setReadAt(warm.at);
+      // An old list says how old it is once the read that takes its place is slow or has failed, not for a blink before it.
+      const old = Date.now() - warm.at >= HIRE_STALE_MS;
+      setReadAt(old ? null : warm.at);
+      const age = old ? setTimeout(() => setReadAt((read) => read ?? warm.at), AGE_AFTER_MS) : undefined;
       setLoading(false);
       first.current = false;
       const timer = setTimeout(() => void read(Math.max(1, warm.page.services.length), "refresh"), 0);
-      return () => { clearTimeout(timer); sequence.current++; refreshing.current = false; };
+      return () => { clearTimeout(timer); clearTimeout(age); sequence.current++; refreshing.current = false; };
     }
     setResult(null);
     setReadAt(null);

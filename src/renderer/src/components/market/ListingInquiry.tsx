@@ -1,23 +1,31 @@
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { useCallback, useEffect, useState } from "react";
-import { availabilityView, verifiedExchange, type ListingAgreement, type ListingExchangeView,
+import { availabilityView, sellerOnline, verifiedExchange, type ListingAgreement, type ListingExchangeView,
   type ListingHeartbeat, type ListingIdentity, type ListingMessage } from "../../../../vendor/agenc-wallet/listing-exchange.js";
-import { useNow } from "../../market.js";
+import { formatDuration } from "../../../../vendor/agenc-wallet/format.js";
+import { timeAgo, useNow } from "../../market.js";
 
-export function Availability({ heartbeat }: { heartbeat: ListingHeartbeat | null }) {
-  return <ProviderStatus state={availabilityView(heartbeat, useNow(1000))} />;
+/**
+ * Whether the seller's computer is there, in one line. The report counts that was read for this service itself; without
+ * one, the time that the list of services has. `lastReport` null: no report is on file. Undefined: nobody has asked yet.
+ */
+export function Availability({ heartbeat, lastReport }: { heartbeat: ListingHeartbeat | null; lastReport?: number | null | undefined }) {
+  return <SellerStatus heartbeat={heartbeat} lastReport={lastReport} now={useNow(10_000)} />;
 }
 
-function ProviderStatus({ state }: { state: ReturnType<typeof availabilityView> }) {
-  return <section className="market-provider-status" aria-label="Provider availability">
-    <span>{state.status === "available" ? "Provider available for jobs" : "It has not said whether it takes jobs now"}</span>
-    {state.ageSeconds !== null && <p className="market-inline market-label market-provider-times">
-      <span>Heartbeat <time>{state.ageSeconds}s ago</time></span>
-      {state.roomChecked !== null && <span>Room checked <time>{new Date(state.roomChecked).toLocaleTimeString()}</time></span>}
-      {state.expires !== null && <span>Expires <time>{new Date(state.expires).toLocaleTimeString()}</time></span>}
-      {state.estimatedStart !== null && <span>Estimated start <time>{new Date(state.estimatedStart).toLocaleTimeString()}</time></span>}
-    </p>}
+function SellerStatus({ heartbeat, lastReport, now }: { heartbeat: ListingHeartbeat | null; lastReport?: number | null | undefined; now: number }) {
+  const seen = heartbeat?.issued ?? lastReport;
+  const ready = availabilityView(heartbeat, now).status === "available";
+  return <section className="market-provider-status" aria-label="Seller status">
+    {ready ? <OnlineNow>{`Online now, starts within ${formatDuration(heartbeat!.startSeconds)}`}</OnlineNow>
+      : sellerOnline(seen, now) ? <OnlineNow />
+      : <span>{seen === undefined ? "It has not said whether it takes jobs now"
+        : seen === null ? "No sign of the seller being online in the last 7 days" : `Last seen online ${timeAgo(seen, now)}`}</span>}
   </section>;
+}
+
+export function OnlineNow({ children = "Online now" }: { children?: string }) {
+  return <span className="market-online">{children}</span>;
 }
 
 export interface InquiryClient {
@@ -29,6 +37,8 @@ interface InquiryProps {
   address?: string;
   client: InquiryClient;
   snapshot?: ListingHeartbeat | null;
+  /** When the list last saw the seller's computer, shown until its own report is read. */
+  lastReport?: number | null | undefined;
   /** The service can be hired where this is shown. Questions being off must never read as "cannot be hired". */
   hireable?: boolean;
   onSelect?: (agreement: ListingAgreement | undefined) => void;
@@ -39,7 +49,7 @@ export function ListingInquiry(props: InquiryProps) {
   return <InquiryForm key={[identity.listing, identity.version, identity.provider, address].join("/")} {...props} />;
 }
 
-function InquiryForm({ identity, client, address, snapshot, hireable, onSelect }: InquiryProps) {
+function InquiryForm({ identity, client, address, snapshot, lastReport, hireable, onSelect }: InquiryProps) {
   const [view, setView] = useState<ListingExchangeView>();
   const [question, setQuestion] = useState("");
   const [reply, setReply] = useState("");
@@ -69,7 +79,7 @@ function InquiryForm({ identity, client, address, snapshot, hireable, onSelect }
   const availability = availabilityView(view?.heartbeat?.message ?? null, now);
   return <section className="market-inquiry" aria-label="Listing inquiries">
     {/* Keep the listing's times while the exchange is unavailable. Only a verified heartbeat can enable questions. */}
-    <ProviderStatus state={!view && snapshot ? availabilityView(snapshot, now) : availability} />
+    <SellerStatus heartbeat={view ? view.heartbeat?.message ?? null : snapshot ?? null} lastReport={view ? lastReport ?? null : lastReport} now={now} />
     <div className="market-inline">
       <button type="button" className="market-button" onClick={() => reload(n => n + 1)} disabled={busy}>Refresh provider replies</button>
       {availability.status === "available" && !availability.inquiries &&

@@ -5,7 +5,7 @@
  * deadline would have paid them for nothing. The wallet never needed the delivery to send a turn-down or a change
  * request: the lock was the panel's. The job's card and a chat say the same words, from here.
  */
-import { unreadableDeliveryWords, type JobView } from "../vendor/agenc-wallet/types.js";
+import { deliveryLackWords, unreadableDeliveryWords, type JobView } from "../vendor/agenc-wallet/types.js";
 
 /** What a buyer decides on when nothing can be read for a delivery (the owner's brief, word for word). */
 export const UNREAD_DECISION = "Nothing can be read for this delivery: only its fingerprint was recorded.";
@@ -44,14 +44,15 @@ export function unreadChatWords(can: readonly unknown[], mismatch = false): stri
 }
 
 /**
- * The warning for a delivery every source says is absent. Null for any other delivery: one the wallet could
- * only not reach (unknown) is never called unreadable, and one it read is fine. The same words go to the job card, the
- * chat and the notification.
+ * The warning for a delivery every source says is absent, and for one that was read and does not hold what was asked for
+ * (`JobView.deliveryLack`: it only says that the work was not done, or has no link to the pull request). Null for any other
+ * delivery: one the wallet could only not reach (unknown) is never called unreadable. The same words go to the job card,
+ * the chat and the notification.
  */
-export function deliveryReadWarning(job: Pick<JobView, "role" | "status" | "deliveryRead" | "autoApproveAt" | "terms" | "finalMissingFile">): string | null {
-  if (job.role !== "buying" || job.status !== "delivered" || job.terms?.contest || job.finalMissingFile || job.deliveryRead?.state !== "unreadable" ||
-      job.autoApproveAt === null) return null;
-  return unreadableDeliveryWords(job.autoApproveAt);
+export function deliveryReadWarning(job: Pick<JobView, "role" | "status" | "deliveryRead" | "deliveryLack" | "autoApproveAt" | "terms" | "finalMissingFile">): string | null {
+  if (job.role !== "buying" || job.status !== "delivered" || job.terms?.contest || job.finalMissingFile) return null;
+  if (job.deliveryLack) return deliveryLackWords(job.deliveryLack, job.autoApproveAt);
+  return job.deliveryRead?.state === "unreadable" && job.autoApproveAt !== null ? unreadableDeliveryWords(job.autoApproveAt) : null;
 }
 
 /** Older wallets report the omission without names. */

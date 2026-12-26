@@ -96,11 +96,13 @@ const WALLET = String.raw`
   const calls = [];
   window.slow = 0;
   window.offline = false;
+  /** The marketplace's list cannot be read, while the wallet itself answers. */
+  window.away = false;
   const bridge = { ...mock,
     marketCall: async (method, params) => {
       calls.push(method);
       if (window.slow) await settle(window.slow);
-      if (window.offline) return { ok: false, error: { code: "NETWORK", message: "The network cannot be reached." } };
+      if (window.offline || (window.away && method === "market.find")) return { ok: false, error: { code: "NETWORK", message: "The network cannot be reached." } };
       return mock.marketCall(method, params);
     },
   };
@@ -182,6 +184,35 @@ const OFFLINE = String.raw`
   })();
 `;
 
+const KEPT = String.raw`
+  import { forgetWarmServices, recallServices } from "./src/renderer/src/components/market/useServices.ts";
+  import { readKeptServices } from "./src/renderer/src/components/market/keptServices.ts";
+
+  window.__RESULT = (async () => {
+    await window.agenc.marketSetNetwork("mainnet");
+    out.read = await warmServices("mainnet");
+    // It is written down behind the read.
+    let kept;
+    for (let tries = 0; kept === undefined && tries < 100; tries++) { await settle(20); kept = await readKeptServices("mainnet"); }
+    out.kept = kept?.page.services.length ?? 0;
+    // A new start: the app remembers nothing, the disk does, and the marketplace is away.
+    forgetWarmServices();
+    window.away = true;
+    await recallServices("mainnet");
+    mount(React.createElement(MarketPane));
+    await settle(400);
+    document.getElementById("market-tab-hire").click();
+    await settle(40);
+    const hire = document.getElementById("market-place-hire");
+    out.names = [...hire.querySelectorAll(".market-services .market-service")].map(text).filter(Boolean).length;
+    out.skeleton = hire.querySelector(".market-skeleton") !== null;
+    await settle(600);
+    out.warning = text(hire.querySelector(".market-warn"));
+    out.still = [...hire.querySelectorAll(".market-services .market-service")].map(text).filter(Boolean).length;
+    return out;
+  })();
+`;
+
 describe("Market read before it is opened", () => {
   it("opens on what was read, without the wait line, and reads it again in place", async () => {
     const result = await runPage("warm", WALLET + WARM);
@@ -204,6 +235,16 @@ describe("Market read before it is opened", () => {
     const result = await runPage("cold", WALLET + COLD);
     expect(result.opened).toMatchObject({ waiting: "opening market", nav: false });
     expect(result.later).toMatchObject({ waiting: null, nav: true });
+  }, 60_000);
+
+  it("opens Hire on the list of an earlier start when the marketplace is away", async () => {
+    const result = await runPage("kept", WALLET + KEPT);
+    expect(result.read).toBe(true);
+    expect(result.kept).toBeGreaterThan(0);
+    expect(result.names).toBe(result.kept);
+    expect(result.skeleton).toBe(false);
+    expect(String(result.warning)).toContain("Try again");
+    expect(result.still).toBe(result.kept);
   }, 60_000);
 
   it("offline it keeps nothing, and the panel opens as it does without it", async () => {

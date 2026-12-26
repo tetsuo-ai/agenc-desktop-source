@@ -2,7 +2,7 @@
 // asks for it. The profiles are written here by runs that begin the way 0.1.38 began with an agent chosen: with one
 // question to secure storage before the app is ready. Every secret is invented.
 import { spawnSync } from "node:child_process";
-import { createCipheriv, pbkdf2Sync } from "node:crypto";
+import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -250,6 +250,29 @@ describe("after the update from 0.1.38 on a Mac", () => {
     expect(readFileSync(join(folder, "wallet", "unlock.json"), "utf8")).toBe(sealed);
     expect(run.host.state.locked).toEqual({ earlierKey: true });
     expect(run.keystore.decryptProviderKeys()).toEqual({ DEEPSEEK_API_KEY: providerKey });
+    await run.quit();
+  }, 60_000);
+
+  it("says that the wallet stays locked, also when AgenC's own key makes noise of its secret", async () => {
+    const folder = profile(), keychain = new MacKeychain();
+    let run = await wrongStart(folder, keychain);
+    expect(await run.openWallet()).toBe("made");
+    run.keystore.setProviderKey("DEEPSEEK_API_KEY", providerKey);
+    await run.quit();
+    // A secret of another wallet, sealed with the other entry. One in about 256 does not end in an error with the wrong key.
+    const own = keychain.password(APP_ENTRY), other = keychain.password(EARLY_ENTRY);
+    let sealed = "";
+    for (let tries = 0; sealed === "" && tries < 20_000; tries++) {
+      const next = sealWith(other, randomBytes(32).toString("base64"));
+      try { openWith(own, next); sealed = next.toString("base64"); } catch { /* as nearly all */ }
+    }
+    expect(sealed).not.toBe("");
+    const file = join(folder, "wallet", "unlock.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), sealed }));
+    run = await startApp(folder, keychain);
+    await run.openWallet();
+    expect(await run.host.openEarlierKey()).toEqual({ ok: true, wallet: "locked", opened: 1, locked: 0 });
+    expect(JSON.parse(readFileSync(file, "utf8")).sealed).toBe(sealed);
     await run.quit();
   }, 60_000);
 

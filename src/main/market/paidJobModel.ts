@@ -76,6 +76,17 @@ function servedByThem(provider: string, input: PaidJobModelInput): boolean {
 const forPaidJobs = (provider: string, input: PaidJobModelInput): boolean =>
   !NOT_FOR_PAID_JOBS.has(provider) && !servedByThem(provider, input);
 
+/**
+ * The providers whose API key is there and is not used for paid jobs, by the names Settings shows: somebody whose only
+ * key is one of these is not told to add a key as if there was none. A GitHub token may be there for git alone, so it
+ * is not named.
+ */
+export function keysForChatsOnly(input: PaidJobModelInput): string[] {
+  return PROVIDER_ENV_GROUPS.map((group) => group.provider)
+    .filter((provider) => provider !== "github" && hasKeyFor(provider, input.env) && !forPaidJobs(provider, input))
+    .map(providerName);
+}
+
 /** Grok's composer models run through the seller's Grok Build sign-in, not an API key. */
 const SIGN_IN_MODEL = /^(grok\/)?grok-composer/i;
 
@@ -125,10 +136,17 @@ function shownModel(model: string): string {
  */
 export const PAID_JOB_KEY_MISSING = `For paid jobs, add an API key for AgenC in Settings > Providers or use a connected agent’s own login. In Settings > Market, choose Claude Code, Codex, Grok Build, OpenCode, Hermes, Antigravity, Pi or ${DSH_HARNESS.label}.`;
 
+/** The same, for somebody who has keys that are for their own chats only (`keysForChatsOnly`). */
+export function paidJobKeyMissingWords(chatsOnly: readonly string[]): string {
+  if (chatsOnly.length === 0) return PAID_JOB_KEY_MISSING;
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(chatsOnly);
+  return `Your ${names} ${chatsOnly.length === 1 ? "API key is" : "API keys are"} for your own chats only. ${PAID_JOB_KEY_MISSING.replace("add an API key", "add another provider’s API key")}`;
+}
+
 /** One plain sentence for Settings > Market and the seller's services. */
-export function paidJobModelLine(choice: PaidJobModel | null, effort?: PaidEffort | null): string {
+export function paidJobModelLine(choice: PaidJobModel | null, effort?: PaidEffort | null, chatsOnly: readonly string[] = []): string {
   if (choice === null) {
-    return PAID_JOB_KEY_MISSING;
+    return paidJobKeyMissingWords(chatsOnly);
   }
   const name = providerName(choice.provider), how = effort ? `, ${effortWords(effort)}` : "";
   return choice.model === null

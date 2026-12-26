@@ -331,7 +331,7 @@ function ProviderQuestions({ service, agents, preferred, inquiryFor, selected }:
     }).catch(() => {});
     return () => { active = false; };
   }, [service.listing, identity]);
-  if (!identity || !client || !buyer) return <Availability heartbeat={service.availability?.heartbeat ?? null} />;
+  if (!identity || !client || !buyer) return <Availability heartbeat={service.availability?.heartbeat ?? null} lastReport={service.lastReport} />;
   return <div className="market-inquiries">
     {agents.length > 1 && <div className="market-field market-field-row">
       <span>Inquiry account</span>
@@ -348,7 +348,7 @@ function ProviderQuestions({ service, agents, preferred, inquiryFor, selected }:
       }}>{enabled ? "Accept public questions" : "Pause new questions"}</button>)}
       {saved && <p className="market-muted" role="status">{saved}</p>}
     </div>}
-    <ListingInquiry identity={identity} address={buyer.address} client={client} snapshot={service.availability?.heartbeat}
+    <ListingInquiry identity={identity} address={buyer.address} client={client} snapshot={service.availability?.heartbeat} lastReport={service.lastReport}
       hireable={hireable(service)} onSelect={selected} />
   </div>;
 }

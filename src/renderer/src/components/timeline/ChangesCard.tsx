@@ -45,12 +45,11 @@ export function ChangesCard({ part, turn, loadDiff, embedded = false, cwd }: {
   const diff = lazy && fetched?.state === "ready" ? fetched.diff ?? undefined : part.diff;
   const patch = useMemo(() => selected && changedFilePatch({ diff }, selected), [diff, selected]);
   const waiting = lazy && selected !== undefined && fetched?.state !== "ready";
-  // The chat look: no word on where the list came from, and plain words when it is not known.
+  // The chat look: no word on where the list came from.
   const look = motionEnabled();
   return <section className={embedded ? "tl-job-files" : "tl-part tl-changes"} aria-label="Changed files">
     {!embedded && <header className="tl-head"><strong>Changes</strong>{!look && <span className="tl-muted">{part.from === "tools" ? "from tool calls" : "from a workspace snapshot"}</span>}</header>}
-    {part.skipped ? <p className="tl-empty">{look ? "Not known for this turn." : "The workspace snapshot was not available for this turn, so its changes are not known."}</p>
-      : part.files.length === 0 ? <p className="tl-empty">No changed files reported.</p> : <ul className="tl-files">
+    {part.files.length === 0 ? <p className="tl-empty">No changed files reported.</p> : <ul className="tl-files">
       {part.files.map(file => <li key={file.path}><button type="button" className="tl-file" aria-expanded={open === file.path} aria-controls={panelId} onClick={() => setOpen(open === file.path ? null : file.path)}>
         <span className="tl-path" title={file.path}>{approvalPath(file.path, cwd)}</span><span className="tl-muted">{file.op}</span>
         {file.binary ? <span className="tl-muted">binary</span> : file.linesUnknown ? null : <>

@@ -254,6 +254,59 @@ it("counts a long delivery as read only from its first part to its last, before 
   expect(asks.at(-1)).toMatchObject({ kind: "pay" });
 });
 
+describe("a delivery that only says that the work was not done", () => {
+  const text = "I'm sorry, but I can't assist with that request.", hash = createHash("sha256").update(text).digest("hex");
+  const declined = { result: { verified: true, text, files: [], hash }, deliveryLack: "declined" } as unknown as Partial<JobView>;
+  const words = /^"Haiku" was delivered, but the delivery only says that the work was not done\. Turn it down, or it is paid all the same\. Without a decision 1\.00 USDC is paid by itself on .+\.$/;
+  const answers = async (_: Desk, method: string) => method === "jobs.get" ? { job: job("delivered", END, declined) }
+    : method === "jobs.delivery" ? { result: { verified: true, text, files: [], hash, textTruncated: false } } : method === "jobs.reviewRecord" ? { quote: { id: "q", canPay: true } } : { jobs: [] };
+
+  it("is told as that, and the question is whether it goes back", async () => {
+    const { see, said, asks } = desk();
+    see(job("delivered", END, declined));
+    await settled();
+    expect(said).toEqual([expect.stringMatching(words)]);
+    expect(asks).toMatchObject([{ kind: "turn_down", data: { reason: "This delivery only says that the work was not done." } }]);
+    // The next look brings nothing new.
+    see(job("delivered", END, declined));
+    await settled();
+    expect(said).toHaveLength(1);
+    expect(asks).toHaveLength(1);
+  });
+
+  it("is told so too when its text was read only after the delivery was known, in place of the question about paying", async () => {
+    const { see, said, asks } = desk();
+    see(job("delivered", END));
+    await settled();
+    expect(asks).toMatchObject([{ kind: "pay" }]);
+    see(job("delivered", END, declined));
+    await settled();
+    expect(said.at(-1)).toMatch(words);
+    expect(asks.at(-1)).toMatchObject({ kind: "turn_down" });
+    expect(asks).toHaveLength(2);
+  });
+
+  it("is never paid by the bot alone, whatever its limits are", async () => {
+    const called: string[] = [];
+    const { desk: d, asks } = desk(async (made, method) => { called.push(method); return answers(made, method); });
+    d.ctx = { ...d.ctx, limits: async () => ({ state: "on", limits: { buy: { payAlone: true } } }) as never };
+    expect(await d.read("order-1", 1, CALL)).toMatchObject({ ok: true, text: expect.stringMatching(words), data: { delivery: { text } } });
+    expect(await d.pay("order-1", "")).toMatchObject({ ok: true, data: { state: "asked" } });
+    expect(asks.at(-1)).toMatchObject({ kind: "pay" });
+    expect(called).not.toContain("jobs.approve");
+  });
+
+  it("is forgotten when a new delivery comes", async () => {
+    const { desk: d, see, asks } = desk();
+    see(job("delivered", END, declined));
+    await settled();
+    see(job("delivered", END + MINUTE, read()));
+    await settled();
+    expect(d.order("order-1").declined).toBeUndefined();
+    expect(asks.at(-1)).toMatchObject({ kind: "pay" });
+  });
+});
+
 it("shows every word of a delivery with many emoji before the bot may pay alone", async () => {
   // An emoji is one sign and takes two units or more. Parts were cut by signs and shortened by units, so the end of each was missing.
   const posts = Array.from({ length: 400 }, (_, i) => `Post ${i + 1}: \u{1F950}\u{1F35E}\u{2615}\u{FE0F}\u{1F469}\u{200D}\u{1F373} fresh bread, code BREAD${i + 1}.`), text = posts.join("\n");

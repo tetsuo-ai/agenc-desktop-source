@@ -82,8 +82,8 @@ it("pages the public catalog with custody disabled, then binds a buyer-selected 
       }
       out.count = document.querySelectorAll("section > ul > li").length;
       out.missingFromLive = !!button("Poem 50");
-      button("Poem 0").click(); await waitFor(() => document.body.innerText.includes("Room checked"));
-      out.available = document.querySelector('[aria-label="Provider availability"]').innerText;
+      button("Poem 0").click(); await waitFor(() => document.body.innerText.includes("Online now"));
+      out.available = document.querySelector('[aria-label="Seller status"]').innerText;
       button("Available tasks").click(); await waitFor(() => button("Check worker eligibility"));
       button("Check worker eligibility").click();
       out.custodyCalls = custodyCalls;
@@ -118,8 +118,7 @@ it("pages the public catalog with custody disabled, then binds a buyer-selected 
   expect(result.error).toBeUndefined();
   expect(result).toMatchObject({ count: 301, missingFromLive: true, custodyCalls: 0, approved: true });
   expect(result.task).toBeTruthy();
-  expect(result.available).toMatch(/Heartbeat \d+s ago.*Room checked/s);
-  expect(result.available).toMatch(/Expires.*Estimated start/s);
+  expect(result.available).toMatch(/^Online now, starts within /);
   expect(result.card).toContain(result.digest);
   expect(result.card).toMatch(/Pays and reviews\s*MainWallet1111/);
   expect(result.card).toContain("Text format");

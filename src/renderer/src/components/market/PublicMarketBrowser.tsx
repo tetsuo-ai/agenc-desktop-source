@@ -57,7 +57,7 @@ export function PublicMarketBrowser({ readServices, readTasks, readInquiries, on
         <button type="button" onClick={() => select(row.listing)}>{row.name}</button> {formatMoney(row.price)}
         {selected === row.listing && (detailError ? <p role="alert">{detailError}</p> : detail?.listing === selected ? <>
           <ServiceDetails service={detail} inquiries={publicClient && detail.availability &&
-            <ListingInquiry identity={detail.availability.identity} client={publicClient} snapshot={detail.availability.heartbeat}
+            <ListingInquiry identity={detail.availability.identity} client={publicClient} snapshot={detail.availability.heartbeat} lastReport={detail.lastReport}
               hireable={hireable(detail)} />} />
           {detail.availability?.heartbeat?.inquiries && onAskProvider &&
             <button onClick={() => onAskProvider(detail)}>Connect to ask the provider</button>}

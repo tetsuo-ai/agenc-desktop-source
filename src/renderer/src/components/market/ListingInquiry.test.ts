@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { buttonNamed, installMiniDom, MiniEvent } from "../../../../../tests/helpers/mini-dom.js";
 import * as exchange from "../../../../vendor/agenc-wallet/listing-exchange.js";
 import { marketCall } from "../../market.js";
-import { ListingInquiry } from "./ListingInquiry.js";
+import type { ServiceView } from "../../../../vendor/agenc-wallet/types.js";
+import { Availability, ListingInquiry } from "./ListingInquiry.js";
 
 const OFF = "Public questions are off.";
 const STILL_HIRE = "You can still hire.";
@@ -14,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps the inquiry account, live provider times and replies together in the hire card", async () => {
+it("keeps the inquiry account, the seller's sign and the replies together in the hire card", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const dom = installMiniDom();
   const { createMockMarket } = await import("../../devMockMarket.js");
@@ -49,20 +50,14 @@ it("keeps the inquiry account, live provider times and replies together in the h
     await act(async () => { buttonNamed(dom, "Hire")!.dispatchEvent(new MiniEvent("click")); });
     const form = document.querySelector(".market-hire-form")!;
     const card = form.querySelector(".market-service-details")!;
-    expect(document.querySelectorAll('[aria-label="Provider availability"]')).toHaveLength(1);
-    expect(card.textContent).toContain("Provider available");
+    expect(document.querySelectorAll('[aria-label="Seller status"]')).toHaveLength(1);
+    expect(card.textContent).toContain("Online now, starts within 5 minutes");
     expect(card.textContent).not.toContain("It has not said whether it takes jobs now");
     expect(card.textContent).toContain(`${OFF} ${STILL_HIRE}`);
     expect(card.textContent).not.toContain("not taking new inquiries");
-    expect(card.querySelector(".market-provider-times")!.querySelectorAll("time")).toHaveLength(4);
-    expect(card.textContent).toContain("Heartbeat 62s ago");
-    for (const ms of [message.roomChecked, message.expires, issued + 300_000])
-      expect(card.textContent).toContain(new Date(ms).toLocaleTimeString());
     const refresh = buttonNamed(dom, "Refresh provider replies")!;
     expect(card.contains(refresh)).toBe(true);
     expect(refresh.matches(".market-button")).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    expect(card.textContent).toContain("Heartbeat 67s ago");
     expect(read).toHaveBeenCalledTimes(1);
     await act(async () => { refresh.dispatchEvent(new MiniEvent("click")); });
     expect(read).toHaveBeenCalledTimes(2);
@@ -75,12 +70,19 @@ it("keeps the inquiry account, live provider times and replies together in the h
     expect(card.textContent).not.toContain(STILL_HIRE);
     expect(card.contains(buttonNamed(dom, "Accept public questions")!)).toBe(true);
     expect(card.contains(buttonNamed(dom, "Pause new questions")!)).toBe(true);
+    // Its report holds for two minutes, and the seller counts as online for five. After that the time is told.
+    await act(async () => { await vi.advanceTimersByTimeAsync(70_000); });
+    expect(card.textContent).toContain("Online now");
+    expect(card.textContent).not.toContain("starts within");
+    await act(async () => { await vi.advanceTimersByTimeAsync(230_000); });
+    expect(card.textContent).not.toContain("Online now");
+    expect(card.textContent).toContain("Last seen online 6 minutes ago");
   } finally {
     await act(async () => root.unmount());
   }
 });
 
-it("keeps the public listing times inside the card on a failed read without enabling questions", async () => {
+it("keeps the seller's own sign inside the card on a failed read without enabling questions", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   const dom = installMiniDom();
   const { document } = dom;
@@ -105,7 +107,7 @@ it("keeps the public listing times inside the card on a failed read without enab
     await act(async () => { buttonNamed(dom, service.name)!.dispatchEvent(new MiniEvent("click")); });
     const card = document.querySelector(".market-service-details")!;
     expect(card.textContent).toContain("Could not verify the provider exchange.");
-    expect(card.textContent).toContain("Heartbeat 12s ago");
+    expect(card.textContent).toContain("Online now, starts within a minute");
     expect(document.body.textContent).not.toContain("Send public question");
     expect(readInquiries).toHaveBeenCalledTimes(1);
   } finally {
@@ -186,11 +188,52 @@ it.each([true, false, null])("only a current heartbeat can open or close inquiri
     expect(document.body.textContent.includes(closed)).toBe(inquiries === false);
     expect(document.body.textContent.includes("Send public question")).toBe(inquiries === true);
     await act(async () => { await vi.advanceTimersByTimeAsync(148_000); });
-    expect(document.body.textContent).toContain("It has not said whether it takes jobs now");
-    if (inquiries !== null) expect(document.body.textContent).toContain("Heartbeat 148s ago");
+    expect(document.body.textContent).toContain(inquiries === null ? "No sign of the seller being online in the last 7 days" : "Online now");
+    expect(document.body.textContent).not.toContain("starts within");
     expect(document.body.textContent).not.toContain(closed);
     expect(document.body.textContent).not.toContain("Send public question");
     expect(client.post).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("says under a service that its seller is online only while the last report is fresh", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const { document } = installMiniDom();
+  const { createRoot } = await import("react-dom/client");
+  const { ServiceMeta } = await import("./ServiceDetails.js");
+  const root = createRoot(document.body.appendChild(document.createElement("div")) as unknown as Element);
+  const now = Date.now();
+  const line = async (lastReport?: number | null) => {
+    await act(async () => root.render(createElement(ServiceMeta, { key: String(lastReport), service: {
+      record: "unavailable", deliverySecs: 3600, ...(lastReport !== undefined && { lastReport }) } as unknown as ServiceView })));
+    return document.body.textContent;
+  };
+  try {
+    for (const lastReport of [undefined, null, now - 18 * 3_600_000]) expect(await line(lastReport)).toBe("delivers within an hour");
+    expect(await line(now - 60_000)).toBe("Online now \u00b7 delivers within an hour");
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(document.body.textContent).toBe("delivers within an hour");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("tells in the opened service when the seller was last there, also before its own report is read", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const { document } = installMiniDom();
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.body.appendChild(document.createElement("div")) as unknown as Element);
+  const words = async (lastReport?: number | null) => {
+    await act(async () => root.render(createElement(Availability, { heartbeat: null, lastReport })));
+    return document.body.textContent;
+  };
+  try {
+    expect(await words(Date.now() - 60_000)).toBe("Online now");
+    expect(await words(Date.now() - 18 * 3_600_000)).toBe("Last seen online 18 hours ago");
+    expect(await words(null)).toBe("No sign of the seller being online in the last 7 days");
+    expect(await words(undefined)).toBe("It has not said whether it takes jobs now");
   } finally {
     await act(async () => root.unmount());
   }

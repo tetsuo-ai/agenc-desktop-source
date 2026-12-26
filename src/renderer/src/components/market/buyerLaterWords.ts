@@ -10,11 +10,11 @@
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { creditAmount } from "../../../../shared/usdcCredits.js";
 import { USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
-import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
+import { DELIVERY_LACK_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { marketDollars } from "../../market.js";
 
 /** Only the wallet's verified state can turn a buyer's yes into a posted job. */
-export function buyerLaterWords(job: (Pick<JobView, "kind" | "title" | "status" | "price" | "result" | "turnDown" | "requiredFileNotice"> &
+export function buyerLaterWords(job: (Pick<JobView, "kind" | "title" | "status" | "price" | "result" | "turnDown" | "requiredFileNotice" | "deliveryLack"> &
   { publicationVerified?: boolean; statusText?: string }) | undefined): string | null {
   if (job === undefined) return null;
   if (job.requiredFileNotice) return job.requiredFileNotice;
@@ -33,6 +33,7 @@ export function buyerLaterWords(job: (Pick<JobView, "kind" | "title" | "status" 
     case "working":
       return request ? `${start} Someone took it and is working on it.` : `${start} ${jobTitle(job.title)} is working on it.`;
     case "delivered":
+      if (job.deliveryLack) return `${start} ${DELIVERY_LACK_WORDS[job.deliveryLack]} Open the job to decide.`;
       return `${start} ${request ? "It was taken and delivered." : `${jobTitle(job.title)} delivered it.`} Waiting for you to approve it.`;
     case "changes_requested":
       return `${start} ${request ? "It was taken and delivered." : `${jobTitle(job.title)} delivered it.`} You asked for changes.`;

@@ -89,9 +89,7 @@ export interface ChangesPart {
   /** Step ID for each retained apply_patch file section, in diff order. */
   readonly sectionSteps?: readonly string[];
   readonly from: "tools" | "checkpoint";
-  /** Snapshot only: Core could not compare the folder; unavailable, not "no changes". */
-  readonly skipped?: boolean;
-  /** Snapshot only: Core's note on what the comparison leaves out. */
+  /** What this list may leave out: Core's note on its comparison, or that Core could not make one. */
   readonly note?: string;
   /** Snapshot only: the main process holds the diff; it is read per file. */
   readonly diffAvailable?: boolean;
@@ -478,13 +476,15 @@ function inFolder(path: string, cwd: string | undefined): string {
  * and it would hand another call's edit of the same file to this step.
  */
 function changesFor(changes: ChangesPart, paths: readonly string[], cwd: string | undefined): ChangesPart | null {
-  if (changes.from !== "checkpoint" || changes.skipped === true) return null;
+  if (changes.from !== "checkpoint") return null;
   const named = new Set(paths.map((path) => inFolder(path, cwd)));
   const files = changes.files.filter((file) => named.has(inFolder(file.path, cwd)));
   // Core's note is about the whole comparison: the turn's own Changes card says it once.
   const { note: _note, ...turn } = changes;
   return files.length === 0 ? null : { ...turn, id: `${changes.id}:step`, files };
 }
+
+const NOT_COMPARED = "Files that commands changed may be missing here.";
 
 const CHECKPOINT_OP: Readonly<Record<TurnChangesInfo["files"][number]["op"], ChangedFile["op"]>> = {
   created: "add",
@@ -494,10 +494,12 @@ const CHECKPOINT_OP: Readonly<Record<TurnChangesInfo["files"][number]["op"], Cha
 
 /**
  * Core's workspace snapshot of the turn (turn.changes.v1). It sees shell
- * edits too, so it is preferred over the list built from tool calls.
+ * edits too, so it is preferred over the list built from tool calls. Null
+ * when it names no file: nothing changed, or Core could not compare the
+ * folder (`skipped`: too many or too large files).
  */
 function checkpointChangesPart(turnId: string, changes: TurnChangesInfo): ChangesPart | null {
-  if (changes.files.length === 0 && changes.skipped !== true) return null;
+  if (changes.files.length === 0) return null;
   return {
     type: "changes",
     id: `changes-${turnId}`,
@@ -507,10 +509,11 @@ function checkpointChangesPart(turnId: string, changes: TurnChangesInfo): Change
       removed: file.removed,
       op: CHECKPOINT_OP[file.op],
       ...(file.binary === true ? { binary: true } : {}),
+      // Core names a file too large to compare without its lines: "+0 −0" would read as unchanged.
+      ...(file.binary !== true && file.added === 0 && file.removed === 0 ? { linesUnknown: true as const } : {}),
     })),
     from: "checkpoint",
     turnId,
-    ...(changes.skipped === true ? { skipped: true } : {}),
     ...(changes.note !== undefined ? { note: changes.note } : {}),
     ...(changes.hasDiff === true ? { diffAvailable: true } : {}),
     ...(changes.diffTruncated === true ? { diffTruncated: true } : {}),
@@ -1003,9 +1006,13 @@ function buildTurn(
   const reopened = snapshotTurnFor(extras, turnIdentities(span, user));
   parts.push(...snapshotPlanParts(id, reopened, todo !== null, plans.length > 0));
   // Core's workspace comparison: as this app saw it (it may hold the diff), or as Core recorded it.
-  const checkpoint = extra?.changes !== undefined ? checkpointChangesPart(extra.turnId ?? id, extra.changes)
-    : reopened?.turn.changes !== undefined ? checkpointChangesPart(reopened.turn.turnId, reopened.turn.changes) : null;
-  const changes = checkpoint ?? changesPart(id, tools);
+  const compared = extra?.changes ?? reopened?.turn.changes;
+  const checkpoint = compared === undefined ? null
+    : checkpointChangesPart(extra?.changes !== undefined ? extra.turnId ?? id : reopened!.turn.turnId, compared);
+  const edits = checkpoint === null ? changesPart(id, tools) : null;
+  // Without a comparison the edits this app saw stand. What a command changed is not known then.
+  const partial = compared?.skipped === true && tools.some((item) => stepKindOf(item.toolName) === "command");
+  const changes = checkpoint ?? (edits !== null && partial ? { ...edits, note: NOT_COMPARED } : edits);
   if (changes !== null) {
     // A reopened edit step that only names its files shows the turn's change for them.
     for (let index = 0; index < parts.length; index += 1) {

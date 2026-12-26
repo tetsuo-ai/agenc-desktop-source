@@ -1,5 +1,5 @@
 {
- "sourceCommit": "bcc24e1dbbce67e93dad7ac39a7beae869a90e8c",
+ "sourceCommit": "6c5af70728de70b614148b1c0ac4ac115a6ae76b",
  "providers": {
   "grok": {
    "name": "xAI Grok",
@@ -902,8 +902,8 @@
    ],
    "models": {
     "listed": [
-     "MiniMax-M3",
      "MiniMax-M4",
+     "MiniMax-M3",
      "MiniMax-M4-Highspeed",
      "MiniMax-M3.1-Flash",
      "MiniMax-M2.7",

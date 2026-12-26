@@ -104,6 +104,8 @@ export interface Order {
    * `last`: it does not go back any more, so the owner has to turn it down.
    */
   short?: { at: number; files: string; last?: true };
+  /** The delivery only says that the work was not done. The owner is asked whether it goes back, and the bot never pays it alone. */
+  declined?: true;
   /** The stars it got. They are given once. */
   rated?: number;
   /** A contest: the ids of its deliveries in the order they came, each keeps its number, and how many can be chosen now. */
