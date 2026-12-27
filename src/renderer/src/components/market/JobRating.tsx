@@ -1,10 +1,11 @@
 import { shownWords } from "../../../../shared/strangersWords.js";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { RatingQuote } from "../../../../vendor/agenc-wallet/money-operations.js";
 import { Dollars, SolDetails } from "./DollarsFirst.js";
-import { MarketSelect, focusOnLoss, useFocusBack } from "./parts.js";
+import { MarketSelect, focusOnLoss, plural, useFocusBack } from "./parts.js";
 
 const STAR_CHOICES = ["1", "2", "3", "4", "5"].map((n) => ({ value: n, label: n }));
+const REVIEW_MAX = 2000;
 /** Said before the person publishes: a review is read by everyone, not only the seller. */
 export const PUBLIC_REVIEW_LINE = "Your review is public. Market signs it with the address that paid and publishes it.";
 
@@ -28,6 +29,7 @@ export function reputationWords(reputation: { before: number; after: number }): 
 
 export function JobRating({ quote, actualStars, reputation, onQuote, onRate, onReview, review, pending }: Props) {
   const [text, setText] = useState("");
+  const space = useId();
   const [stars, setStars] = useState(5);
   const [score, setScore] = useState(5);
   const [prepared, setPrepared] = useState<RatingQuote>();
@@ -82,7 +84,9 @@ export function JobRating({ quote, actualStars, reputation, onQuote, onRate, onR
       : <form className="market-inquiry-form" onSubmit={e => { e.preventDefault(); onReview(stars, text.trim()); }}>
         <label className="market-field market-field-row">Review stars <MarketSelect ariaLabel="Review stars" value={String(stars)}
           options={STAR_CHOICES} onChange={value => setStars(Number(value))} /></label>
-        <label className="market-field">Public review <textarea className="market-textarea" maxLength={2000} value={text} onChange={e => setText(e.target.value)}/></label>
+        <label className="market-field">Public review <textarea className="market-textarea" maxLength={REVIEW_MAX} aria-describedby={space} value={text} onChange={e => setText(e.target.value)}/></label>
+        {/* A string's length has the units that maxLength counts: an emoji is two or more. */}
+        <p id={space} className="market-muted">{plural(REVIEW_MAX - text.length, "character", "characters")} left</p>
         <p className="market-muted">{PUBLIC_REVIEW_LINE}</p>
         <div className="market-actions">
           <button type="submit" ref={focusOnLoss(heading)} className="market-button market-button-primary" disabled={!text.trim()}>Sign and publish creator review</button>
