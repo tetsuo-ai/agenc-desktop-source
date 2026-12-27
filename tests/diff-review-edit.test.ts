@@ -250,6 +250,37 @@ it("only the Send comments action sends the review, with the edited text", async
   expect(app.container.querySelector(".review-draft")).toBeNull();
 });
 
+it("counts the comments and their distinct references in the draft header", async () => {
+  const app = await mount("draft-size");
+  const size = () => app.container.querySelector(".gitp-count")?.textContent;
+  const first = note("First note", "src/a.ts:1 [new]");
+  const same = note("Same place", "src/a.ts:1 [new]");
+  const other = note("Second place", "src/b.ts:2 [old]");
+  await app.add(first);
+  expect(size()).toBe("1 comment on 1 reference");
+  await app.add(same);
+  expect(size()).toBe("2 comments on 1 reference");
+  await app.add(other);
+  expect(size()).toBe("3 comments on 2 references");
+
+  // An edit that is not saved changes neither number.
+  await app.click('[aria-label="Edit comment 2"]');
+  await app.type('[aria-label="Edit comment 2"]', "Not saved yet");
+  expect(size()).toBe("3 comments on 2 references");
+  await app.press("Cancel");
+
+  // One of two comments on a reference goes: the reference stays. The last one takes it along.
+  await app.click('[aria-label="Remove comment 1"]');
+  expect(size()).toBe("2 comments on 2 references");
+  await app.click('[aria-label="Remove comment 1"]');
+  expect(size()).toBe("1 comment on 1 reference");
+
+  await app.add(same);
+  await app.press("Send comments");
+  expect(app.onSend).toHaveBeenCalledExactlyOnceWith(reviewMessage([other, same]));
+  expect(size()).toBeUndefined();
+});
+
 it("keeps the selected diff line range and its markers when the comment is edited", async () => {
   const patch = "*** Begin Patch\n*** Update File: src/math.ts\n@@ -10,2 +10,2 @@\n-const total = a - b;\n+const total = a + b;\n export { total };\n*** End Patch";
   const app = await mount("diff-range", createElement(DiffView, { patch }));

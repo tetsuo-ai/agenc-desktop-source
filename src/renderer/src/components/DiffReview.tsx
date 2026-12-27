@@ -67,6 +67,8 @@ export function DiffReviewProvider({ sessionId, onSend, onReview, children }: {
   } : null}>{children}</Review.Provider>;
 }
 
+const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
 export function ReviewDraft() {
   const review = useDiffReview();
   const [refused, setRefused] = useState(false);
@@ -94,8 +96,10 @@ export function ReviewDraft() {
   };
   // The words on screen are the ones to send, so an open edit goes with them. A blank one stays open.
   const send = () => { if (save()) setRefused(!review.send()); };
+  const references = new Set(review.comments.map(comment => comment.reference)).size;
   return <section className="gitp-section review-draft" aria-label="Draft comments">
-    <div className="gitp-section-head"><span>Draft comments</span><span className="gitp-count">{review.comments.length}</span></div>
+    <div className="gitp-section-head"><span>Draft comments</span><span className="gitp-count">
+      {`${counted(review.comments.length, "comment")} on ${counted(references, "reference")}`}</span></div>
     {review.comments.map((comment, index) => active !== null && active.index === index
       ? <div key={index} className="review-note">
         <div>
