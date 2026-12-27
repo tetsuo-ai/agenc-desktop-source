@@ -176,9 +176,11 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
   list: PostList; disabled: boolean; connectionPaused: boolean; canEdit: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const requests = useRef<HTMLOListElement>(null);
   const toTitle = focusOnLoss(heading, formHeading);
   const { rows, pending, posting, message } = list;
-  const waiting = rows.filter(row => !row.posted && !reserved(pending, row.revision));
+  const visible = rows.filter(row => !row.posted);
+  const waiting = pending ? visible.filter(row => !reserved(pending, row.revision)) : visible;
   const count = waiting.length;
   const total = totals(waiting), record = recordOnce(waiting);
   const locked = disabled || list.busy || !list.ready;
@@ -188,10 +190,19 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
   const position = rows.findIndex(row => row.revision === posting);
   const active = rows[position];
   const note = active ? "Posting " + (position + 1) + " of " + rows.length + ". " + jobTitle(active.fields.request) : message;
-  if (rows.every(row => row.posted) && !pending) return <p aria-hidden="true" hidden={!note}>{note}</p>;
+  if (!visible.length && !pending) return <p aria-hidden="true" hidden={!note}>{note}</p>;
+  const showDetails = (open: boolean) => {
+    requests.current?.querySelectorAll("details").forEach(detail => { detail.open = open; });
+  };
   return <section className="market-post-list" aria-label="Ready to post">
     <h3 ref={heading} tabIndex={-1}>Ready to post</h3>
-    <ol>
+    {visible.length > 1 && <div className="market-actions">
+      <button ref={toTitle} type="button" className="market-link" aria-label={`Show all details for ${visible.length} requests`}
+        onClick={() => showDetails(true)}>Show all details</button>
+      <button ref={toTitle} type="button" className="market-link" aria-label={`Hide all details for ${visible.length} requests`}
+        onClick={() => showDetails(false)}>Hide all details</button>
+    </div>}
+    <ol ref={requests}>
       {rows.map((row, index) => {
         if (row.posted) return null;
         const f = row.fields;

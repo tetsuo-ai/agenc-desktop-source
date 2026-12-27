@@ -306,6 +306,61 @@ it("keeps an older dollar row editable without enabling a payment at an unavaila
   expect(f.decisions).toEqual([]);
 });
 
+it("shows and hides all request details without changing the cost, drafts or wallet", async () => {
+  const f = await setup();
+  await f.add("First", "1.00", false);
+  expect(f.list().textContent).not.toMatch(/(Show|Hide) all details/);
+  await f.add("Second", "2.00", false);
+  const post = f.button("Post all 2");
+  const show = f.button("Show all details"), hide = f.button("Hide all details");
+  for (const button of [show, hide]) {
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("aria-label")).toBe(button.textContent + " for 2 requests");
+  }
+  const details = f.list().querySelectorAll("details").map(node => Object.assign(node, { open: node.hasAttribute("open") }));
+  const states = () => details.map(node => node.open);
+  // MiniDom delivers the click but has no default action for a summary.
+  const toggle = (index: number) => act(async () => {
+    const node = details[index]!;
+    if (node.querySelector("summary")!.dispatchEvent(new MiniEvent("click"))) {
+      node.open = !node.open;
+      node.dispatchEvent(new MiniEvent("toggle", { bubbles: false }));
+    }
+  });
+  expect(details[2]!.textContent).toContain("SOL in total");
+  expect(states()).toEqual([false, false, false]);
+  f.call.mockClear();
+  disk.beforeCommit = vi.fn();
+  await click(show);
+  expect(states()).toEqual([true, true, false]);
+  await toggle(0);
+  expect(states()).toEqual([false, true, false]);
+  await toggle(2);
+  expect(states()).toEqual([false, true, true]);
+  await click(hide);
+  expect(states()).toEqual([false, false, true]);
+  await click(show);
+  expect(states()).toEqual([true, true, true]);
+  await click(hide);
+  expect(states()).toEqual([false, false, true]);
+  await tick();
+  for (const [index, title] of ["First", "Second"].entries()) {
+    const label = title + ", request " + (index + 1);
+    expect(details[index]!.querySelector("summary")!.getAttribute("aria-label")).toBe("Details for " + label);
+    for (const action of ["Edit", "Remove"]) {
+      const button = f.button(action, index);
+      expect(button.getAttribute("aria-label")).toBe(action + " " + label);
+      expect(button.hasAttribute("disabled")).toBe(false);
+    }
+  }
+  expect(f.brief().value).toBe("");
+  expect(f.button("Post all 2")).toBe(post);
+  expect(disk.beforeCommit).not.toHaveBeenCalled();
+  expect(f.call).not.toHaveBeenCalled();
+  expect(f.quotes).toHaveLength(2);
+  expect(f.decisions).toEqual([]);
+});
+
 it("adds dollar debits and stops for a higher dollar total even with unchanged SOL", async () => {
   const f = await setup();
   await f.add("First", "1.00", false);
@@ -1168,6 +1223,20 @@ describe("requests that are posted", () => {
     return { ...f, posts, stored: () => disk.books.get(scope)?.posts };
   }
   const titles = (f: Awaited<ReturnType<typeof open>>) => f.list()?.querySelectorAll("strong").map(title => title.textContent);
+
+  it("stay out of Show all details while an unconfirmed request is still visible", async () => {
+    const f = await navigator.locks.request("market.post:" + scope, () => open(["posted", "held", "waiting"]));
+    expect(titles(f)).toEqual(["Job 1", "Job 2"]);
+    expect(f.list().textContent).toContain("1 request,");
+    const show = f.button("Show all details");
+    expect(show.getAttribute("aria-label")).toBe("Show all details for 2 requests");
+    await click(show);
+    expect(f.list().querySelectorAll("details")).toMatchObject([{ open: true }, { open: true }]);
+    for (const action of ["Edit", "Remove"]) {
+      expect(f.button(action, 0).hasAttribute("disabled")).toBe(true);
+      expect(f.button(action, 1).hasAttribute("disabled")).toBe(false);
+    }
+  });
 
   it("leave the list, however many there are, and one line says so until it is closed", async () => {
     const f = await open(Array(30).fill("posted"));
