@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { resting } from "../../market.js";
 import { onWindowShown } from "../../windowVisibility.js";
 import type { PurchaseCheck, SavedForm } from "./marketDraftStore.js";
 import type { QuotePress } from "./panelQuote.js";
 import { addPost, checkPost, editPost, keepPost, postAll, readPosts, removePost, reserved, takePosted, type PreparedPost, type SavedPosts } from "./postList.js";
-import { paymentLabel, focusOnLoss, MarketStatus } from "./parts.js";
+import { paymentLabel, focusOnLoss, MarketStatus, plural } from "./parts.js";
 import { costText, recordOnce, rewardText, solText, totals } from "./postListQuote.js";
 import { deadlineMs } from "./localDeadline.js";
 import { whenWords } from "./plainWords.js";
@@ -171,15 +171,29 @@ function rowStatus(row: PreparedPost, held: boolean, posting: boolean) {
   return row.problem ? "Not posted. " + row.problem : "Waiting";
 }
 
+/** Waiting requests by delivery duration, shortest first. Explicit calendar deadlines are their own group. */
+function deliveryBreakdown(rows: readonly PreparedPost[]): readonly (readonly [label: string, count: number])[] {
+  const durations = new Map<number, number>();
+  let fixedDates = 0;
+  for (const { fields } of rows) {
+    if (fields.date) fixedDates++;
+    else durations.set(Number(fields.days), (durations.get(Number(fields.days)) ?? 0) + 1);
+  }
+  const groups = [...durations].sort(([a], [b]) => a - b).map(([days, count]) => [plural(days, "day", "days"), count] as const);
+  return fixedDates ? [...groups, ["Fixed date", fixedDates]] : groups;
+}
+
 export function ReadyToPost({ formHeading, list, disabled, connectionPaused, canEdit }: {
   formHeading?: { readonly current: HTMLElement | null };
   list: PostList; disabled: boolean; connectionPaused: boolean; canEdit: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const deliveryId = useId();
   const toTitle = focusOnLoss(heading, formHeading);
   const { rows, pending, posting, message } = list;
   const waiting = rows.filter(row => !row.posted && !reserved(pending, row.revision));
   const count = waiting.length;
+  const delivery = deliveryBreakdown(waiting);
   const total = totals(waiting), record = recordOnce(waiting);
   const locked = disabled || list.busy || !list.ready;
   const blocked = locked || connectionPaused;
@@ -238,6 +252,15 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
       {record > 0n && <p className="market-muted">{count === 1 ? `The total includes ${solText(record)} for your marketplace record. You pay it the first time only.`
         : `Each total includes ${solText(record)} for your marketplace record. Only the first request pays it.`}</p>}
     </> : <p className="market-muted">Edit each request without a total to get a new price.</p>)}
+    {delivery.length > 0 && <div className="market-post-delivery">
+      <h4 id={deliveryId}>Delivery dates</h4>
+      <dl className="market-facts" aria-labelledby={deliveryId}>
+        {delivery.map(([label, waitingCount]) => <div key={label}>
+          <dt>{label}</dt>
+          <dd>{plural(waitingCount, "request", "requests")}</dd>
+        </div>)}
+      </dl>
+    </div>}
     <p role="status">{active ? note : note && <span aria-hidden="true">{note}</span>}</p>
     {!canEdit && count > 0 && <p className="market-muted">Add or cancel the open request before editing another.</p>}
     {pending && !active && <>
