@@ -1,6 +1,7 @@
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { useState } from "react";
 import type { ConversationKind, JobMessage } from "../../../../vendor/agenc-wallet/job-exchange.js";
+import { plural } from "./parts.js";
 
 export interface JobConversationProps {
   entries: readonly { author: string; message: JobMessage }[];
@@ -21,8 +22,15 @@ export function JobConversation({ entries, me, deadline, waiting, onSend, onEarl
     catch { setError("The message could not be sent. Retry while the job is open."); }
     finally { setBusy(false); }
   }
-  return <section aria-label="Private job conversation" className="market-card">
+  const counts = { question: 0, reply: 0, progress: 0 };
+  for (const { message } of entries) {
+    if (message.kind !== "ack") counts[message.kind]++;
+  }
+  return <section aria-label="Private job conversation" className="market-card market-conversation">
     <h4>Job conversation</h4>
+    <small role="status" aria-label="Job conversation summary">
+      Loaded messages · {plural(counts.question, "question", "questions")} · {plural(counts.reply, "reply", "replies")} · {plural(counts.progress, "progress update", "progress updates")}
+    </small>
     <p>{waiting === "waitingForBuyer" ? "Waiting for buyer. " : waiting === "waitingForRoom" ? "Waiting for room. " : ""}Work is due {new Date(deadline).toLocaleString()}.</p>
     {onEarlier && <button type="button" className="market-link" disabled={busy} onClick={async () => {
       setBusy(true);

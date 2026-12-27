@@ -580,6 +580,7 @@ html:has(.tl-ask-panel) .market-toast { max-height: max(64px, calc(50vh - 88px))
     0 14px 30px -12px rgba(0, 0, 0, 0.55),
     0 34px 64px -34px rgba(0, 0, 0, 0.6);
 }
+.market-card.market-conversation { aspect-ratio: auto; overflow-wrap: anywhere; }
 :where(:root:not(.theme-dark)) .market-card {
   --card-ink: #19191c;
   --card-ink-2: rgba(25, 25, 28, 0.58);
