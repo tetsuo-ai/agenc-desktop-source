@@ -2,6 +2,25 @@ import { useRef, useState } from "react";
 import type { ServicePin } from "../../../../vendor/agenc-wallet/seller-terms.js";
 import { capabilityWords } from "./sellerAmounts.js";
 
+type RehearsalResult = Awaited<ReturnType<Rehearse>>;
+
+/** Natural wording for the number of files a rehearsal produced. */
+export function rehearsalFileCountWords(count: number): string {
+  if (count === 0) return "No files";
+  if (count === 1) return "1 file";
+  return count + " files";
+}
+
+/** The passed rehearsal result, including a visible count of its current files. */
+export function RehearsalResultView({ result }: { result: RehearsalResult }) {
+  return <div role="status">
+    <p>Rehearsal passed. Model cost ${result.costUsd.toFixed(2)}. What it can do: {capabilityWords(result.pin.capabilities).toLowerCase()}. Tools {result.tools.join(", ")}.</p>
+    <p>Service version <code>{result.pin.digest}</code></p>
+    <p className="market-rehearsal-file-count">{rehearsalFileCountWords(result.files.length)}</p>
+    <ul>{result.files.map(f => <li key={f.name}>{f.name} ({f.bytes} bytes) <code>{f.sha256}</code></li>)}</ul>
+  </div>;
+}
+
 export interface RehearseRequest {
   files: { name: string; bytes: Uint8Array }[];
   entry: string;
@@ -67,11 +86,7 @@ export function ServiceRehearsal({ rehearse, onChange, disabled }: {
       <label>Sample client request<textarea value={sample} onChange={e => { invalidate(); setSample(e.target.value); }} /></label>
       <button type="button" disabled={!entry || !outputs.trim() || !sample.trim()} onClick={() => void run()}>{busy ? "Running rehearsal" : "Rehearse"}</button>
     </>}
-    {result && <div role="status">
-      <p>Rehearsal passed. Model cost ${result.costUsd.toFixed(2)}. What it can do: {capabilityWords(result.pin.capabilities).toLowerCase()}. Tools {result.tools.join(", ")}.</p>
-      <p>Service version <code>{result.pin.digest}</code></p>
-      <ul>{result.files.map(f => <li key={f.name}>{f.name} ({f.bytes} bytes) <code>{f.sha256}</code></li>)}</ul>
-    </div>}
+    {result && <RehearsalResultView result={result} />}
     {error && <p role="alert">{error}</p>}
   </fieldset>;
 }
