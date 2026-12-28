@@ -202,7 +202,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
           </p>
         )}
         <ul className="market-services">
-          {services.map((service) => {
+          {services.map((service, index) => {
             const slot = "hire:" + service.listing;
             const confirmHire: Parameters<typeof HireForm>[0]["confirm"] | undefined = journal ? (id, revision, press) =>
               journal.confirm(press, slot, revision, async () => {
@@ -217,6 +217,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                 }
               }) : undefined;
             const open = openListing === service.listing;
+            const action = open ? "Close" : hireable(service) ? "Hire" : "View details";
             const selected = open && agreement?.question.message.listing === service.listing ? agreement : undefined;
             const buyer = selected && agents.find(a => a.address === selected.question.message.buyer);
             const owner = own.get(service.listing) ?? null;
@@ -248,8 +249,9 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                       ? "Set a delivery period on Home so buyers can hire this service."
                       : "The seller must set a delivery period before you can hire this service."}</span>}
                     <button type="button" className={`market-button${open ? "" : " market-button-primary"}`} aria-expanded={open}
+                      aria-label={`${action} ${service.name}, row ${index + 1}`}
                       disabled={!journal && hireable(service) && !open} onClick={() => { selectAgreement(undefined); setOpenListing(open ? null : service.listing); }}>
-                      {open ? "Close" : hireable(service) ? "Hire" : "View details"}
+                      {action}
                     </button>
                   </div>
                 </div>
