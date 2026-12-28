@@ -5,11 +5,12 @@
  * fetches metadata for remote links and sends the card a safe preview.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LinkPreview } from "../../../shared/linkPreview.js";
 import { motionEnabled } from "../motion.js";
 import { FileLinkIcon } from "./Markdown.js";
+import { placeSelectMenu, rootZoom } from "./selectMenuPlacement.js";
 
 const stroke = {
   fill: "none",
@@ -104,7 +105,8 @@ export function LinkCard({
   const [preview, setPreview] = useState<LinkPreview | null>(initialPreview ?? null);
   const [loading, setLoading] = useState(remote && linkPreviews && initialPreview === undefined);
   // Portalled to the viewport so a later card cannot cover the menu.
-  const [menuAt, setMenuAt] = useState<{ top: number; right: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ top: number; left: number; maxHeight?: number; overflowY?: "auto" } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const openButton = useRef<HTMLButtonElement | null>(null);
 
@@ -134,8 +136,37 @@ export function LinkCard({
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [target, remote, linkPreviews, initialPreview]);
+  // Placed before the first paint, and again when the window resizes or anything scrolls.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menuOpen || menu === null) return;
+    // Measured once, before any height limit. Offset sizes ignore the opening animation.
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const position = (): void => {
+      if (openButton.current === null) return;
+      const zoom = rootZoom();
+      const rect = openButton.current.getBoundingClientRect();
+      const trigger = { left: rect.left / zoom, top: rect.top / zoom, width: rect.width / zoom, height: rect.height / zoom };
+      const viewport = { width: window.innerWidth / zoom, height: window.innerHeight / zoom };
+      const below = trigger.top + trigger.height + 6;
+      const { left, up } = placeSelectMenu(trigger, { left: rect.right / zoom - width, top: below, width, height }, viewport);
+      // When neither side has room, stay in the window even if that covers the button.
+      const shown = Math.min(height, viewport.height - 16);
+      const top = Math.max(8, Math.min(up ? trigger.top - 6 - height : below, viewport.height - 8 - shown));
+      setMenuAt({ top, left, ...(shown < height ? { maxHeight: shown, overflowY: "auto" as const } : {}) });
+    };
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      setMenuAt(null);
+    };
+  }, [menuOpen]);
   useEffect(() => {
-    if (menuAt === null) return;
+    if (!menuOpen) return;
     const onDown = (event: MouseEvent): void => {
       if (
         menuRef.current !== null &&
@@ -144,13 +175,13 @@ export function LinkCard({
         // The button closes its own menu: closed here first, its click would open it again.
         !openButton.current?.contains(event.target)
       ) {
-        setMenuAt(null);
+        setMenuOpen(false);
       }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      setMenuAt(null);
+      setMenuOpen(false);
       openButton.current?.focus();
     };
     window.addEventListener("mousedown", onDown);
@@ -159,7 +190,7 @@ export function LinkCard({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [menuAt]);
+  }, [menuOpen]);
 
   const kind = kindOf(target);
   const shownPreview = linkPreviews ? preview : null;
@@ -171,7 +202,7 @@ export function LinkCard({
 
   return (
     <div
-      className={linkCardClass(shownPreview, menuAt !== null)}
+      className={linkCardClass(shownPreview, menuOpen)}
       role="button"
       tabIndex={0}
       aria-label={accessibleName}
@@ -261,17 +292,14 @@ export function LinkCard({
         className="link-card-open-btn"
         aria-label={`Open ${name} in another application`}
         ref={openButton}
-        aria-expanded={menuAt !== null}
+        aria-expanded={menuOpen}
         onKeyDown={event => {
           // Only keep the activation keys from opening the parent card.
           if (event.key === "Enter" || event.key === " ") event.stopPropagation();
         }}
         onClick={event => {
           event.stopPropagation();
-          const rect = event.currentTarget.getBoundingClientRect();
-          setMenuAt(menuAt === null
-            ? { top: rect.bottom + 6, right: window.innerWidth - rect.right }
-            : null);
+          setMenuOpen(!menuOpen);
         }}
       >
         Open in
@@ -279,17 +307,21 @@ export function LinkCard({
           <path d="M4 6.4 8 10.4l4-4" {...stroke} />
         </svg>
       </button>
-      {menuAt !== null && createPortal(
+      {menuOpen && createPortal(
         <div
           className="cwd-menu link-card-menu"
           ref={menuRef}
-          style={{ position: "fixed", top: menuAt.top, right: menuAt.right }}
+          style={{ position: "fixed", ...(menuAt ?? { top: 0, left: 0 }) }}
           onClick={event => event.stopPropagation()}
+          onKeyDown={event => {
+            // The portal still bubbles to the card, which would open the page here instead of the chosen item.
+            if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+          }}
         >
           <button
             className="cwd-menu-item"
             onClick={() => {
-              setMenuAt(null);
+              setMenuOpen(false);
               onOpenInPane(target);
             }}
           >
@@ -298,7 +330,7 @@ export function LinkCard({
           <button
             className="cwd-menu-item"
             onClick={() => {
-              setMenuAt(null);
+              setMenuOpen(false);
               void window.agenc.openExternal(target).catch(() => {});
             }}
           >
