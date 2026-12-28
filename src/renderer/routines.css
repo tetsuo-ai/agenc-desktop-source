@@ -152,3 +152,10 @@ html:root .routines-workspace .routine-composer textarea { display: block; resiz
 @media (max-width: 1050px) { .routines-workspace { padding: 22px; } .routine-draft-footer { flex-wrap: wrap; } .routine-draft-footer > .routine-button { margin-left: auto; } }
 @media (max-width: 760px) { .routine-template-grid { grid-template-columns: 1fr; } .routine-editor { margin-top: 28px; } .routines-workspace { padding: 18px; } .routine-setting { flex-wrap: wrap; gap: 9px; } .routines-workspace .routine-setting > .select { flex-basis: 100%; width: 100%; max-width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .routines-workspace *, .routines-workspace *::after { transition: none !important; animation: none !important; } }
+
+.routine-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.routine-list-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 320px; min-width: 0; }
+.routine-search-input { flex: 1 1 200px; min-width: 160px; }
+.routine-list-meta { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.routine-match-count { font-size: 12px; }
+.routine-filter-empty { min-height: 140px; }
