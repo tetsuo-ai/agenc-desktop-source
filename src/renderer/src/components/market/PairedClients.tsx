@@ -3,11 +3,101 @@ import { marketCall } from "../../market.js";
 import type {
   ConnectionScope,
   HandoffPermission,
+  JobHandoff,
 } from "../../../../vendor/agenc-wallet/connections.js";
 import type {
   AgentView,
   JobView,
 } from "../../../../vendor/agenc-wallet/types.js";
+
+const ACCESS_WORDS: Record<HandoffPermission, string> = {
+  status: "read job status",
+  artifacts: "read the delivery and files",
+  propose: "propose a review decision",
+};
+
+/**
+ * Plain lines describing what a paired client can effectively do, derived
+ * only from its saved job permissions. `grants` is undefined while the saved
+ * permissions have not loaded: that is unavailable data, which must never be
+ * shown as no access. This is a summary only; it changes no permission.
+ */
+export function pairedClientAccessLines(input: {
+  readonly connection: Pick<ConnectionScope, "id" | "access">;
+  readonly grants: readonly JobHandoff[] | undefined;
+  readonly jobs: readonly Pick<JobView, "id" | "title">[];
+}): string[] {
+  const lines = [
+    input.connection.access === "read"
+      ? "This client is read only: it cannot buy services or settle deliveries."
+      : "This client may act under the agent allowance shown above.",
+  ];
+  if (input.grants === undefined) {
+    lines.push(
+      "Saved job permissions are unavailable right now, so job access cannot be summarised yet. Unavailable does not mean this client has no access.",
+    );
+    return lines;
+  }
+  const saved = input.grants.filter(
+    (g) => g.connectionId === input.connection.id,
+  );
+  if (saved.length === 0) {
+    lines.push("No saved job access for this client.");
+    return lines;
+  }
+  for (const grant of saved) {
+    const title =
+      input.jobs.find((j) => j.id === grant.jobId)?.title ?? grant.jobId;
+    const known = (Object.keys(ACCESS_WORDS) as HandoffPermission[]).filter(
+      (permission) => grant.permissions.includes(permission),
+    );
+    const unknown = grant.permissions.filter(
+      (permission) => !(permission in ACCESS_WORDS),
+    );
+    if (known.length === 0 && unknown.length === 0) {
+      lines.push(`${title}: no job access saved.`);
+    } else if (known.length > 0) {
+      lines.push(
+        `${title}: can ${known.map((permission) => ACCESS_WORDS[permission]).join("; can ")}.`,
+      );
+    }
+    if (known.includes("propose")) {
+      lines.push(
+        "A review proposal does not decide the review or move payment; the original payer keeps control.",
+      );
+    }
+    if (unknown.length > 0) {
+      lines.push(
+        `${title}: includes a saved permission this version does not recognise, so that part of its access is unavailable to summarise. That is not the same as no access.`,
+      );
+    }
+  }
+  return lines;
+}
+
+/** Read-only effective-access summary for the selected paired client. */
+export function PairedClientAccessSummary(input: {
+  readonly connection: Pick<ConnectionScope, "id" | "label" | "access">;
+  readonly grants: readonly JobHandoff[] | undefined;
+  readonly jobs: readonly Pick<JobView, "id" | "title">[];
+}) {
+  return (
+    <div aria-label={`Effective access for ${input.connection.label}`}>
+      <p>
+        <strong>Effective access for {input.connection.label}</strong>
+      </p>
+      <ul>
+        {pairedClientAccessLines(input).map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+      <small>
+        Read-only summary of saved permissions. Ticking boxes below changes
+        nothing until you save job access.
+      </small>
+    </div>
+  );
+}
 
 /** Mounted in Market's Connect view. Only the main frame can issue or edit grants. */
 export function PairedClients({ earlier = [] }: { readonly earlier?: readonly string[] }) {
@@ -24,9 +114,8 @@ export function PairedClients({ earlier = [] }: { readonly earlier?: readonly st
   const [permissions, setPermissions] = useState<HandoffPermission[]>([]);
   const [config, setConfig] = useState("");
   const [message, setMessage] = useState("");
-  const [grants, setGrants] = useState<
-    import("../../../../vendor/agenc-wallet/connections.js").JobHandoff[]
-  >([]);
+  const [grants, setGrants] = useState<JobHandoff[]>([]);
+  const [grantsLoaded, setGrantsLoaded] = useState(false);
   const [audit, setAudit] = useState<
     import("../../../../vendor/agenc-wallet/connections.js").ConnectionAudit[]
   >([]);
@@ -48,6 +137,7 @@ export function PairedClients({ earlier = [] }: { readonly earlier?: readonly st
     );
     setAudit(list.audit ?? []);
     setGrants(list.handoffs);
+    setGrantsLoaded(true);
     setAgents(overview.agents);
     setConnections(list.connections);
     setJobs(work.jobs);
@@ -195,6 +285,11 @@ export function PairedClients({ earlier = [] }: { readonly earlier?: readonly st
       ))}
       {connections.some((c) => c.id === selected) && (
         <div>
+          <PairedClientAccessSummary
+            connection={connections.find((c) => c.id === selected)!}
+            grants={grantsLoaded ? grants : undefined}
+            jobs={jobs}
+          />
           <div className="market-inline">
             {jobs.map((j) => (
               <button
