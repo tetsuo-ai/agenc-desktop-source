@@ -18984,6 +18984,8 @@ html.theme-dark .gitp-link { color: #8cb8ff; }
 .gitp-worktrees li.current { color: var(--ui-text); }
 .gitp-worktrees li .gitp-chip { font-family: var(--sans); }
 .gitp-worktrees svg { flex: none; }
+.gitp-worktrees .gitp-copied { margin-left: auto; font-family: var(--sans); white-space: nowrap; }
+.gitp-worktrees .gitp-link { flex: none; font-family: var(--sans); }
 .gitp-cleanup { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--ui-border); border-radius: var(--radius-control); background: var(--ui-surface-1); }
 .gitp-cleanup li { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .gitp-cleanup li .gitp-dim { font-family: var(--sans); }
