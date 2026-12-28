@@ -20,7 +20,7 @@ export function DeliveryManifest({ text, literal = false, files, previews, repai
     {reviewEndsAt !== null && <ReviewDeadline key={reviewEndsAt} endsAt={reviewEndsAt} />}
     {!verified && <p role="status">Payment approval is pending. The current delivery could not be verified. <button type="button" className="market-link" onClick={onRetry}>Retry</button></p>}
     {repairs.length > 0 && <><h4>Files to repair</h4><ul>{repairs.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
-    {verified && text !== null && <DeliveryText text={text} literal={literal} className="market-request" />}
+    {verified && text !== null && <DeliveryText text={text} literal={literal} className="market-request" showWordCount />}
     {verified && files.length > 0 && <ul className="market-files">{files.map(file => (
       <ManifestFile key={JSON.stringify([file.name, file.sha256])} file={file} preview={previews?.get(file.name)} onRead={onRead} />
     ))}</ul>}
