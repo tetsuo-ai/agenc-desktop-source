@@ -9,6 +9,22 @@ export interface ReviewComment {
   readonly text: string;
 }
 
+export const CONCEALED_COMMENT_PLACEHOLDER = "Comment hidden while privacy view is on.";
+
+export function formatCoveredCommentMeta(comment: ReviewComment, index: number): {
+  readonly numberLabel: string;
+  readonly position: string;
+} {
+  return {
+    numberLabel: `Comment #${index + 1}`,
+    position: comment.label ?? comment.reference,
+  };
+}
+
+export function canOpenDraftCommentEditor(concealed: boolean): boolean {
+  return !concealed;
+}
+
 const drafts = new Map<string, readonly ReviewComment[]>();
 const listeners = new Set<() => void>();
 const empty: readonly ReviewComment[] = [];
@@ -67,9 +83,23 @@ export function DiffReviewProvider({ sessionId, onSend, onReview, children }: {
   } : null}>{children}</Review.Provider>;
 }
 
-export function ReviewDraft() {
+/** Test-only helper to clear in-memory draft store between isolated renderer tests. */
+export function clearReviewDraftsForTest(): void {
+  drafts.clear();
+  listeners.forEach(listener => listener());
+}
+
+/** Test-only helper to seed in-memory draft store for isolated renderer tests. */
+export function seedReviewDraftsForTest(sessionId: string, comments: readonly ReviewComment[]): void {
+  if (comments.length) drafts.set(sessionId, comments);
+  else drafts.delete(sessionId);
+  listeners.forEach(listener => listener());
+}
+
+export function ReviewDraft({ initialConcealed = false }: { readonly initialConcealed?: boolean }) {
   const review = useDiffReview();
   const [refused, setRefused] = useState(false);
+  const [concealed, setConcealed] = useState(initialConcealed);
   const [editing, setEditing] = useState<{
     readonly sessionId: string;
     readonly comment: ReviewComment; readonly text: string;
@@ -78,10 +108,18 @@ export function ReviewDraft() {
   // An edit belongs to the session and comment it started on. It follows that comment when another
   // one is removed. Switching sessions or removing its own comment drops it instead of touching another row.
   const at = editing && editing.sessionId === sessionId ? review?.comments.indexOf(editing.comment) ?? -1 : -1;
-  const active = editing && at >= 0 ? { ...editing, index: at } : null;
-  useEffect(() => { if (editing && at < 0) setEditing(null); }, [editing, at]);
+  const active = !concealed && editing && at >= 0 ? { ...editing, index: at } : null;
+  useEffect(() => { if (editing && (at < 0 || concealed)) setEditing(null); }, [editing, at, concealed]);
   if (!review?.comments.length) return null;
+  const toggleConcealed = () => {
+    setConcealed(current => {
+      const next = !current;
+      if (next) setEditing(null);
+      return next;
+    });
+  };
   const begin = (index: number) => {
+    if (!canOpenDraftCommentEditor(concealed)) return;
     const comment = review.comments[index];
     if (comment) setEditing({ sessionId: review.sessionId, comment, text: comment.text });
   };
@@ -95,33 +133,61 @@ export function ReviewDraft() {
   // The words on screen are the ones to send, so an open edit goes with them. A blank one stays open.
   const send = () => { if (save()) setRefused(!review.send()); };
   return <section className="gitp-section review-draft" aria-label="Draft comments">
-    <div className="gitp-section-head"><span>Draft comments</span><span className="gitp-count">{review.comments.length}</span></div>
-    {review.comments.map((comment, index) => active !== null && active.index === index
-      ? <div key={index} className="review-note">
+    <div className="gitp-section-head">
+      <span>Draft comments</span>
+      <span className="gitp-count">{review.comments.length}</span>
+      <button
+        type="button"
+        className="gitp-btn"
+        aria-pressed={concealed}
+        aria-label={concealed ? "Reveal draft comments" : "Hide draft comments"}
+        onClick={toggleConcealed}
+      >
+        {concealed ? "Reveal comments" : "Hide comments"}
+      </button>
+    </div>
+    {review.comments.map((comment, index) => {
+      const meta = formatCoveredCommentMeta(comment, index);
+      if (active !== null && active.index === index) {
+        return <div key={index} className="review-note">
+          <div>
+            <code title={comment.reference + " (" + comment.scope + ")"}>{comment.label ?? comment.reference}</code>
+            <form className="review-form" onSubmit={event => { event.preventDefault(); save(); }}
+              onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
+              <textarea className="gitp-message" autoFocus aria-label={`Edit comment ${index + 1}`} value={active.text}
+                onFocus={event => event.target.setSelectionRange(event.target.value.length, event.target.value.length)}
+                onChange={event => setEditing({ sessionId: active.sessionId, comment: active.comment, text: event.target.value })} />
+              <div className="gitp-actions">
+                <button type="submit" className="gitp-btn" disabled={!active.text.trim()}>Save</button>
+                <button type="button" className="gitp-btn" onClick={cancel}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>;
+      }
+      return <div key={index} className="review-note">
         <div>
-          <code title={comment.reference + " (" + comment.scope + ")"}>{comment.label ?? comment.reference}</code>
-          <form className="review-form" onSubmit={event => { event.preventDefault(); save(); }}
-            onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
-            <textarea className="gitp-message" autoFocus aria-label={`Edit comment ${index + 1}`} value={active.text}
-              onFocus={event => event.target.setSelectionRange(event.target.value.length, event.target.value.length)}
-              onChange={event => setEditing({ sessionId: active.sessionId, comment: active.comment, text: event.target.value })} />
-            <div className="gitp-actions">
-              <button type="submit" className="gitp-btn" disabled={!active.text.trim()}>Save</button>
-              <button type="button" className="gitp-btn" onClick={cancel}>Cancel</button>
-            </div>
-          </form>
+          <span className="review-note-number">{meta.numberLabel}</span>{" "}
+          <code title={comment.reference + " (" + comment.scope + ")"}>{meta.position}</code>
+          <p className={concealed ? "review-note-hidden" : undefined}>
+            {concealed ? CONCEALED_COMMENT_PLACEHOLDER : comment.text}
+          </p>
         </div>
-      </div>
-      : <div key={index} className="review-note">
-        <div><code title={comment.reference + " (" + comment.scope + ")"}>{comment.label ?? comment.reference}</code><p>{comment.text}</p></div>
         <span className="review-note-actions">
-          <button type="button" className="gitp-icon-btn" aria-label={`Edit comment ${index + 1}`} title="Edit comment" onClick={() => begin(index)}>
+          <button
+            type="button"
+            className="gitp-icon-btn"
+            aria-label={concealed ? `Reveal comments to edit comment ${index + 1}` : `Edit comment ${index + 1}`}
+            title={concealed ? "Reveal comments to edit" : "Edit comment"}
+            disabled={concealed}
+            onClick={() => begin(index)}
+          >
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.2 2.8l2 2L5.6 12.4l-2.7.7.7-2.7 7.6-7.6z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
           </button>
           <button type="button" className="gitp-icon-btn" aria-label={`Remove comment ${index + 1}`} onClick={() => review.remove(index)}>×</button>
         </span>
-      </div>
-    )}
+      </div>;
+    })}
     <button type="button" className="gitp-btn" disabled={active !== null && !active.text.trim()} onClick={send}>Send comments</button>
     {refused && <p className="gitp-note" role="status">This chat could not accept the review.</p>}
   </section>;
