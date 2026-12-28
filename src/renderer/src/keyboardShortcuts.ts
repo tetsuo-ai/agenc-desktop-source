@@ -64,6 +64,11 @@ export function isShortcutSheetKey(
 export const sheetKeys = (platform: string) => acceleratorParts(SHEET_ACCELERATOR, platform);
 export const newlineKeys = (modifiedSend: boolean) => modifiedSend ? ["Enter"] : ["Shift", "Enter"];
 
+export const sheetAndNewlineChords = (platform: string, modifiedSend: boolean): { readonly all: Chords; readonly newline: Chords } => ({
+  all: [sheetKeys(platform)],
+  newline: [newlineKeys(modifiedSend)],
+});
+
 export function fixedShortcuts(platform: string) {
   return {
     history: { row: SHORTCUT_ROWS.history, chords: [["↑"], ["↓"]] },
@@ -78,9 +83,10 @@ export function shortcutGroups(settings: ShortcutPreferences, platform: string):
   const item = (name: string, ...chords: Chords): Shortcut => ({ name, chords });
   const fixed = fixedShortcuts(platform);
   const fixedItem = ({ row, chords }: typeof fixed[keyof typeof fixed]): Shortcut => ({ name: row.name, chords });
+  const displayed = sheetAndNewlineChords(platform, settings.modifiedSend);
   return [
     { title: "App and sessions", shortcuts: [
-      item(SHORTCUT_ROWS.all.name, sheetKeys(platform)),
+      item(SHORTCUT_ROWS.all.name, ...displayed.all),
       ...EDITABLE_SHORTCUTS.map(({ setting, row, fallback }) =>
         item(row.name, acceleratorParts(settings[setting] || fallback, platform))),
       fixedItem(fixed.searchSessions),
@@ -92,7 +98,7 @@ export function shortcutGroups(settings: ShortcutPreferences, platform: string):
     ] },
     { title: "Messages", shortcuts: [
       item(SHORTCUT_ROWS.send.name, sendKeys(settings.modifiedSend, platform)),
-      item(SHORTCUT_ROWS.newline.name, newlineKeys(settings.modifiedSend)),
+      item(SHORTCUT_ROWS.newline.name, ...displayed.newline),
       fixedItem(fixed.history),
       item("Browse commands", ["/"]),
       item("Mention a project file", ["@"]),
