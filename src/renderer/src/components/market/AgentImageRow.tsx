@@ -1,6 +1,12 @@
 import { jobRoomSize } from "../../../../shared/market.js";
 import type { AgentImageView, ImageAction } from "../../../../shared/agentRoomImage.js";
 
+/** Whole percent received, rounded down so that 100 means all of it. Null when the total says nothing. */
+function percentReceived(received: number, total: number): number | null {
+  if (!Number.isFinite(received) || !Number.isFinite(total) || total <= 0) return null;
+  return Math.min(100, Math.max(0, Math.floor((received * 100) / total)));
+}
+
 export function AgentImageRow({
   image,
   inUse,
@@ -13,6 +19,7 @@ export function AgentImageRow({
   onAction: (action: ImageAction) => void;
 }) {
   const progress = image.progress;
+  const percent = progress?.phase === "downloading" ? percentReceived(progress.received, progress.total) : null;
   const name = image.id === "dsh" ? image.name + " room" : image.name + "'s room";
   const remaining = jobRoomSize(Math.max(0, image.bytes - image.have));
   const target = image.id === "dsh" ? "room" : name;
@@ -32,20 +39,29 @@ export function AgentImageRow({
           </p>
         )}
         {progress ? (
-          <div role="status" className="setting-desc">
-            {progress.phase === "downloading" ? (
-              <>
-                Downloading {progress.received ? jobRoomSize(progress.received) : "0 MB"} of{" "}
-                {jobRoomSize(progress.total)}.
-                <progress aria-label={"Downloading " + name} value={progress.received} max={progress.total} />
-              </>
-            ) : progress.phase === "checking" ? (
-              "Checking the room files."
-            ) : progress.phase === "base" ? (
-              "Getting the base job room."
-            ) : (
-              "Removing the room files."
-            )}
+          <div className="setting-desc">
+            <span role="status">
+              {progress.phase === "downloading" ? (
+                <>
+                  Downloading {progress.received ? jobRoomSize(progress.received) : "0 MB"} of{" "}
+                  {jobRoomSize(progress.total)}.
+                  {/* Without a usable total the bar has no value: it moves, and does not claim to be full. */}
+                  <progress
+                    aria-label={"Downloading " + name}
+                    value={percent === null ? undefined : progress.received}
+                    max={percent === null ? undefined : progress.total}
+                  />
+                </>
+              ) : progress.phase === "checking" ? (
+                "Checking the room files."
+              ) : progress.phase === "base" ? (
+                "Getting the base job room."
+              ) : (
+                "Removing the room files."
+              )}
+            </span>
+            {/* Outside the status: a screen reader has the percentage from the progress bar. */}
+            {percent !== null && <span> {percent}%</span>}
           </div>
         ) : image.installed ? (
           <p className="setting-desc">{inUse ? "In use for paid jobs." : "Installed on this computer."}{image.newer && " The new room takes longer jobs."}</p>
