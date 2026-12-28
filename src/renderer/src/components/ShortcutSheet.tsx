@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { isShortcutSheetKey, shortcutGroups, type Chords } from "../keyboardShortcuts.js";
 import type { AppSettings } from "../settings.js";
@@ -18,6 +18,63 @@ export function ShortcutKeys({ chords }: { chords: Chords }): ReactNode {
         </Fragment>
       ))}
     </span>
+  );
+}
+
+/**
+ * Formats an action's displayed key combinations as plain text: keys within a
+ * chord joined with "+", and alternative chords kept in their displayed order
+ * and separated with " or " (the same word the sheet shows between them).
+ */
+export function formatShortcutPlainText(chords: Chords): string {
+  return chords.map(keys => keys.join("+")).join(" or ");
+}
+
+export type ShortcutCopyResult = "copied" | "failed";
+
+/**
+ * Copies an action's key combination as plain text through the given clipboard
+ * writer. Resolves "copied" on success and "failed" when the writer rejects or
+ * throws; it never rejects and never triggers the shortcut itself.
+ */
+export async function copyShortcutPlainText(
+  chords: Chords,
+  write: (text: string) => Promise<void>,
+): Promise<ShortcutCopyResult> {
+  try {
+    await write(formatShortcutPlainText(chords));
+    return "copied";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Per-action control that copies the displayed key combination as plain text. */
+export function ShortcutCopyButton({ name, chords, write }: {
+  name: string;
+  chords: Chords;
+  write?: (text: string) => Promise<void>;
+}): ReactNode {
+  const [result, setResult] = useState<ShortcutCopyResult | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onClick = (event: MouseEvent<HTMLButtonElement>): void => {
+    // Copying must not activate anything underneath or close the sheet.
+    event.preventDefault();
+    event.stopPropagation();
+    const writer = write ?? ((text: string) => window.agenc.clipboardWrite(text));
+    void copyShortcutPlainText(chords, writer).then(outcome => {
+      setResult(outcome);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setResult(null), 1500);
+    });
+  };
+  const label = result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy";
+  return (
+    <button type="button" className="shortcut-copy" aria-label={`Copy shortcut for ${name}`}
+      title={`Copy ${formatShortcutPlainText(chords)}`} onClick={onClick}>
+      {label}
+    </button>
   );
 }
 
@@ -47,7 +104,7 @@ function ShortcutSheet({ settings, onClose }: { settings: AppSettings; onClose: 
                   {group.shortcuts.map(({ name, chords }) => (
                     <div key={name}>
                       <dt>{name}</dt>
-                      <dd><ShortcutKeys chords={chords} /></dd>
+                      <dd><ShortcutKeys chords={chords} /><ShortcutCopyButton name={name} chords={chords} /></dd>
                     </div>
                   ))}
                 </dl>
