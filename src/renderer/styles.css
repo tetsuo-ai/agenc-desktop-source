@@ -10918,6 +10918,14 @@ html.theme-glass .terminal-pane {
   white-space: nowrap;
 }
 
+/* With the timeline off, the title is the button that selects its tab and reads as plain text. */
+button:is(.browser-tab-title, .terminal-tab-title):not([role="tab"]) {
+  padding: 0;
+  text-align: start;
+  cursor: default;
+  transition: none;
+}
+
 .browser-tab-x {
   flex: none;
   display: grid;

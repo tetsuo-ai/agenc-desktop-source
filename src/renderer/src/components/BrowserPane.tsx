@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 
 import { timelineEnabled } from "../timeline.js";
 import { usePaneFocus } from "../chatKeyboard.js";
-import { PaneTabs } from "./PaneTabs.js";
+import { PaneTabs, repeatedTabNames } from "./PaneTabs.js";
 import { ChatDialog } from "./ModalOverlay.js";
 import type { BrowserPaneState, BrowserSite } from "../../../shared/types.js";
 import { acquireBrowserCover, useBrowserSuspension } from "../useBrowserSuspension.js";
@@ -217,6 +217,8 @@ export function BrowserPane({
     );
   }, [state.url]);
 
+  const names = repeatedTabNames((state.tabs.length > 0 ? state.tabs : PLACEHOLDER_TABS).map(tabLabel));
+
   const go = (): void => {
     const url = draft.trim();
     if (url.length === 0) return;
@@ -239,7 +241,7 @@ export function BrowserPane({
         <div className="browser-tab-strip">
           {look ? <PaneTabs kind="browser" active={state.activeTabId} tabs={(state.tabs.length ? state.tabs : PLACEHOLDER_TABS).map(tab => ({ id: tab.id, label: tabLabel(tab) }))}
             select={id => void window.agenc.browserSelectTab(id)} close={id => void window.agenc.browserCloseTab(id)} />
-            : (state.tabs.length > 0 ? state.tabs : PLACEHOLDER_TABS).map((tab) => (
+            : (state.tabs.length > 0 ? state.tabs : PLACEHOLDER_TABS).map((tab, index) => (
             <div
               key={tab.id}
               className={`browser-tab ${tab.id === state.activeTabId ? "active" : ""}`}
@@ -247,11 +249,13 @@ export function BrowserPane({
                 if (tab.id.length > 0) void window.agenc.browserSelectTab(tab.id);
               }}
             >
-              <span className="browser-tab-title">{tabLabel(tab)}</span>
+              {/* No handler of its own: the click reaches the tab, whose padding selects it too. */}
+              <button type="button" className="browser-tab-title" aria-label={names[index] ?? undefined}>{tabLabel(tab)}</button>
               {(
                 <button
                   className="browser-tab-x"
                   title="Close tab"
+                  aria-label={names[index] ? `Close ${names[index]}` : undefined}
                   onClick={(event) => {
                     event.stopPropagation();
                     void window.agenc.browserCloseTab(tab.id);
