@@ -143,11 +143,90 @@ export function formatDisplayCell(value: unknown, token?: string): string {
   try { return formatChartNumber(value, format, true); } catch { return String(value); }
 }
 
-function TableView({ table }: { table: DisplayTable }): JSX.Element {
+export interface FilteredDisplayTable {
+  readonly rows: readonly DisplayTable["rows"][number][];
+  readonly matchingCount: number;
+  readonly totalCount: number;
+  readonly hasQuery: boolean;
+}
+
+export function filterDisplayTableRows(table: DisplayTable, query: string): FilteredDisplayTable {
+  const totalCount = table.rows.length;
+  if (query.length === 0) {
+    return { rows: table.rows, matchingCount: totalCount, totalCount, hasQuery: false };
+  }
+  const needle = query.toLowerCase();
+  const rows = table.rows.filter(row =>
+    table.columns.some(column =>
+      formatDisplayCell(ownValue(row, column.key), column.format).toLowerCase().includes(needle),
+    ),
+  );
+  return { rows, matchingCount: rows.length, totalCount, hasQuery: true };
+}
+
+export function tableFilterCountLabel(matchingCount: number, totalCount: number): string {
+  return `Showing ${matchingCount} of ${totalCount} ${totalCount === 1 ? "row" : "rows"}`;
+}
+
+export function TableView({ table, initialQuery = "" }: { table: DisplayTable; initialQuery?: string }): JSX.Element {
+  const [query, setQuery] = useState(initialQuery);
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    setQuery(initialQuery);
+    setCopied(false);
+  }, [table, initialQuery]);
+  const filtered = useMemo(() => filterDisplayTableRows(table, query), [table, query]);
   return <div className="display-table">
-    <div className="display-table-toolbar"><button type="button" onClick={() => void window.agenc.clipboardWrite(displayTableCsv(table)).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); })}>{copied ? "Copied" : "Copy CSV"}</button></div>
-    <div className="display-table-scroll" role="region" aria-label={`${table.title} table`} tabIndex={0}><table><caption>{table.title}</caption><thead><tr>{table.columns.map(column => <th scope="col" key={column.key}>{column.label}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{table.columns.map(column => <td key={column.key}>{formatDisplayCell(ownValue(row, column.key), column.format)}</td>)}</tr>)}</tbody></table></div>
+    <div className="display-table-toolbar">
+      <div className="display-table-filter">
+        <input
+          type="search"
+          className="display-table-search"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder="Filter rows…"
+          aria-label={`Filter rows in ${table.title}`}
+        />
+        <span className="display-table-count" role="status" aria-live="polite">
+          {tableFilterCountLabel(filtered.matchingCount, filtered.totalCount)}
+        </span>
+      </div>
+      <div className="display-table-actions">
+        <button
+          type="button"
+          className="display-table-copy"
+          title="Copies all rows in the complete table"
+          onClick={() => void window.agenc.clipboardWrite(displayTableCsv(table)).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); })}
+        >
+          {copied ? "Copied full CSV" : "Copy CSV (all rows)"}
+        </button>
+        {filtered.hasQuery && (
+          <button type="button" className="display-table-clear" onClick={() => setQuery("")}>
+            Clear
+          </button>
+        )}
+      </div>
+    </div>
+    <div className="display-table-scroll" role="region" aria-label={`${table.title} table`} tabIndex={0}>
+      <table>
+        <caption>{table.title}</caption>
+        <thead>
+          <tr>{table.columns.map(column => <th scope="col" key={column.key}>{column.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {filtered.rows.length > 0 ? filtered.rows.map((row, index) => (
+            <tr key={index}>{table.columns.map(column => <td key={column.key}>{formatDisplayCell(ownValue(row, column.key), column.format)}</td>)}</tr>
+          )) : filtered.hasQuery ? (
+            <tr className="display-table-empty">
+              <td colSpan={Math.max(1, table.columns.length)}>
+                No matching rows.{" "}
+                <button type="button" className="display-table-clear" onClick={() => setQuery("")}>Clear</button>
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
   </div>;
 }
 
@@ -224,7 +303,7 @@ function DisplayAttachmentContent({ attachment, toolName, sessionId, onOpenImage
   return <section className="display-attachment" aria-label={`${attachment.kind} attachment`}>
     <div className="display-attachment-header"><strong>{attachment.title || "Attachment"}</strong><span>{toolName || "Tool"}</span></div>
     {!valid ? <Notice /> : ((needsRead && !sessionId) || loadFailed) ? <Notice /> : needsRead && verified === null ? <div className="display-attachment-loading">Loading attachment…</div> : attachment.kind === "chart" ? chart?.kind === "timeseries" ? <FinancialChart source={chart.source} /> : chart?.kind === "rich" ? <RichChartData chart={chart.chart} /> : <Notice /> :
-      attachment.kind === "table" ? table ? <TableView table={table} /> : <Notice /> :
+      attachment.kind === "table" ? table ? <TableView key={attachment.id} table={table} /> : <Notice /> :
         !sessionId ? <Notice /> : attachment.kind === "image" ? <ImageView attachment={attachment} sessionId={sessionId} onOpen={onOpenImage} /> : <FileView attachment={attachment} sessionId={sessionId} />}
   </section>;
 }
