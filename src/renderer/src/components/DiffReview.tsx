@@ -74,7 +74,10 @@ export function ReviewDraft() {
     readonly sessionId: string;
     readonly comment: ReviewComment; readonly text: string;
   } | null>(null);
+  // Holds the exact text that went to the clipboard, so the result goes away once the draft reads differently.
+  const [copy, setCopy] = useState<{ readonly message: string; readonly ok: boolean } | null>(null);
   const sessionId = review?.sessionId;
+  useEffect(() => { setCopy(null); }, [sessionId]);
   // An edit belongs to the session and comment it started on. It follows that comment when another
   // one is removed. Switching sessions or removing its own comment drops it instead of touching another row.
   const at = editing && editing.sessionId === sessionId ? review?.comments.indexOf(editing.comment) ?? -1 : -1;
@@ -94,6 +97,20 @@ export function ReviewDraft() {
   };
   // The words on screen are the ones to send, so an open edit goes with them. A blank one stays open.
   const send = () => { if (save()) setRefused(!review.send()); };
+  // Copy what Send comments would send now, open edit included, without saving or sending anything.
+  const blank = active !== null && !active.text.trim();
+  const message = reviewMessage(active
+    ? review.comments.map((comment, index) => index === active.index ? { ...comment, text: active.text.trim() } : comment)
+    : review.comments);
+  const copyReview = async () => {
+    setCopy(null);
+    try {
+      await window.agenc.clipboardWrite(message);
+      setCopy({ message, ok: true });
+    } catch {
+      setCopy({ message, ok: false });
+    }
+  };
   return <section className="gitp-section review-draft" aria-label="Draft comments">
     <div className="gitp-section-head"><span>Draft comments</span><span className="gitp-count">{review.comments.length}</span></div>
     {review.comments.map((comment, index) => active !== null && active.index === index
@@ -122,7 +139,11 @@ export function ReviewDraft() {
         </span>
       </div>
     )}
-    <button type="button" className="gitp-btn" disabled={active !== null && !active.text.trim()} onClick={send}>Send comments</button>
+    <button type="button" className="gitp-btn" disabled={blank} onClick={send}>Send comments</button>
+    <div className="gitp-actions">
+      <button type="button" className="gitp-btn" disabled={blank} onClick={() => void copyReview()}>Copy review</button>
+      <span className="gitp-note" style={{ alignSelf: "center" }} role="status">{copy?.message === message && (copy.ok ? "Review copied." : "Could not copy the review.")}</span>
+    </div>
     {refused && <p className="gitp-note" role="status">This chat could not accept the review.</p>}
   </section>;
 }
