@@ -7,7 +7,7 @@ html.theme-dark .settings-feedback.is-error { color: #ff8585; }
 .settings-app .setting-text { min-width: 0; }
 .settings-app .setting-control { min-width: 0; }
 .settings-scroll .avatar-grid { flex-wrap: wrap; }
-.settings-scroll .tka-card.context-polished .tka-metrics { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+.settings-scroll .tka-card.context-polished .tka-metrics { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 .settings-scroll .tka-card.context-polished .tka-metric strong { white-space: nowrap; }
 .settings-app .palette-swatch:disabled { opacity: .35; cursor: not-allowed; }
 .settings-app .settings-nav { --settings-nav-inset: 14px; padding-left: 0; padding-right: 0; }

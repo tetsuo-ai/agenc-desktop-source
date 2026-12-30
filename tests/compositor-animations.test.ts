@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 const styles = readFileSync(new URL("../src/renderer/styles.css", import.meta.url), "utf8");
 const composer = readFileSync(new URL("../src/renderer/src/components/Composer.tsx", import.meta.url), "utf8");
-const caret = readFileSync(new URL("../src/renderer/src/components/ComposerCaret.tsx", import.meta.url), "utf8");
+const caret = readFileSync(new URL("../src/renderer/src/writingCursor.ts", import.meta.url), "utf8");
 
 function declarations(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

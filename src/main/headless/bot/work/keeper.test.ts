@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -91,7 +91,7 @@ it("asks with the owner's connection again when the first check of a payout fail
     let now = 1_800_000_000_000, status = "problem", busy = true;
     const opened: string[] = [];
     const view = () => ({ id: `earn_bot_${task}`, task, title: "One sentence", status, error: "The wallet could not verify the USDC payout." });
-    const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
+    const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { home: folder, jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
       events: { add: () => ({}) }, notices: { add: () => {} }, asks: { list: () => [], find: () => undefined, close: () => {} },
       wallet: { call: async () => ({ jobs: [view()] }) },
       reader: { call: async (method: string, { jobId }: { jobId: string }) => {
@@ -123,7 +123,7 @@ it("knows what became of a delivered job only when the wallet service does, howe
   try {
     const task = "21nS9Wz9sUTQ6MkcYUtnN8aSfPA26xJJP7zqshfzCzqc", answers: object[] = [];
     let asked = 0;
-    const ctx = { agentId: "bot", now: () => 1_800_000_000_000, log: () => {}, signal: new AbortController().signal, paths: { jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
+    const ctx = { agentId: "bot", now: () => 1_800_000_000_000, log: () => {}, signal: new AbortController().signal, paths: { home: folder, jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
       events: { add: () => ({}) }, notices: { add: () => {} }, asks: { list: () => [], find: () => undefined, close: () => {} }, alone: (_: string, run: () => Promise<unknown>) => run(),
       wallet: { call: async () => { asked++; return { job: { id: `earn_bot_${task}`, task, title: "One sentence", ...answers.length > 1 ? answers.shift() : answers[0] } }; } } } as unknown as BotContext;
     const keeper = new Keeper(ctx), row = { ...keeper.fresh(ctx, task, "One sentence", "open", "chat"), step: "delivered" as const };
@@ -151,7 +151,7 @@ it("asks on for a delivered job while the wallet service still reads what its bu
     const task = "21nS9Wz9sUTQ6MkcYUtnN8aSfPA26xJJP7zqshfzCzqc";
     // The first answer comes after four seconds with what was known before, the read itself ends two seconds later. Until then the wallet service says that it is behind.
     let asked = 0, read = 0, reads = false;
-    const ctx = { agentId: "bot", now: () => 1_800_000_000_000, log: () => {}, signal: new AbortController().signal, paths: { jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
+    const ctx = { agentId: "bot", now: () => 1_800_000_000_000, log: () => {}, signal: new AbortController().signal, paths: { home: folder, jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
       events: { add: () => ({}) }, notices: { add: () => {} }, asks: { list: () => [], find: () => undefined, close: () => {} },
       wallet: { call: async () => {
         const status = performance.now() >= read ? "paid" : "delivered";
@@ -186,7 +186,7 @@ it("does not send the work beside the owner's yes to it", async () => {
     try {
       const asked: string[] = [], usdc = { lamports: "300000", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals: 6, units: "300000" };
       const held = { task, canRelease: true, releaseBy: at + 3_000, deadline: at + 3_000, deposit: usdc, payout: usdc, reviewSeconds: 86_400 };
-      const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") }, presence: { seen: () => now },
+      const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { home: folder, jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") }, presence: { seen: () => now },
         events: { add: () => ({}) }, notices: { add: () => {} }, asks: { list: () => [], find: (kind: string) => kind === "deliver" ? { state } : undefined, close: () => {} },
         // A new text at the wallet service takes the quote away that the owner is saying yes to.
         wallet: { call: async (method: string) => { if (method === "work.list") return { jobs: [], next: null, held, now: at }; asked.push(method); throw new WalletClientError("NETWORK", "The network could not be reached."); } },
@@ -197,6 +197,12 @@ it("does not send the work beside the owner's yes to it", async () => {
       keeper.desk.handIn(row.job, 0, { text: "Rain writes on every roof.", files: [] });
       await keeper.act(ctx).catch(() => undefined);
       expect([state, asked]).toEqual([state, calls]);
+      // The same live keeper, with a delivery queued before the grant.
+      mkdirSync(join(folder, "messages"));
+      writeFileSync(join(folder, "messages", "restricted"), "");
+      asked.length = 0;
+      await keeper.act(ctx);
+      expect(asked).toEqual([]);
     } finally { rmSync(folder, { recursive: true, force: true }); }
   }
 });
@@ -208,7 +214,7 @@ it("hands a job over with what was read for its claim while the wallet service h
     const task = "47peJiirSRcbkJhpWVxL9pTYPRg9KYB53naTvpBBZ2ti", title = "Write a privacy tip for a public job";
     const request = `${title}\n\nWrite one English sentence of 15 words or fewer. Submit only the sentence in Market.`, checks = ["One English sentence of up to 15 words."];
     let now = 1_800_000_000_000, written = { request: "", acceptance: [] as string[] };
-    const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") }, events: { add: () => ({}) }, notices: { add: () => {} },
+    const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { home: folder, jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") }, events: { add: () => ({}) }, notices: { add: () => {} },
       wallet: { call: async () => ({ job: { id: `earn_bot_${task}`, task, title, status: "working", ...written } }) } } as unknown as BotContext;
     const usdc = (units: number) => ({ mint: USDC_MINT, decimals: 6, units: String(units), lamports: String(units), usdCents: null });
     const job = { task, title, request, criteria: checks, payout: usdc(950_000), deposit: usdc(300_000), deadline: now / 1000 + 86_400, reviewSeconds: 86_400, contest: false } as unknown as OpenJob;
@@ -240,7 +246,7 @@ it("keeps the agreed delivery time separate from the bot's earlier work reminder
   try {
     const now = 1_800_000_000_000, deadline = now / 1000 + 86_400, task = "A".repeat(44);
     const view = { task, title: "Haiku", status: "working", request: "A poem.", acceptance: [], terms: { deadline }, marketplaceDeadline: deadline + 305 };
-    const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
+    const ctx = { agentId: "bot", now: () => now, log: () => {}, paths: { home: folder, jobs: join(folder, "jobs"), events: join(folder, "events.jsonl") },
       events: { add: () => ({}) }, wallet: { call: async () => ({ job: view }) } } as unknown as BotContext;
     const keeper = new Keeper(ctx);
     const row = { ...keeper.fresh(ctx, task, view.title, "service", "chat"), step: "held" as const, final: true,

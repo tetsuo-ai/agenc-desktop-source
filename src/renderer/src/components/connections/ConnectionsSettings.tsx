@@ -22,7 +22,7 @@ function tabOf(key: string): ConnectionsTab | null {
 }
 
 function Toggle({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: () => void }): ReactNode {
-  return <button className="connections-toggle" role="switch" aria-label={label} aria-checked={checked} disabled={disabled} type="button" onClick={onChange}><span /></button>;
+  return <button className={`switch ${checked ? "on" : ""}`} role="switch" aria-label={label} aria-checked={checked} disabled={disabled} type="button" onClick={onChange}><span className="knob" /></button>;
 }
 
 export function ConnectionsSettings({ projectCwd, onOpenSettings }: { projectCwd: string | null; onOpenSettings?: () => void }): ReactNode {

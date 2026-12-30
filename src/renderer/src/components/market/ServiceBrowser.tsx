@@ -4,14 +4,16 @@ import { PostedLine, usePostList } from "./ReadyToPost.js";
 import { Availability, ListingInquiry, type InquiryClient } from "./ListingInquiry.js";
 import { InquiryCheckout } from "./InquiryCheckout.js";
 import type { ListingAgreement } from "../../../../vendor/agenc-wallet/listing-exchange.js";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AgentView, JobView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
+import { exactAmount } from "../../../../vendor/agenc-wallet/format.js";
 import { matchesDisplayedHire, sameHireQuote } from "./displayedHire.js";
 import { besideTryAgain, MarketError, marketCall, marketDollars, timeAgo, useNow, whenMarketShown } from "../../market.js";
 import type { HireForm, PostRequestForm } from "./MarketHire.js";
 import { MarketTicker } from "./MarketTicker.js";
 import { ServiceSummary, ServiceDetails, ServiceMeta, categoryLabel, hireable } from "./ServiceDetails.js";
 import { ServiceIdentity } from "./ServiceIdentity.js";
+import { MessageSeller, useSellers } from "./MessageSeller.js";
 import { ServiceFilters } from "./ServiceFilters.js";
 import { MarketSelect, useFocusBack } from "./parts.js";
 import { SERVICES_PAGE } from "./discoveryPages.js";
@@ -46,6 +48,8 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
   const journal = usePurchaseJournal(walletScope);
   const [agreement, selectAgreement] = useState<ListingAgreement>();
   const [openListing, setOpenListing] = useState<string | null>(null);
+  /** The row whose "Hire" was pressed, and where it stood on the screen then. */
+  const opened = useRef<{ row: HTMLElement; top: number; cancelled?: true } | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const filterCount = Object.keys(search.filters).length;
   const navigationFilters = {
@@ -55,6 +59,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
   const viewListing = (id: string) => {
     search.setFilters(navigationFilters);
     search.setQuery(id);
+    opened.current = null;
     setOpenListing(journal ? id : null);
     setShowFilters(false);
   };
@@ -70,7 +75,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
     journal?.postMoved(saved);
     setPosting("");
   }, !!offline || !!rpcBusy);
-  const hasPost = journal?.hasPost || list?.rows.some(row => !row.posted) || !!list?.pending;
+  const hasPost = journal?.hasPost || list?.hasUnposted || !!list?.pending;
   useEffect(() => {
     // A search can prefill the form once. After a decision only the saved
     // fields, if any, can open it again.
@@ -84,11 +89,20 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
     setPosting(text);
   };
   const { services, total, fee, loading, loadingMore, error, query, hold, readAt } = search;
+  const sellers = useSellers(shown && !offline && !walletScope?.startsWith("sandbox:") ? services : null);
   // An open row is not read again underneath the person: its hire form stays where it is (0.1.23).
   useEffect(() => {
     hold(openListing);
     return () => hold(null);
   }, [hold, openListing]);
+  // The form is far taller than its row. Without this, the list stands at other services after Cancel.
+  useLayoutEffect(() => {
+    const from = opened.current;
+    if (!from?.cancelled) return;
+    opened.current = null;
+    const panel = from.row.closest(".market-workspace-panel");
+    if (panel) panel.scrollTop += from.row.getBoundingClientRect().top - from.top;
+  }, [openListing]);
   const keep = useFocusBack(loadingMore);
   const now = useNow(15_000);
   const feeText = marketDollars(fee);
@@ -148,15 +162,20 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
       {search.recordsUnavailable && <p className="market-muted" role="status">
         Some service records could not be checked. <button type="button" className="market-link" onClick={search.reload}>Search again</button>
       </p>}
-      {/* The list could not be kept current (reads failing, the window away, a long look): it says how old it is. */}
-      {services !== null && readAt !== null && now - readAt >= HIRE_STALE_MS && <p className="market-muted market-hire-age">
-        Updated {timeAgo(readAt, now)}. <button type="button" className="market-link" onClick={search.refreshNow}>Refresh</button>
-      </p>}
-      <p className="market-muted market-hire-note">
-        {feeText !== null
-          ? `Job costs start at about ${feeText} on top of the price. Review the full quote before you hire.`
-          : "Review the price, fees and payment terms before hiring."}
-      </p>
+      <div className="market-muted market-hire-note">
+        <p>
+          {feeText !== null
+            ? `Job costs start at about ${feeText} on top of the price. Review the full quote before you hire.`
+            : "Review the price, fees and payment terms before hiring."}
+        </p>
+        {/* The list could not be kept current (reads failing, the window away, a long look): it says how old it is.
+            Its place is there from the start, so nothing moves when it does. */}
+        <p className="market-hire-age">
+          {services !== null && readAt !== null && now - readAt >= HIRE_STALE_MS && <>
+            Updated {timeAgo(readAt, now)}. <button type="button" className="market-link" onClick={search.refreshNow}>Refresh</button>
+          </>}
+        </p>
+      </div>
       {journal?.error && <p className="market-error" role="alert">{journal.retry ? besideTryAgain(journal.error) : journal.error}
         {journal.retry && <> <button type="button" className="market-link" onClick={journal.retry}>Try again</button></>}
       </p>}
@@ -236,6 +255,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                     {/* Opened, the whole description is right below; the short one would only repeat its start. */}
                     {!open && <ServiceSummary service={service} />}
                     <ServiceMeta service={service} />
+                    {!owner && <MessageSeller seller={sellers.get(service.provider)} agents={agents} />}
                     {/* The listing's address only behind Details (rt6 tester A 2e: "ID 97f1ZFH…SktS6" in the open). */}
                     <details className="market-details market-id-details"><summary>Details</summary>
                     <button type="button" className="market-link market-id" aria-label={`Open ${service.name} on the marketplace`}
@@ -243,12 +263,17 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                     </details>
                   </div>
                   <div className="market-service-side">
-                    <span className="market-service-price">{marketDollars(service.price)}</span>
+                    <span className="market-service-price">{marketDollars(service.price) ?? exactAmount(service.price)}</span>
                     {service.deliverySecs === null && <span className="market-muted">{owner
                       ? "Set a delivery period on Home so buyers can hire this service."
                       : "The seller must set a delivery period before you can hire this service."}</span>}
                     <button type="button" className={`market-button${open ? "" : " market-button-primary"}`} aria-expanded={open}
-                      disabled={!journal && hireable(service) && !open} onClick={() => { selectAgreement(undefined); setOpenListing(open ? null : service.listing); }}>
+                      disabled={!journal && hireable(service) && !open} onClick={event => {
+                        const row = event.currentTarget.closest("li");
+                        opened.current = open || !row ? null : { row, top: row.getBoundingClientRect().top };
+                        selectAgreement(undefined);
+                        setOpenListing(open ? null : service.listing);
+                      }}>
                       {open ? "Close" : hireable(service) ? "Hire" : "View details"}
                     </button>
                   </div>
@@ -276,7 +301,10 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                     payers={selected && buyer ? [buyer] : agents.filter((agent) => agent.id !== owner?.id)}
                     chatAgentId={chatAgentId}
                     refresh={refresh}
-                    onCancel={() => setOpenListing(null)}
+                    onCancel={() => {
+                      if (opened.current) opened.current.cancelled = true;
+                      setOpenListing(null);
+                    }}
                     onHired={(job) => {
                       setOpenListing(null);
                       onHired(job);

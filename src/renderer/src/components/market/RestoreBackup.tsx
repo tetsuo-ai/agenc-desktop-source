@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { MarketBackupInfo } from "../../../../shared/market.js";
 import { dayText } from "../../market.js";
 import { Sheet, focusOnLoss, useFocusBack } from "./parts.js";
@@ -34,6 +34,7 @@ export function RestoreBackup({ id, holdsMoney, onNotice, refresh, onClose }: {
   }, []);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const privacyHint = useId();
   const choose = useRef<HTMLButtonElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const keep = useFocusBack(busy, passwordInput);
@@ -82,9 +83,10 @@ export function RestoreBackup({ id, holdsMoney, onNotice, refresh, onClose }: {
       {picked === null ? (
         <>
           <p>Bring back a balance and its agents from a backup file you saved earlier, on this or another computer.</p>
+          <p className="market-muted" id={privacyHint}>Keep backup files private. Use only a backup you recognize.</p>
           {error && <p className="market-error" role="alert">{error}</p>}
           <div className="market-actions">
-            <button type="button" className="market-button market-button-primary" disabled={busy} ref={choose} onClick={event => { keep(event); pick(); }}>
+            <button type="button" className="market-button market-button-primary" disabled={busy} aria-describedby={privacyHint} ref={choose} onClick={event => { keep(event); pick(); }}>
               {busy ? "Opening…" : "Choose the backup file"}
             </button>
             <button type="button" className="market-button" disabled={busy} onClick={onClose}>Cancel</button>

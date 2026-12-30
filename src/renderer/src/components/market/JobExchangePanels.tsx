@@ -1,5 +1,5 @@
 import { readDeliveryPart, verifyFileBytes } from "./readDeliveryPart.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { JobResult, JobView } from "../../../../vendor/agenc-wallet/types.js";
 import {
   stageInputSelection,
@@ -124,8 +124,14 @@ export function ExchangeThread({
   const [grant, setGrant] = useState<RecipientGrantPreview>();
   const pending = useRef(new Map<string, string>());
   const action = useAction(refresh);
-  const exchange = <T,>(request: unknown) =>
-    featureCall<T>("jobs.exchange", { jobId: job.id, request });
+  const exchange = useCallback(<T,>(request: unknown) =>
+    featureCall<T>("jobs.exchange", { jobId: job.id, request }), [job.id]);
+  const send = useCallback<JobConversationProps["onSend"]>(async (kind, body, parent) => {
+    const { id, key } = messageIdFor(pending.current, kind, body, parent);
+    await exchange({ action: "send", message: { kind, body, parent, id } });
+    pending.current.delete(key);
+    setThread(await exchange<Thread>({ action: "status" }));
+  }, [exchange]);
   return (
     <section>
       <button
@@ -149,6 +155,7 @@ export function ExchangeThread({
       {thread && (
         <JobConversation
           {...thread}
+          isPrivate={hasPrivateDelivery(job, features)}
           me={
             (job.role === "buying"
               ? job.parties?.creatorWallet
@@ -169,15 +176,7 @@ export function ExchangeThread({
                   });
                 }
           }
-          onSend={async (kind, body, parent) => {
-            const { id, key } = messageIdFor(pending.current, kind, body, parent);
-            await exchange({
-              action: "send",
-              message: { kind, body, parent, id },
-            });
-            pending.current.delete(key);
-            setThread(await exchange<Thread>({ action: "status" }));
-          }}
+          onSend={send}
         />
       )}
       {thread?.receipt && (

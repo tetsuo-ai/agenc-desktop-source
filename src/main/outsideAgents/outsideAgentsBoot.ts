@@ -234,7 +234,7 @@ export function createOutsideChatHost(launcher: OutsideAgentLauncher, signIn: Pi
     // "Open in Claude Code" / "Open in Codex": the same conversation in the CLI's own screen, in a terminal tab.
     openInCli: async request => {
       const opened = await launcher.openConversation({ harness: request.harness, windowId: request.windowId,
-        cwd: realpathSync(request.cwd), onEnd: request.onEnd,
+        cwd: realpathSync(request.cwd), chat: request.chat, onEnd: request.onEnd,
         ...("login" in request ? { login: request.login } : { agentSessionId: request.agentSessionId,
           model: request.choice?.model ?? null, effort: request.choice?.effort ?? null }) });
       return { close: opened.close };
@@ -253,7 +253,7 @@ export function createOutsideChatHost(launcher: OutsideAgentLauncher, signIn: Pi
           // The chat's permission choice, for an agent whose ACP mode takes one as it starts (chatArgs); Grok Build
           // takes it as its session option instead (yoloMeta).
           spawn: async ({ permissionMode }) => {
-            const spawned = await launcher.spawnChat({ harness: chat.harness, cwd, chat: chat.sessionId,
+            const spawned = await launcher.spawnChat({ review: chat.review, harness: chat.harness, cwd, chat: chat.sessionId,
               ...(permissionMode ? { permissionMode } : {}) });
             return { process: spawned.process, mcpServers: spawned.mcpServers };
           },
@@ -265,14 +265,14 @@ export function createOutsideChatHost(launcher: OutsideAgentLauncher, signIn: Pi
           ...(chat.agentSessionId !== null ? { sessionId: chat.agentSessionId } : {}),
           ...(piMarketConnected !== undefined ? { marketConnected: piMarketConnected } : {}),
           // The chat's permission choice: Desktop's extension asks before a step, except on Full access (agentPermissions.ts).
-          spawn: async ({ session, permissionMode }) => (await launcher.spawnChat({ harness: "pi", cwd, resume: session, chat: chat.sessionId,
+          spawn: async ({ session, permissionMode }) => (await launcher.spawnChat({ review: chat.review, harness: "pi", cwd, resume: session, chat: chat.sessionId,
             ...(permissionMode ? { permissionMode } : {}) })).process,
         });
       }
       if (chat.harness === "codex") {
         return new CodexEngine({
           timeline: process.env.AGENC_DESKTOP_TIMELINE === "1",
-          spawn: async () => (await launcher.spawnChat({ harness: "codex", cwd, chat: chat.sessionId, chatPlan: process.env.AGENC_DESKTOP_TIMELINE === "1" })).process,
+          spawn: async () => (await launcher.spawnChat({ review: chat.review, harness: "codex", cwd, chat: chat.sessionId, chatPlan: process.env.AGENC_DESKTOP_TIMELINE === "1" })).process,
           cwd,
           ...(chat.agentSessionId !== null ? { threadId: chat.agentSessionId } : {}),
           ...(chat.agentSessionId !== null && chat.rewind != null ? { forkThroughTurn: chat.rewind.anchor } : {}),
@@ -283,7 +283,7 @@ export function createOutsideChatHost(launcher: OutsideAgentLauncher, signIn: Pi
       const engine: ClaudeEngine = new ClaudeEngine({
         cwd,
         spawn: async ({ resume, model, effort, fast, resumeAt, permissionMode }) => {
-          const started = await launcher.spawnChat({ harness: "claude-code", cwd, resume, chat: chat.sessionId,
+          const started = await launcher.spawnChat({ review: chat.review, harness: "claude-code", cwd, resume, chat: chat.sessionId,
             ...(resumeAt !== undefined ? { resumeAt } : {}),
             ...(permissionMode ? { permissionMode } : {}),
             ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(fast === true ? { fast } : {}),

@@ -17,7 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 
 import type { CompactSessionResult, SessionInfo } from "../../../shared/types.js";
-import type { TranscriptItem } from "../store.js";
+import type { RendererState, TranscriptItem } from "../store.js";
 import { isTurnInterruption } from "../sessionProjection.js";
 import type { ResolveToolCallCommand } from "../resolveCommand.js";
 import { continueInterruptedTurn, unansweredUserItem } from "../sessionRecovery.js";
@@ -39,7 +39,7 @@ import { HeaderIcon } from "./HeaderIcons.js";
 import { timelineEnabled } from "../timeline.js";
 import { compactCommandCanHelp } from "../compactChat.js";
 import { installTurnExtras, useSessionExtras } from "../turnExtras.js";
-import { outsideTurnSaysWhy, outsideUnansweredUser, reloadOutsideTurns, useOutsideTurns } from "../outsideTurns.js";
+import { outsideTurnSaysWhy, outsideUnansweredUser, reloadOutsideTurns, useOutsideTurns, withRefusedLines } from "../outsideTurns.js";
 import { useCheckpoints } from "../checkpoints.js";
 import { RestoreTurn, RestoreUndo } from "./timeline/RestoreTurn.js";
 import { timelineStepTitle } from "./TimelineWork.js";
@@ -89,6 +89,7 @@ export function SessionView({
   chatTitle,
   headerHost,
   items: projectionItems,
+  messageReplies,
   continuedChat = false,
   opening = false,
   running,
@@ -180,6 +181,7 @@ export function SessionView({
   readonly headerHost?: HTMLElement | null;
   readonly opening?: boolean;
   readonly items: readonly TranscriptItem[];
+  readonly messageReplies?: RendererState["messageReplies"];
   readonly continuedChat?: boolean;
   readonly running: boolean;
   readonly linkPreviews?: boolean;
@@ -251,6 +253,7 @@ export function SessionView({
     content: string,
     imageAttachments?: readonly string[],
     textAttachments?: readonly string[],
+    composerText?: string,
   ) => boolean;
   readonly onContinue: (content: string) => boolean;
   readonly onContinueGoal?: ContinueGoal;
@@ -311,7 +314,7 @@ export function SessionView({
     }, () => { if (live) setHistoryError(session.sessionId); });
     return () => { live = false; };
   }, [timelineOn, continuedChat, session.sessionId]);
-  const items = outsideView?.items ?? projectionItems;
+  const items = useMemo(() => outsideView ? withRefusedLines(outsideView.items, projectionItems) : projectionItems, [outsideView, projectionItems]);
   const chatUserIds = useMemo(() => items.filter(item => item.kind === "user").map(item => item.id), [items]);
   // The chat look: "/" offers compact by the failed line's rule, only after a finished turn since the last
   // compaction line. On a chat's first turn Core can only answer "Nothing to compact yet". App makes a new
@@ -650,8 +653,10 @@ export function SessionView({
   const sentMessages = (): string[] => items.flatMap(item =>
     item.kind === "user" && item.delivery !== "failed" ? [visibleUserMessageFrom(item.text).text] : []);
 
+  const messagesOnly = !!session.walletOff && !!session.outsideAgent;
+  const historyOnly = messagesOnly && session.outsideAgent !== "claude-code";
   const input = question !== undefined ? <AskCard key={question.id} ask={question} panel {...(askActions ? { actions: askActions } : {})} /> : readOnly && running ? null : <Composer
-        projectCwd={cwd}
+        {...(messagesOnly ? { messagesOnly } : { projectCwd: cwd })}
         projectSessionId={session.sessionId}
         sentMessages={sentMessages}
         running={running}
@@ -661,9 +666,12 @@ export function SessionView({
         allowQueue
         {...(hasWorkspace && agentPicker !== undefined ? { agentPicker } : {})}
         {...(outsideControls !== undefined ? { outsideControls } : {})}
+        {...(session.walletOff ? { note: historyOnly
+          ? { text: "Wallet off", detail: "This chat uses Messages, so your wallet is off here." }
+          : { text: "Messages only", detail: "Messages and public Market only. No files, commands or wallet." } } : {})}
         clearOnSend={!composerModes?.includes("goal")}
-        disabled={daemonOffline || composerDisabledReason !== undefined}
-        {...(composerDisabledReason !== undefined ? { disabledMessage: composerDisabledReason } : {})}
+        disabled={historyOnly || daemonOffline || composerDisabledReason !== undefined}
+        {...(historyOnly ? { disabledMessage: "You can read this chat. Open a new chat to write to this agent." } : composerDisabledReason !== undefined ? { disabledMessage: composerDisabledReason } : {})}
         {...(composerChips !== undefined ? { chips: composerChips } : {})}
         {...(modelSeesImages !== undefined ? { modelSeesImages } : {})}
         {...(composerModes !== undefined ? { modes: composerModes } : {})}
@@ -699,6 +707,7 @@ export function SessionView({
           pull requests are in the header's workspace and git panel. */}
       {composerFirst && input}
       <Transcript
+        messageReplies={messageReplies}
         findInChat
         {...(timelineOn && notice?.tone === "error" ? { announcedError: notice.text } : {})}
         {...(timelineOn ? { asks, sentMessage, ...(askActions ? { askActions } : {}), ...(emptyTurnShown && emptyTurnUser !== undefined ? { unanswered: emptyTurnUser.id } : {}) } : {})}

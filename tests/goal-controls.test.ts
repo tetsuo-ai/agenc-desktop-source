@@ -158,12 +158,14 @@ it("refreshes only the frozen Goal provider on resume and sends no new run budge
   const code = ts.transpileModule(`class Bridge { #requireClient() { return suppliedClient; } ${methods.join("\n")} } new Bridge();`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText;
+  const requireOrdinaryChat = vi.fn();
   const bridge = runInNewContext(code, {
-    suppliedClient, supportsGoalControls, readGoalFrozenProvider, goalProviderEnvOverrides,
+    suppliedClient, requireOrdinaryChat, supportsGoalControls, readGoalFrozenProvider, goalProviderEnvOverrides,
     process: { env: {} }, decryptProviderKeys: () => ({}), listProviderKeys: () => [], providerAuthEnvOverrides: () => ({}),
     DAEMON_METHOD: { runPause: "run.pause", runResume: "run.resume" },
   }) as { runResume: (runId: string, suspensionId: string) => Promise<GoalRunControl>; runPause: (runId: string, requestId: string) => Promise<GoalRunControl> };
   await bridge.runResume(runId, "suspension-1");
+  expect(requireOrdinaryChat).toHaveBeenCalledWith(runId);
   expect(goalProviderEnvOverrides).toHaveBeenCalledWith("deepseek", {}, {}, []);
   expect(request).toHaveBeenCalledExactlyOnceWith("run.resume", { runId, suspensionId: "suspension-1", envOverrides: { TEST_PROVIDER: "deepseek" } });
   suppliedClient.serverCapabilities = { "daemon.methods": {} } as typeof capabilities;

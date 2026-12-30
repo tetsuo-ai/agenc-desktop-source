@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import {
   DEFAULT_GIT_WORKFLOW,
+  MAX_GIT_CHECK_COMMANDS,
   type GitWorkflowPreferences,
   type GitWorkflowProject,
   type GitWorkflowSessionAdapter,
@@ -29,7 +30,7 @@ const preferencesSchema = z.object({
   baseRef: refSchema,
   branchPrefix: refSchema.refine((value) => value.length > 0 && value.length <= 100),
   commitStyle: z.enum(["repository", "conventional"]),
-  verificationCommands: z.array(cleanText.min(1)).max(8),
+  verificationCommands: z.array(cleanText.min(1)).max(MAX_GIT_CHECK_COMMANDS),
   prMode: z.enum(["draft", "ready"]),
   mergeMethod: z.enum(["squash", "merge", "rebase"]),
 }).strict();

@@ -8,6 +8,18 @@ import test from "node:test";
 
 const source = resolve(import.meta.dirname, "..");
 
+test("Market-only builds have the same tools and file inventory as 0.1.48", async t => {
+  const { grokEnabled } = await import("./bot-messages.mjs");
+  const { FILES, TOOLS, checkContents } = await import("./check-bot-market.mjs");
+  if (grokEnabled(source)) return t.skip("Building the edition with Messages");
+  assert.equal(FILES.length, 16);
+  assert.deepEqual(TOOLS, ["market_answer", "market_buy", "market_find", "market_open_tasks", "market_sell", "market_status", "market_wallet", "market_work"]);
+  for (const file of FILES) {
+    assert.doesNotMatch(file, /messages|arc|relay/i);
+    assert.throws(() => checkContents(file, "market_messages", []), /headless/);
+  }
+});
+
 test("a release needs a clean origin/main, an approved wallet and that wallet's bytes", t => {
   const temp = realpathSync(mkdtempSync(join(tmpdir(), "agenc-build-bot-")));
   t.after(() => rmSync(temp, { recursive: true, force: true }));

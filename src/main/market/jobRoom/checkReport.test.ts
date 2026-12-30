@@ -9,7 +9,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MODEL_ADMISSION, roomLoginWords, type RoomLoginReason } from "../../../shared/paidAgent.js";
 import { serveJobKeys } from "../jobKeys.js";
 import { paidAgentStore } from "../paidAgent.js";
-import { ROOM_CHECK_UNKNOWN } from "../roomCheckWords.js";
 import { monotonicMs } from "./bootClock.js";
 
 const plainSealer = { isEncryptionAvailable: () => true, encryptString: (text: string) => Buffer.from(text), decryptString: (sealed: Buffer) => sealed.toString("utf8") };
@@ -77,9 +76,10 @@ describe.skipIf(process.platform === "win32")("the report of the room's check", 
     const reason = { code: "wait", agent: "claude-code", at: Date.now() + MINUTE } as const;
     const { asked, report } = await check("service", 5 * MINUTE, reason, ["boot:" + (monotonicMs() + 2 * MINUTE)]);
     expect(asked[0]).toBeLessThanOrEqual(2 * MINUTE);
-    // Past the login: this computer has no files of the room in that folder. Why stays in the log.
+    // The wallet logs failure and shows said. Neither needs the path.
     expect(report.failure).not.toBe(roomLoginWords(reason));
-    expect(report.said).toBe(ROOM_CHECK_UNKNOWN);
+    expect(report.failure).toBe("The job room files are missing or could not be verified.");
+    expect(report.said).toBe(report.failure);
     expect(report.said).not.toContain(base);
   }, 60_000);
 
@@ -88,6 +88,12 @@ describe.skipIf(process.platform === "win32")("the report of the room's check", 
     const { report } = await check("settings", -1, reason, [], []);
     expect(report).toEqual({ ok: false, checks: [], failure: roomLoginWords(reason), ms: 0 });
   }, 60_000);
+
+  it("keeps the home path out of a setup check with missing files", async () => {
+    const { report } = await check("setup-files", MINUTE, { code: "sign-in", agent: "claude-code" }, [], []);
+    expect(report.failure).toBe("The job room files are missing or could not be verified.");
+    expect(report).not.toHaveProperty("said");
+  });
 
   it("tells a person nothing about a check that was cut short", async () => {
     const { report } = await check("cut", 0, { code: "sign-in", agent: "claude-code" }, ["boot:1"]);

@@ -219,6 +219,12 @@ export function ExpiredQuote({ expiresAt, now }: { expiresAt: number; now: numbe
     This quote expired. Decline it and ask for a new quote.</p> : null;
 }
 
+/** The browser cuts a pasted text at the end of the field without a word. */
+export function FullField({ text, max }: { readonly text: string; readonly max: number }) {
+  return text.length < max ? null
+    : <p className="market-muted" role="status">This field holds {max.toLocaleString("en-US")} characters. Text beyond that was left out.</p>;
+}
+
 export function DollarInput({
   label,
   invalid,
@@ -473,9 +479,9 @@ export function JobQuoteDetails({ approval, compact = false }: { approval: Appro
   const hire = approval.terms?.hire;
   const operator = operatorPart(hire);
   const checks = askedChecks(approval.acceptance);
-  // Named only where more than the price below was allowed.
+  // Named only where at least a cent more than the price below was allowed. Without a limit of the person it is the exact price.
   const most = approval.maxPriceCents, cents = usdc ? Number(usdcUnits(approval.price)) / 10_000 : approval.price.usdCents;
-  const higher = most !== undefined && (cents === null || most > Math.round(cents)) ? most : null;
+  const higher = most !== undefined && (cents === null || most >= Math.round(cents) + 1) ? most : null;
   // The buyer's first cancellation or turn-down record is paid only on a cancel or a turn-down, so it is
   // not part of what moves now (real test 8: $1.60 over a $1.42 debit). It stands after the total, as on the
   // chat card.

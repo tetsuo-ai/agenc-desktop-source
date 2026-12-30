@@ -1,4 +1,4 @@
-import { chmod, readFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, readFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export const DESKTOP_UPDATE_SOURCE_FILE = "desktop-update-source.json";
@@ -199,7 +199,22 @@ export function stagedUpdateSummary(source, target) {
 }
 
 export async function stageDesktopUpdateSource({ projectRoot, resourcesDirectory, target }) {
-  const source = await readDesktopUpdateSource(projectRoot);
+  // Choose the channel where it is written. electron-builder runs onAfterPack callbacks
+  // before the configured hook, so an earlier edit to the output would be overwritten.
+  const configured = await readDesktopUpdateSource(projectRoot);
+  const helper = join(resourcesDirectory, "app.asar.unpacked", "out/main/messages-assets/arc");
+  const pilot = await lstat(helper).catch(error => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (pilot && (!pilot.isFile() || process.env.AGENC_ALLOW_NON_MAIN_BUILD !== "1" ||
+      process.env.AGENC_MESSAGES_PILOT !== "1")) {
+    throw new Error("Unexpected Messages helper in Desktop package");
+  }
+  const source = pilot ? validateDesktopUpdateSource({
+    schemaVersion: 2, kind: "test", signingPublicKey: null,
+    feeds: Object.fromEntries(DESKTOP_UPDATE_TARGETS.map(key => [key, null])),
+  }) : configured;
   const publish = desktopUpdatePublishOptions(source, target);
   const summary = stagedUpdateSummary(source, target);
   await mkdir(resourcesDirectory, { recursive: true });

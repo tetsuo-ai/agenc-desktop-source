@@ -52,6 +52,15 @@ export function trackTransfer(key: string, value: OpenTransfer | undefined) {
   changed();
 }
 
+const TAKEN: readonly JobView["status"][] = ["working", "changes_requested", "delivered", "in_review", "paid"];
+/**
+ * A job can only be taken once its text is on the chain. A fast seller takes it before the wallet has read the text
+ * back, and the wallet then never says that it is published: that somebody took it says so.
+ */
+export function published(job: JobView): boolean {
+  return job.publicationVerified !== false || TAKEN.includes(job.status);
+}
+
 function complete(action: string, job: JobView) {
   if (job.status === "problem" || job.status === "failed") return false;
   switch (action) {
@@ -59,7 +68,7 @@ function complete(action: string, job: JobView) {
     case "cancel": return job.status === "refunded";
     case "change": return job.status === "changes_requested";
     case "reject": return job.status === "in_review";
-    case "hire": return !["starting", "needs_approval", "refunded", "declined"].includes(job.status) && job.publicationVerified !== false;
+    case "hire": return !["starting", "needs_approval", "refunded", "declined"].includes(job.status) && published(job);
     case "rate": return job.rating != null;
     default: return false;
   }

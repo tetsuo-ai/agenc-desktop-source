@@ -3,6 +3,7 @@ import { isPaidRoomAgent } from "../../shared/paidRoomAgents.js";
 import { z } from "zod";
 import { listOpenTasks, openTaskInputs } from "./marketOpenTasks.js";
 import { readPublicInquiries } from "./marketFind.js";
+import { readSellers, sellerForRow } from "./marketContacts.js";
 import { dirname, join } from "node:path";
 import {rehearseRestoredBusiness} from "./businessRestore.js";
 import {parseBusinessManifest} from "../../vendor/agenc-wallet/business-manifest.js";
@@ -29,7 +30,7 @@ import { quarantine } from "../displayArtifactFile.js";
 import type { WalletMethod } from "../../vendor/agenc-wallet/protocol.js";
 import { deliveryFileProblem } from "../../vendor/agenc-wallet/delivery-files.js";
 import { isTransferRequest } from "../../vendor/agenc-wallet/money-operations.js";
-import type { MarketEarnQuoteRequest, MarketEarnsNotBack } from "../../shared/market.js";
+import { deliverySaveName, type MarketEarnQuoteRequest, type MarketEarnsNotBack } from "../../shared/market.js";
 import type {
   EarlierKeyResult,
   MarketBackupPickResult,
@@ -208,6 +209,7 @@ export const reviewWarningsEnabled = () => !existsSync(warningsOffFile());
 
 export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: TrustedConnectionsSender,
   onWarningsChanged?: () => void) {
+  const sellers = new Map<string, string>();
   const guard = (event: IpcMainInvokeEvent): void => {
     const sender = event.sender;
     if (
@@ -319,6 +321,19 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
           return {ok:false,error:{code:"BAD_REQUEST",message:e instanceof Error?e.message:"Setup failed."}};
         }
       }
+      if (method === "market.contacts" && host.callScope() === "mainnet") {
+        // The shell can ask only about rows we actually returned. It cannot supply a name or an account.
+        const input = z.object({ agents: z.array(z.string()).max(4096) }).strict().safeParse(params);
+        const rows = input.success ? input.data.agents.flatMap(provider => {
+          const name = sellers.get(provider);
+          return name ? [{ provider, name }] : [];
+        }) : [];
+        await readSellers(rows, agents => host.publicContacts(agents));
+        return { ok: true, result: rows.flatMap(({ provider }) => {
+          const found = sellerForRow(provider);
+          return found ? [{ agent: provider, name: found.name, authority: found.authority, token: found.token }] : [];
+        }) };
+      }
       if (typeof method !== "string" || !PANEL_METHODS.has(method)) {
         return { ok: false, error: { code: "BAD_REQUEST", message: "Market does not know that request." } };
       }
@@ -329,7 +344,15 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
         catch {return {ok:false,error:{code:"NETWORK",message:"The signed public inquiry is unavailable."}};}
       }
       if (method === "market.find" && host.callScope() === "mainnet") {
-        try { return {ok:true,result:await host.publicSearch(params as import("../../vendor/agenc-wallet/discovery.js").DiscoveryQuery)}; }
+        try {
+          const page = await host.publicSearch(params as import("../../vendor/agenc-wallet/discovery.js").DiscoveryQuery);
+          for (const { provider, name } of page.services) {
+            sellers.delete(provider);
+            sellers.set(provider, name);
+            if (sellers.size > 4096) sellers.delete(sellers.keys().next().value!);
+          }
+          return { ok: true, result: page };
+        }
         catch { return {ok:false,error:{code:"NETWORK",message:"The list of services could not be read. Try again."}}; }
       }
       return panelCall(host, method as WalletMethod, params ?? {});
@@ -614,10 +637,33 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
   // A file that came with a delivery: the wallet fetches it from the delivery store and checks it first.
   ipcMain.handle(
     "agenc:market:file:save",
-    async (event, jobId: unknown, sha256: unknown): Promise<MarketFileSaveResult> => {
+    async (event, jobId: unknown, sha256: unknown, single?: unknown): Promise<MarketFileSaveResult> => {
       guard(event);
       if (typeof jobId !== "string" || typeof sha256 !== "string") {
         return { ok: false, cancelled: false, message: "Market does not know that file." };
+      }
+      if (single !== undefined) {
+        const failed = { ok: false, cancelled: false, message: "The file could not be verified. Nothing was saved." } as const;
+        const description = z.object({
+          bytes: z.number().int().positive().max(16 * 1024 * 1024),
+          kind: z.enum(["zip", "pdf", "picture", "audio", "video", "program", "other"]),
+          entryId: z.string().min(1).optional(),
+        }).safeParse(single);
+        if (!description.success || !/^[a-f0-9]{64}$/.test(sha256)) return failed;
+        const { entryId, kind, bytes } = description.data;
+        // A provider file can exceed one socket frame. Keep the bytes out of the renderer.
+        const body = Buffer.alloc(bytes);
+        for (let offset = 0; offset < bytes;) {
+          const part = await host.call("jobs.file", { jobId, sha256, offset, ...(entryId && { entryId }) });
+          if (!part.ok) return { ...failed, message: part.error.message };
+          const { file } = part.result as { file?: { sha256: string; bytes: number; offset: number; base64: string } };
+          if (file?.sha256 !== sha256 || file.bytes !== bytes || file.offset !== offset || typeof file.base64 !== "string") return failed;
+          const chunk = Buffer.from(file.base64, "base64");
+          if (chunk.length !== Math.min(512 * 1024, bytes - offset)) return failed;
+          offset += chunk.copy(body, offset);
+        }
+        if (createHash("sha256").update(body).digest("hex") !== sha256) return failed;
+        return saveMarked(event, deliverySaveName(kind), body);
       }
       const fetched = await host.call("jobs.file", { jobId, sha256 });
       if (!fetched.ok) return { ok: false, cancelled: false, message: fetched.error.message };

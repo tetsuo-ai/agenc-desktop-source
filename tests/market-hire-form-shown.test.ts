@@ -2,6 +2,8 @@
 // - Private files: the quote carries the approved files' commitment only while the form lists those files.
 // - Payer: when the agents that can pay change under an open form (inquiry terms name their own buyer),
 //   the form takes a payer that is offered, reads a quote for it and can hire.
+// - Limit: a dollar limit is sent only when the person set one. The shown price is read earlier than the quote, so a
+//   limit made from it refused services whenever SOL had risen a little (mainnet, 2026-12-30).
 import { beforeAll, expect, it } from "vitest";
 import { measureInLook } from "./helpers/look-page";
 
@@ -9,6 +11,7 @@ interface Result {
   readonly files: { readonly staged: string | null; readonly listed: string[]; readonly afterOther: string | null; readonly listedOther: string[];
     readonly restaged: string | null; readonly afterBad: string | null; readonly listedBad: string[]; readonly late: string | null };
   readonly payer: { readonly first: string; readonly narrowed: string | null; readonly canHire: boolean; readonly confirmed: string; readonly failed?: string };
+  readonly limits: (number | null)[];
 }
 let result: Result;
 
@@ -116,6 +119,25 @@ beforeAll(async () => {
         }
         root.unmount();
       }
+      // The dollar limit of a service whose shown price is a little lower than the quote's.
+      {
+        out.limits = [];
+        const service = { listing: "Listing2222", provider: "Seller2222", version: "3", name: "Scanner", summary: null, description: null, category: null, rating: null,
+          ratingCount: 0, jobsDone: 0, inputs: [], outputs: [], terms: [], tags: [], details: "ready", price: { lamports: "11788631", usdCents: 69.99 }, maxPriceCents: 69.9912, record: "unavailable", deliverySecs: 600 };
+        window.agenc.marketCall = async (method, params) => {
+          if (method === "wallet.quoteHire") out.limits.push(params.maxPriceCents ?? null);
+          return { ok: true, result: null };
+        };
+        for (const maxPriceCents of [undefined, 500]) {
+          document.getElementById("root").innerHTML = "<div></div>";
+          const root = createRoot(document.getElementById("root").firstChild), before = out.limits.length;
+          flushSync(() => root.render(<HireForm service={service} maxPriceCents={maxPriceCents} payers={[{ id: "a", name: "Default agent", address: "AddrA" }]} chatAgentId="a"
+            onHired={() => {}} onCancel={() => {}} onProvider={() => {}} onListing={() => {}} refresh={() => {}} confirm={async () => ({})} />));
+          write("Check one file.");
+          await wait(() => out.limits.length > before);
+          root.unmount();
+        }
+      }
       return out;
     };
   `, { dark: "theme-dark" });
@@ -137,4 +159,8 @@ it("quotes the approved private files only while the form lists them", () => {
 
 it("reads a quote for an offered payer when the chosen one is no longer offered", () => {
   expect(result.payer).toEqual({ first: "a", narrowed: "b", canHire: true, confirmed: "quote-for-b" });
+});
+
+it("sends a dollar limit only when the person set one", () => {
+  expect(result.limits).toEqual([null, 500]);
 });

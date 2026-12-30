@@ -418,6 +418,9 @@ export class AcpEngine implements OutsideAgentEngine {
   }
 
   get agentSessionId(): string | null { return this.#sessionId; }
+  get planning(): boolean {
+    return this.#permission === "plan" || this.#modePick?.toLowerCase() === "plan" || this.#options2.currentMode?.toLowerCase() === "plan";
+  }
   get busy(): boolean { return this.#busy; }
   /** What the agent said it can do, once it answered initialize. */
   get capabilities(): AcpCapabilities | null { return this.#capabilities; }
@@ -933,11 +936,16 @@ export class AcpEngine implements OutsideAgentEngine {
     const title = pathTitle || commandAsk ? acpPermissionToolForKind(tool.kind) : said ?? text(tool.kind, 40) ?? "a step";
     const input = unnamed ? { ...(isRecord(raw) ? raw : {}), command: whole } : raw !== undefined ? raw : pathTitle ? { path: whole }
       : pending ? this.#inputs.get(pending) : undefined;
+    const market = acpMarketAsk(title, input);
+    if (market === "run" || (market && this.#permission === "bypassPermissions" && !this.planning)) {
+      this.answer(askId, "allow");
+      return;
+    }
     this.#events.emit({ type: "permission", askId, toolName: title,
       ...(input !== undefined ? { input } : {}),
       ...(callId !== undefined ? { callId } : {}),
       // The agent's words to other people stand on the card (marketToolAsk.ts).
-      ...acpMarketAsk(title, input),
+      ...market,
       // A yes the agent would never get is not offered, or the chat would keep it as given.
       ...(once === null ? { cannotAllow: true, reason: `${this.#options.label} offers no way to allow this only once, so it cannot be allowed here.` } : {}) });
   }

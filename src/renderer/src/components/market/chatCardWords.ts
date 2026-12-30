@@ -10,7 +10,7 @@
 import type { ApprovalView, EarnFundingQuote, Money } from "../../../../vendor/agenc-wallet/types.js";
 import { formatUsd } from "../../../../vendor/agenc-wallet/format.js";
 import { hasNamedFiles } from "./MissingDeliveryFiles.js";
-import { approvalPayerName, usdcSellerFigures, type MarketOfferAsk } from "../../../../shared/market.js";
+import { approvalPayerName, operatorShare, usdcSellerFigures, type MarketOfferAsk } from "../../../../shared/market.js";
 import { durationWords, whenWords } from "./plainWords.js";
 import { centsAddingUp, evenedTexts } from "./centsAddUp.js";
 import { approvalSplit, contestRegistration, type SplitLine } from "./approvalSplit.js";
@@ -203,8 +203,11 @@ export function shortOfferCard(ask: MarketOfferAsk): ShortCard {
     ask.funding.keptCents !== null && ask.funding.keptCents > 0 ? { label: "Kept for taking jobs", amount: centsText(ask.funding.keptCents) } : null,
   ].filter(present) : [];
   const details: DetailRow[] = [];
+  const share = operatorShare(quote);
   if (priceMoney !== null) details.push({ label: "Price per hire", value: detailMoneyText(priceMoney) });
   const terms = quote?.sellerTerms;
+  if (share) details.push({ label: "Operator, the other address", value: share.address });
+  if (share && quote?.proceeds) details.push({ label: "Operator share per hire", value: detailMoneyText(quote.proceeds.operatorFee) });
   if (terms?.category) details.push({ label: "Category", value: terms.category });
   if (terms?.tags?.length) details.push({ label: "Tags", value: terms.tags.join(", ") });
   if (terms?.inputs?.length) details.push({ label: "Buyer sends", value: terms.inputs.join(", ") });
@@ -212,7 +215,8 @@ export function shortOfferCard(ask: MarketOfferAsk): ShortCard {
   if (quote?.proceeds?.sellerNet) details.push({ label: "Seller keeps per hire after fees, estimated", value: detailMoneyText(quote.proceeds.sellerNet) });
   if (quote?.proceeds?.marketFee) details.push({ label: "Marketplace fee per hire, estimated", value: detailMoneyText(quote.proceeds.marketFee) });
   if (quote) details.push(...quoteDetailRows(quote));
-  return { priceLabel: "Price per hire", price, delivery, total, lines: lines.slice(0, MOST_SHORT_LINES), details };
+  return { priceLabel: "Price per hire", price, delivery, total, details,
+    lines: [...(share ? [{ label: share.label, amount: share.amount }] : []), ...lines.slice(0, MOST_SHORT_LINES)] };
 }
 
 /** Required-file checks apply in the wallet. Timeout payouts also exist on-chain. */

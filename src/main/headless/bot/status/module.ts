@@ -1,11 +1,15 @@
 /** What is going on, in one answer. Reads only. */
-import type { BotModule, BotStatus, ToolAnswer } from "../contract.js";
+import type { BotContext, BotModule, BotStatus, ToolAnswer } from "../contract.js";
+import type { WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { z } from "zod";
 import { centsWords, shortSol, solRead, sumWords } from "../money.js";
+import { allowanceWords } from "../allowance.js";
+import { MESSAGES_LIMITS, MESSAGES_WARNING } from "../money-policy.js";
 import { inRun, offerRoutine, ROUTINE, routineRuns } from "../routine.js";
 import { howToAnswer, inChat, KEEP_WAITING, NOT_READ, OTHERS_WORDS, PAID_SOON, quoted, short, TO_BEGIN, toBegin, TO_DECIDE, when, WITH_BUYER } from "../words.js";
 import { mayBeOrdered } from "../sell/module.js";
 import { hasWork, openOrder } from "../work/module.js";
+import { registrationStake, workReadiness } from "../work/asks.js";
 
 export const NOT_SET_UP = "AgenC has no wallet on this computer yet. You can browse jobs and services. The first call of any other market tool makes one by itself.";
 /** For whoever only looks. The first message of a chat starts it. */
@@ -18,11 +22,59 @@ export function notSetUp(): ToolAnswer {
 const madeBy = (what: string) => inChat() ? "market_wallet with action backup makes one: a file and its code, both for the person here in the chat." : `${what} is made on the page Backup of the AgenC screen.`;
 const many = (count: number, one: string, more = one + "s") => `${count} ${count === 1 ? one : more}`;
 
+// Only the panel overview carries marketplace stake. Zero can mean the read failed.
+function paidWorkOf(ctx: BotContext, now: BotStatus, view?: WalletOverview | null) {
+  const earn = view?.agents.find(agent => agent.id === ctx.agentId && ctx.bot && agent.address === ctx.bot)?.earn;
+  const stake = registrationStake(earn?.setAside);
+  const manual = earn ? earn.enabled && earn.chooseOpenJobs === true && !earn.retired : null;
+  const state = earn ? workReadiness(earn) : "unknown";
+  // The local switch can still be pending while the panel shows a running worker.
+  const readiness = state === "ready" && (!now.registered || view?.offline)
+    ? "unknown" : state;
+  return { stake, manual, readiness };
+}
+type PaidWork = ReturnType<typeof paidWorkOf>;
+
+function paidWorkWords(work?: PaidWork): string {
+  const stake = work?.stake ? `Registration stake: ${work.stake}.` : "Registration stake unknown.";
+  const manual = work?.manual == null ? "" : work.manual ? " Manual work is on." : " Manual work is off.";
+  const state = {
+    ready: "Ready to check a named job. Each claim needs approval.",
+    starting: "Setup is pending.",
+    busy: "The worker is busy.",
+    problem: "The wallet reported a problem. The worker is not ready.",
+    retired: "The worker has stopped for good.",
+    off: "The worker is not ready.",
+    unknown: "Worker readiness is unknown.",
+  }[work?.readiness ?? "unknown"];
+  return `${stake}${manual} ${state}`;
+}
+
 /**
  * A text for a phone is cut at its end, so what cannot wait and what the person has to do come first and the lists last.
  * `offer`: the question about a routine, always whole. `order`: the task of one that waits for a service that stays on offer during a sleep, false when none does, null when the marketplace did not answer, left out by whoever did not ask it. `unsaid`: notices that go out with this very answer. A routine asks this first, and says nothing when nothing is new. `run`: this is one, so it is not sent to wait for orders or to look for jobs. `late`: whether what others did meanwhile was not read in time, left out where nothing waits for others or nobody looked for it.
  */
-export function statusWords(now: BotStatus, at = Date.now(), unsaid = 0, order?: string | false | null, offer = "", run = false, late?: boolean): string {
+export function statusWords(now: BotStatus & { paidWork?: PaidWork }, at = Date.now(), unsaid = 0, order?: string | false | null, offer = "", run = false, late?: boolean): string {
+  if (!import.meta.agencMarketOnly && now.messages) {
+    const rule = MESSAGES_WARNING + " " + MESSAGES_LIMITS + " " + allowanceWords(now.messageAllowance) + " " + (run
+      ? "This routine can report updates only. Do not spend or take work."
+      : "Every payment needs its own question. Check the recipient, amount and fees before you answer.");
+    if (!now.setup) return rule + " Wallet setup is unavailable in this chat.";
+    return short([rule, ...(!now.ready || now.offline ? ["Some information may be out of date."] : []),
+      ...(now.purse?.known ? [`Balance: ${now.purse.sol} and ${now.purse.usdc ?? "USDC unknown"}.`] : []),
+      paidWorkWords(now.paidWork),
+      ...(order ? ["A buyer is waiting on task " + order + ". " + (run
+        ? "Tell the person. This routine cannot take the job."
+        : "Review only this task with the person. Ask before taking it. If it is gone, leave it there.")] :
+        order === null ? ["Could not check new orders. Try again when online."] : []),
+      ...now.services.slice(0, 3).map(service => quoted(service.name, 50) + " (" + service.state + ")"),
+      ...now.jobs.map(job => `${quoted(job.title)} (${job.state})${job.deliverBy ? " due " + when(job.deliverBy) : ""}`),
+      ...now.orders.map(order => `${quoted(order.title)} (${order.state})`),
+      ...now.asks.map(ask => `Waiting: ${ask.title} (${ask.id})`),
+      ...(now.pending ?? []).map(ask => `Pending: ${ask.title}. Do not repeat it.`),
+      ...now.paid.slice(0, 3).map(row => `Payment ${row.way}: ${row.amount} for ${quoted(row.title)}.`),
+    ].join("\n"), STATUS_TEXT);
+  }
   if (!now.setup) return NOT_SET_UP;
   const lines: string[] = [];
   if (!now.ready) lines.push("AgenC is starting. Ask again in a few seconds.");
@@ -115,8 +167,18 @@ export const status: BotModule = {
       // Only the marketplace knows of an order that came while nobody looked. On one connection whoever asks later waits longer, so this goes out beside the rest.
       const looked = () => openOrder(ctx).then(task => task ?? false, () => null), wanted = async () => !hasWork(ctx) && await mayBeOrdered(ctx);
       const beside = await wanted().catch(() => false) ? looked() : undefined;
-      // What others did comes first. Pay that is booked with it is in the balance then, which is read once, behind it.
-      const late = await orLate(ctx.news().then(out => out ? false : undefined, () => true), true), now = await ctx.status();
+      // What others did comes first so the balance includes any payment booked with it.
+      const late = await orLate(ctx.news().then(out => out ? false : undefined, () => true), true);
+      const now: BotStatus & { paidWork?: PaidWork } = { ...await ctx.status() };
+      if (!import.meta.agencMarketOnly && now.messages && now.setup) {
+        // The shared status keeps only the balance. Use the wallet's cached panel read, never a setup quote.
+        const view = now.ready && !now.offline && !now.balanceLate
+          ? await orLate(ctx.reader.call("overview", {}).catch(() => null), null) : null;
+        now.paidWork = paidWorkOf(ctx, now, view);
+        if (now.paidWork.manual === null || view?.offline) delete now.registered;
+        else if (now.paidWork.readiness !== "ready" && now.paidWork.readiness !== "unknown" && now.registered)
+          now.registered = false;
+      }
       // Somebody else has the next step, and nothing waits for the person.
       const looks = !now.asks.length && (now.orders.some(row => row.out) || now.jobs.some(job => job.state === WITH_BUYER));
       // Beside a job in hand no other is taken.

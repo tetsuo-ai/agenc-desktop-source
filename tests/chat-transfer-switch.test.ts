@@ -21,6 +21,7 @@ import { ClaudeEngine } from "../src/main/outsideAgents/chat/claudeEngine.js";
 import { CodexEngine } from "../src/main/outsideAgents/chat/codexEngine.js";
 import { Emitter, type OutsideAgentEngine, type OutsideAgentEvent } from "../src/main/outsideAgents/chat/engine.js";
 import { FakeProcess, readFixture } from "../src/main/outsideAgents/chat/fakeProcess.js";
+import { chatWallet, openChatWallet } from "../src/main/chatWallet.js";
 import { estimateTokens } from "../src/main/chatTransfer.js";
 
 const mocks = vi.hoisted(() => ({
@@ -147,7 +148,7 @@ function coreBridge(transcripts: Record<string, TranscriptSnapshot>, window?: { 
   const zero = { messageTokens: 0, systemPromptTokens: 0, systemToolTokens: 0, systemToolCount: 0, mcpToolTokens: 0, mcpToolCount: 0,
     deferredToolTokens: 0, deferredToolCount: 0, memoryFileTokens: 0, memoryFileCount: 0 };
   const methods: Record<string, unknown> = {
-    snapshot: { status: "connected", sessions: [], agents: [] },
+    snapshot: { status: "connected", sessions: [{ sessionId: "core-target" }], agents: [] },
     transcript: async (sessionId: string) => transcripts[sessionId],
     // No compaction kept rows of these chats: the bridge hands the snapshot back as it is.
     withEarlierTurns: async (snapshot: TranscriptSnapshot) => snapshot,
@@ -240,6 +241,7 @@ let previousTimeline: string | undefined;
 beforeEach(() => {
   mocks.handlers.clear();
   mocks.userData = mkdtempSync(join(tmpdir(), "chat-switch-"));
+  openChatWallet(mocks.userData);
   previousTimeline = process.env.AGENC_DESKTOP_TIMELINE;
   process.env.AGENC_DESKTOP_TIMELINE = "1";
 });
@@ -251,6 +253,18 @@ afterEach(() => {
 
 describe("switching a long chat to another agent", () => {
   const long = longChat(300, 5);
+
+  it.skipIf(process.platform === "win32")("keeps the mark on a switch into a known AgenC chat only", async () => {
+    const { host } = setup();
+    const source = host.create({ harness: "gemini", cwd: "/work/project" }).sessionId;
+    expect(chatWallet.mark(source, "messages")).toBeUndefined();
+    await expect(invoke("agenc:continueChat", source, "unknown")).rejects.toThrow(/only send once/);
+    await invoke("agenc:continueChat", source, "core-target");
+    expect(chatWallet.state("core-target")).toBe("messages");
+    expect(await invoke("agenc:prompt", prompt("core-target", 2, {textAttachments:["/fixture/test.txt"]})))
+      .toMatchObject({ accepted: false, message: expect.stringMatching(/Open a new chat for files or commands/) });
+    await host.dispose();
+  });
 
   it("AgenC to Claude Code on Opus: the 1M window Claude Code reported for Opus in another chat, capped at 64k tokens", async () => {
     const { host, claude } = setup({ "core-long": coreTranscript("core-long", long) });

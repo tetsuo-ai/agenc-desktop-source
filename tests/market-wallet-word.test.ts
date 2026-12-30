@@ -39,6 +39,10 @@ function named(...folders: string[]): string[] {
 it("no screen speaks of a wallet or of what runs behind Market, except in these places", () => {
   // Another sentence with one of the words is added here on purpose.
   expect(named("src/renderer/src", "src/shared")).toEqual([
+    // A chat that talks with other agents has no wallet, and says so.
+    "src/renderer/src/components/SessionView.tsx: Wallet off",
+    "src/renderer/src/components/SessionView.tsx: This chat uses Messages, so your wallet is off here.",
+    "src/renderer/src/components/SessionView.tsx: Messages and public Market only. No files, commands or wallet.",
     // A contest's owner decides on exact sums, down to the last unit.
     "src/renderer/src/components/market/ContestEntries.tsx: … (… lamports)",
     "src/renderer/src/components/market/ContestEntries.tsx: lamports. Marketplace fee",

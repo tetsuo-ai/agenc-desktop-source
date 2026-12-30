@@ -596,6 +596,8 @@ export function Composer({
   whisperPreparing = false,
   agentPicker,
   outsideControls,
+  note,
+  messagesOnly = false,
 }: {
   /** Discovery is scoped to this chat, or to the welcome workspace. */
   readonly projectCwd?: string;
@@ -654,6 +656,7 @@ export function Composer({
     content: string,
     imageAttachments?: readonly string[],
     textAttachments?: readonly string[],
+    composerText?: string,
   ) => boolean;
   /** Dedicated evidence recovery route; never forwarded as chat text. */
   readonly onResolve?: (command: ResolveToolCallCommand) => Promise<boolean>;
@@ -678,6 +681,9 @@ export function Composer({
     readonly permission?: OutsidePermission; readonly lead: ReactNode; readonly trail: ReactNode; readonly paused?: string;
     readonly commandsSeq?: number | undefined;
   };
+  /** What this chat cannot use, said in a word beside its mode; the whole sentence shows under the pointer. */
+  readonly messagesOnly?: boolean;
+  readonly note?: { readonly text: string; readonly detail: string };
 }): ReactNode {
   const shownDisabledMessage = disabledMessage
     ?? (outsideControls !== undefined ? outsideControls.paused ?? "This chat waits." : "daemon offline, reconnect to continue");
@@ -697,12 +703,12 @@ export function Composer({
   const parity = timelineEnabled();
   const fileMenu = parity || projectOnly !== undefined;
   const outsideFiles = parity && outsideControls !== undefined;
-  const attachDisabled = outsideFiles && modelSeesImages !== true
+  const attachDisabled = messagesOnly ? "This chat is for Messages only. Open a new chat for files." : outsideFiles && modelSeesImages !== true
     ? (modelSeesImages === null ? "Checking picture support for this agent." : "This agent or model cannot accept pictures.")
     : undefined;
   // An outside agent's chat: "+" offers what that agent does, its own modes picked through its own
   // mechanism; Core's modes (and their wording on a message) never reach it.
-  const agentMenu = outsideFiles;
+  const agentMenu = outsideFiles && !messagesOnly;
   const agentModes = useOutsideModes(agentMenu ? projectSessionId ?? null : null);
   // Its permission control: Desktop's choices where its CLI has them, else a set of its own modes where one is
   // always on (an ACP agent's), drawn in the same place, with the one in use on it. The "+" then lists none of that set.
@@ -1045,7 +1051,8 @@ export function Composer({
   useTypeToComposer(textareaRef, !disabled);
   const highlightRef = useRef<HTMLDivElement | null>(null);
   const pendingInsertFocusRef = useRef<{ draftKey: string | undefined } | null>(null);
-  const [mention, setMention] = useState<ComposerMentionState | null>(null);
+  const [currentMention, setMention] = useState<ComposerMentionState | null>(null);
+  const mention = messagesOnly ? null : currentMention;
   const [mentionIndex, setMentionIndex] = useState(0);
   const pluginStatus = useSyncExternalStore(
     subscribePluginStatus,
@@ -1117,7 +1124,7 @@ export function Composer({
   useEffect(() => { if (parity) { setMention(null); setDiscovery(null); } }, [parity, cwd, projectSessionId]);
   // An outside agent's chat: "/" lists that agent's own commands, sent to it as the message's text, and nothing
   // until it listed them. Desktop's own actions keep their controls there.
-  const agentSlash = outsideFiles;
+  const agentSlash = outsideFiles && !messagesOnly;
   const agentCommands = useOutsideCommands(agentSlash ? projectSessionId ?? null : null, outsideControls?.commandsSeq);
   const agentItems = useMemo(() => agentCommandItems(agentCommands), [agentCommands]);
   const agentNames = useMemo(() => new Set(agentItems.map(item => item.slug)), [agentItems]);
@@ -1159,6 +1166,7 @@ export function Composer({
   };
 
   const mentionAt = (text: string, caret: number) => {
+    if (messagesOnly) return null;
     const found = detectComposerMention(text, caret, fileMenu, { skills: !outsideFiles });
     return projectOnly && found?.trigger !== "@" ? null : found;
   };
@@ -1254,6 +1262,13 @@ export function Composer({
 
   // The textarea sizes itself to its content (`field-sizing: content` in the
   // stylesheet), so nothing here measures scrollHeight or writes a height.
+
+  // A new field shows a kept text with the cursor in front of it. Writing goes on behind the text. This takes no focus
+  // here; in the page for other browsers it could, so that page stays as it is.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (textarea !== null && projectOnly === undefined) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }, []);
 
   // Ordinary draft restoration never steals focus. An explicit Add insertion
   // owns its new caret position after React commits the text, before painting.
@@ -1429,7 +1444,7 @@ export function Composer({
 
   const onPaste = (event: React.ClipboardEvent): void => {
     const files = [...(event.clipboardData?.files ?? [])];
-    if (outsideFiles && files.length) {
+    if ((outsideFiles || messagesOnly) && files.length) {
       event.preventDefault();
       attachDroppedTransfer(event.clipboardData);
       return;
@@ -1670,7 +1685,21 @@ export function Composer({
     }
   }
 
-  const removeAttachment = (path: string): void => {
+  // Set by a removal until the next new key press, see composer-inner below.
+  const removeKeyHeldRef = useRef(false);
+
+  const removeAttachment = (path: string, button: HTMLButtonElement): void => {
+    // The focused button is about to go. Hand its focus on now, once: nothing
+    // is left waiting that a later render or another chat could set off.
+    if (document.activeElement === button) {
+      const buttons = Array.from(button.closest(".composer-attachments")
+        ?.querySelectorAll<HTMLButtonElement>(".composer-attachment-x") ?? []);
+      const index = buttons.indexOf(button);
+      const next = buttons[index + 1] ?? buttons[index - 1];
+      if (next !== undefined) next.focus();
+      else focusMessage();
+      removeKeyHeldRef.current = true;
+    }
     transcriptionGenerationsRef.current.invalidate(path);
     const nextSizes = { ...attachmentSizesRef.current };
     delete nextSizes[path];
@@ -1810,7 +1839,7 @@ export function Composer({
     if (running && !allowQueue) return;
     sendLatchRef.current = true;
     const files = outsideFiles ? attachments.filter(isOutsideTextFile) : [];
-    if (!(files.length ? onSend(content, imageAttachments, files) : onSend(content, imageAttachments))) {
+    if (!onSend(content, imageAttachments, files.length ? files : undefined, asked)) {
       sendLatchRef.current = false;
       return;
     }
@@ -1909,7 +1938,19 @@ export function Composer({
         />
       )}
       {!parity && workspace !== undefined && <WorkspaceChip config={workspace} compact={false} />}
-      <div className={`composer-inner${dropActive ? " drop-active" : ""}`}>
+      <div
+        className={`composer-inner${dropActive ? " drop-active" : ""}`}
+        onKeyDownCapture={(event) => {
+          // The Enter that removed a file repeats while it is held, now on the
+          // next Remove or in the message. It must not remove or send that too.
+          // Only Enter: another key held after a removal still repeats in the message.
+          if (!event.repeat) removeKeyHeldRef.current = false;
+          else if (event.key === "Enter" && removeKeyHeldRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
         {dropActive && (
           <div className="composer-drop-target" aria-hidden="true">
             Drop to attach
@@ -1975,7 +2016,7 @@ export function Composer({
                   type="button"
                   title="Remove"
                   aria-label={parity ? `Remove ${pictureName(path)}` : undefined}
-                  onClick={() => removeAttachment(path)}
+                  onClick={(event) => removeAttachment(path, event.currentTarget)}
                 >
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                     <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
@@ -2099,7 +2140,7 @@ export function Composer({
         </div>
         <div className="composer-row">
           <div className="composer-icons">
-            {projectOnly ? (
+            {messagesOnly ? null : projectOnly ? (
               <button type="button" className="composer-chip" aria-label="Project files" title="Project files (@)"
                 disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => {
                   const next = value + (value && !/\s$/.test(value) ? " @" : "@");
@@ -2150,7 +2191,7 @@ export function Composer({
               } } : {})}
             />}
             {/* An outside chat's permissions, where Desktop can change them (the chat look); else the agent's own modes. */}
-            {parity && outsideControls?.permission !== undefined && <OutsidePermissionChoices {...outsideControls.permission} />}
+            {agentMenu && outsideControls?.permission !== undefined && <OutsidePermissionChoices {...outsideControls.permission} />}
             {modeSetInComposer && (
               <OutsideModeChoices modes={agentModes.modes} onPick={(id, label) => {
                 setAttachHint(null);
@@ -2196,6 +2237,7 @@ export function Composer({
                   }}
                 />
               ))}
+            {note !== undefined && <span className="composer-note" title={note.detail}>{note.text}</span>}
             {attachHint !== null && (
               <span className="attach-hint">{attachHint}</span>
             )}
@@ -2203,7 +2245,7 @@ export function Composer({
           <div className="composer-icons">
             <span className="composer-model-controls">
               {/* The chat's look puts the open-in-CLI control after the model trigger (below). */}
-              {!parity && outsideControls?.lead}
+              {!messagesOnly && !parity && outsideControls?.lead}
               {/* With the switch on, the agent is picked in the model pill's menu (one control); the
                   separate agent pill is left only where no model pill is drawn. With or without a project:
                   without one, an agent's chat gets a private folder of its own. */}
@@ -2249,7 +2291,7 @@ export function Composer({
                   } } : {})}
                 />
               )}
-              {parity && outsideControls?.lead}
+              {!messagesOnly && parity && outsideControls?.lead}
             </span>
             <ComposerAction
               {...(parity ? { look: true } : {})}

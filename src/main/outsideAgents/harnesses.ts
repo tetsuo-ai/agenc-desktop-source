@@ -20,11 +20,12 @@
 
 import { PI_MARKET_INSTRUCTIONS } from "./chat/piMarket.js";
 import { execFile } from "node:child_process";
+import { sealedForMessages } from "../market/marketSecrets.js";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { findOnPath } from "../../shared/commandLaunch.js";
-import { BRIDGE_SERVER_NAME, DSH_HARNESS } from "../../shared/outsideAgents.js";
+import { BRIDGE_SERVER_NAME, DSH_HARNESS, isCustomAgentId } from "../../shared/outsideAgents.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -145,13 +146,8 @@ export const HARNESSES: Record<HarnessId, HarnessSpec> = {
   // `hermes acp` is only a viewer: its agent, tools and MCP servers run in the Hermes gateway daemon it reaches through
   // ~/.hermes/gateway.sock (hermes-agent acp_adapter/entry.py, 0.23.2). A gateway the person started runs outside the
   // wall, so every command of a Hermes chat ran there (measured 2026-11-19: a dialog opened, an app started).
-  // A gateway of Desktop's own would stay inside: a HERMES_HOME outside ~/.hermes is a root of its own with its own
-  // socket, and launchd refuses the job Hermes asks for from inside the wall (measured 2026-11-20), so Hermes starts it
-  // as a child. It would still read the person's Hermes settings, which are not Desktop's to share: a gateway starts
-  // every messaging platform its config or keys name (gateway/platform_activation.py, no switch to leave them out), so
-  // their bots would connect a second time beside the person's own gateway, and its sign-ins' refresh tokens work once
-  // (hermes_cli/auth_oauth_grants.py): a second home must write each refresh into ~/.hermes/auth.json or sign the
-  // person's Hermes out. The Agent list shows it unavailable instead (wallUnavailableReason).
+  // Desktop starts both processes inside the wall with a chat-specific
+  // HERMES_HOME, socket and model config (privateHermes.ts).
   hermes: { id: "hermes", label: "Hermes Agent", binary: "hermes", scope: `${OUTSIDE_AGENT_SCOPE_PREFIX}hermes`,
     ownHome: [".hermes"], outsideSockets: [".hermes/gateway.sock"], writes: "project", route: "acp", acpArgs: ["acp"],
     resumeScreen: ["--resume", "{id}"] },
@@ -164,6 +160,14 @@ export const HARNESSES: Record<HarnessId, HarnessSpec> = {
   // No ACP bypass flag, yolo metadata or terminal resume command. Permissions are a profile preset.
   dsh: { ...DSH_HARNESS, scope: OUTSIDE_AGENT_SCOPE_PREFIX + DSH_HARNESS.id, writes: "project" },
 };
+
+// A Mac sign-in may need the login Keychain. Its Safe Storage key
+// alone is harmless behind the wall. A direct unlock item is not.
+// No equivalent proof for custom agents or Windows.
+export function messagesWall(agent: unknown, platform: NodeJS.Platform, profile: string) {
+  return isHarnessId(agent) && !isCustomAgentId(agent) && (platform === "linux" ||
+    (platform === "darwin" && (!HARNESSES[agent].keychain || sealedForMessages(profile))));
+}
 
 export function isHarnessId(value: unknown): value is HarnessId {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(HARNESSES, value);

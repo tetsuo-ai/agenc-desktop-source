@@ -169,6 +169,8 @@ describe("daemon bridge method surface", () => {
     "daemon.methods", // negotiated Core capabilities
     "auth.json", // runtime auth file under AGENC_HOME
     "github.com", // gh CLI --hostname argument
+    "tool.use", // permission mark on a tool request, not an RPC
+    "agent.resume", // mark in the metadata of a chat that was opened again, not an RPC
     "routine.updated.v1", // initialize notification capability, not an RPC
     "approvals.pending.list.v1", // initialize capability: this app lists pending approvals
     "routine.permissionModes.v2", // initialize routine contract capability, not an RPC

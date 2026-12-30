@@ -35,6 +35,9 @@ async function repository() {
   }
   // Stand in for staging the private runtime. The configured afterPack still owns approval.
   await writeFile(join(clone, "scripts/electron-builder-after-pack.cjs"), "module.exports = async () => {};\n");
+  // Stand in for opening the finished installer, which has its own tests. The configured hook still has to ask for it.
+  await writeFile(join(clone, "scripts/stage-messages-helper.mjs"), "export const messagesTarget = ({ electronPlatformName }) => electronPlatformName;\nexport const messagesRelease = () => false;\nexport const verifyMessagesHelper = () => {};\n");
+  await writeFile(join(clone, "scripts/check-installer-switches.mjs"), "export const checkInstallerMessages = async (file, _, target) => console.log(`Checked ${file} for ${target}`);\n");
   git(clone, "add", ".");
   git(clone, "commit", "--quiet", "-m", "one");
   git(clone, "push", "--quiet", "origin", "main");
@@ -92,6 +95,7 @@ const hookRunner = `
           await events.emitArtifactBuildStarted({ targetPresentableName: 'dmg', file: 'same.dmg', arch: 3 });
         }
         if (mode === 'packed') {
+          packager.platform = { nodeName: 'darwin' };
           await build.emitArtifactBuildCompleted({ packager, file: 'same.dmg' });
         }
         await finish();
@@ -116,6 +120,7 @@ for (const entry of ["CLI", "configured beforePack lifecycle", "configured artif
       const reached = entry.includes("artifactBuildStarted") ? /Reached artifact creation/ : /Reached dependency installation/;
       if (result.status === 0) assert.match(result.stdout, reached);
       else assert.doesNotMatch(result.stdout, reached);
+      if (result.status === 0 && entry.includes("artifactBuildStarted") && made === "packed") assert.match(result.stdout, /Checked same\.dmg for darwin/);
       assert.match(result.stdout, /Lifecycle finally ran/);
     }
     return result;

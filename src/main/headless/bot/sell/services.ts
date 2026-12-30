@@ -2,10 +2,11 @@
 import type { MethodParams, MethodResult, WalletMethod } from "../../../../vendor/agenc-wallet/protocol.js";
 import type { AgentView, OfferView } from "../../../../vendor/agenc-wallet/types.js";
 import type { WalletClient } from "../../../../vendor/agenc-wallet/socket-client.js";
-import { balanceOnItsWay } from "../background/status.js";
+import { balanceOnItsWay } from "../background/balanceReading.js";
 import { BotFailure, type Amount, type BotContext, type OwnerRun } from "../contract.js";
 import { shortId } from "../ids.js";
 import { amountOf, words } from "../money.js";
+import { messagesRestricted } from "../money-policy.js";
 import { plain, quoted } from "../words.js";
 import { depositFor, priceOf, termsOf, type ServiceTerms } from "./terms.js";
 
@@ -26,16 +27,17 @@ export const ofOwner = <M extends keyof SellMethods>(run: OwnerRun, method: M, p
 
 /**
  * checking: it was approved and is on its way, or the marketplace looks at its text. live: buyers can order it.
- * away: approved, and off offer while no bot can take an order. paused: the bot took it off. problem: somebody has to act.
+ * offline: Messages has saved terms but no listing. away: wanted but off offer. paused: withdrawn.
  */
-export type ServiceState = "checking" | "live" | "away" | "paused" | "problem" | "retired";
+export type ServiceState = "checking" | "live" | "offline" | "away" | "paused" | "problem" | "retired";
 
 export interface Service {
   /** What a chat calls it. */
   id: string;
   offerId: string;
-  /** Its public address, once it exists on the marketplace. */
+  /** The wallet can derive this address before it creates the listing. */
   listing: string | null;
+  listed: boolean;
   name: string;
   state: ServiceState;
   /** The wallet service's own sentence about a problem. */
@@ -50,11 +52,18 @@ export interface Service {
 
 type SellerOffer = OfferView & { retired?: true; whileAsleep?: true; deposit?: OfferView["price"] };
 
-function stateOf(offer: SellerOffer): ServiceState {
+export const hasListing = (offer: OfferView) => offer.listed === true && !!offer.listing?.trim();
+export const savedOffline = (offer: OfferView) => offer.status === "paused" && offer.listed === false &&
+  (offer.listing === null || !!offer.listing?.trim());
+
+function stateOf(offer: SellerOffer, restricted: boolean): ServiceState {
   if (offer.retired) return "retired";
-  if (!offer.wanted) return "paused";
+  // With Messages the wallet may still show a live listing after an earlier withdrawal
+  // request. Keep its order reads available until the wallet reports it paused.
+  if (!offer.wanted && (!restricted || offer.status === "paused")) return "paused";
+  if (restricted && savedOffline(offer)) return "offline";
   switch (offer.status) {
-    case "live": return "live";
+    case "live": return restricted && !hasListing(offer) ? "checking" : "live";
     case "problem": return "problem";
     case "paused": return "away";
     default: return "checking";
@@ -66,6 +75,8 @@ const depositOf = (offer: SellerOffer): Amount => offer.deposit ? amountOf(offer
 
 export interface Own {
   bot: AgentView;
+  /** A restricted decision must see the same network and exactly one seller. */
+  bound: boolean;
   services: Service[];
   /** What the bot's wallet has. Null: it was not read, which never means nothing. */
   usdc: Amount | null;
@@ -84,18 +95,21 @@ export async function readOwn(ctx: BotContext, asKept = false): Promise<Own> {
     return bot;
   };
   const kept = await ctx.reader.call("overview", { localOnly: true });
+  const restricted = messagesRestricted(ctx.paths);
   let bot = botIn(kept);
-  if (!asKept && bot.usdcBalance == null && bot.earn.offers.some(offer => offer.wanted) && !(ctx.now() - (lastRead.get(ctx) ?? -Infinity) < READ_AGAIN_MS)) {
+  if (!asKept && !restricted && bot.usdcBalance == null && bot.earn.offers.some(offer => offer.wanted) && !(ctx.now() - (lastRead.get(ctx) ?? -Infinity) < READ_AGAIN_MS)) {
     lastRead.set(ctx, ctx.now());
     // It only explains why a service is off offer. So the reading of a status that is on its way will do.
     bot = await (balanceOnItsWay(ctx) ?? ctx.reader.call("overview", { fresh: true })).then(view => view ? botIn(view) : bot, () => bot);
   }
   const services = (bot.earn.offers as SellerOffer[]).filter(offer => offer.price.mint != null).map((offer): Service => {
-    const terms = termsOf(offer), state = stateOf(offer);
-    return { id: shortId("service", offer.id), offerId: offer.id, listing: offer.listing, name: offer.name, state,
+    const terms = termsOf(offer), state = stateOf(offer, restricted);
+    return { id: shortId("service", offer.id), offerId: offer.id, listing: offer.listing, listed: offer.listed, name: offer.name, state,
       reason: state === "problem" ? plain(offer.statusText, 300) : "", price: priceOf(terms), terms, deposit: depositOf(offer), asleep: offer.whileAsleep === true };
   });
-  return { bot, services, usdc: bot.usdcBalance ? amountOf(bot.usdcBalance) : null, follows: kept.capabilities.includes("attended-offers-v1") };
+  const bound = kept.network === ctx.network &&
+    kept.agents.filter(agent => agent.id === ctx.agentId || agent.address === ctx.bot).length === 1;
+  return { bot, services, bound, usdc: bot.usdcBalance ? amountOf(bot.usdcBalance) : null, follows: kept.capabilities.includes("attended-offers-v1") };
 }
 
 const OVER: ReadonlySet<string> = new Set(["paid", "refunded", "failed", "declined"]);

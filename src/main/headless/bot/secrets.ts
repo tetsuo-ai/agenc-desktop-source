@@ -54,7 +54,19 @@ const publicKeyOf = (seed: Buffer): Buffer =>
 /** A recovery code as it is told. Its last letters are a check, so nothing else is taken for one. With the backup file it is the whole wallet. */
 const CODE = /(?<![0-9A-Z-])(?:[0-9A-Z]{4}-){6}[0-9A-Z]{4}(?![0-9A-Z-])/gi;
 const isCode = (text: string): boolean => "code" in readRecoveryCode(text);
-export const holdsCode = (text: string): boolean => (text.match(CODE) ?? []).some(isCode);
+export function holdsCode(text: string): boolean {
+  // Check every window of seven groups. A four-letter word before the
+  // first group must not consume the match. Only a valid checksum counts.
+  const groups: string[] = [];
+  for (const [word] of text.matchAll(/[0-9A-Z]+/gi)) {
+    if (word.length !== 4) { groups.length = 0; continue; }
+    groups.push(word);
+    if (groups.length < 7) continue;
+    if (isCode(groups.join("-"))) return true;
+    groups.shift();
+  }
+  return false;
+}
 /** The signs that AgenC writes one with, in one size. Bytes in hex, rows of numbers, words and most other names have no such mixture, whatever stands between their groups. */
 const CODE_SIGNS = /^(?=.*\d)(?=(?:.*[g-zG-Z]){4})(?:[0-9A-HJKMNP-TV-Z]{28}|[0-9a-hjkmnp-tv-z]{28})$/;
 /** One in a thousand of other texts of this form passes the check too. In a long list of them it says nothing. */

@@ -5,6 +5,7 @@
  * after every signed step, also one whose answer was lost, `look` says what is so now. And a step is noted before it is
  * sent and never sent again while its end is not known.
  */
+import { messagesRestricted, requireUnrestricted, unsupported } from "../money-policy.js";
 import type { MethodResult } from "../../../../vendor/agenc-wallet/protocol.js";
 import type { JobView, WorkerJobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { OUTPUT_AGREEMENT_CRITERION } from "../../../../vendor/agenc-wallet/job-exchange.js";
@@ -108,6 +109,7 @@ export const unused = (error: unknown): boolean => ranOut(error) || unlanded(err
 /** It read the job right before it would have signed, and another worker has it. */
 export const faster = (error: unknown): boolean => /no longer available to take/i.test((error as Error | null)?.message ?? "");
 export function apply(ctx: BotContext, id: string): Promise<GuardMethods["work.apply"]["result"]> {
+  requireUnrestricted(ctx.paths);
   return (ctx.wallet.call as unknown as (method: string, params: object) => Promise<GuardMethods["work.apply"]["result"]>)("work.apply", { id });
 }
 export const walletJob = (ctx: BotContext, task: string) => `earn_${ctx.agentId}_${task}`;
@@ -204,7 +206,7 @@ export class Keeper {
    */
   async toTake(ctx: BotContext, task: string): Promise<Look> {
     const kept = this.looks.get(task);
-    if (inChat() && !this.inHand() && kept?.quote && kept.quote.expiresAt - ctx.now() > 60_000) return kept;
+    if (!messagesRestricted(ctx.paths) && inChat() && !this.inHand() && kept?.quote && kept.quote.expiresAt - ctx.now() > 60_000) return kept;
     const look = await this.quotedLook(ctx, task);
     this.looks.set(task, look);
     return look;
@@ -223,11 +225,18 @@ export class Keeper {
     // With a job in hand somebody looks every five minutes. A longer gap was a sleep, whoever notices it first.
     if (ctx.now() - this.#lookedAt > AWAKE_MS) this.#wokeAt = ctx.now();
     this.#lookedAt = ctx.now();
-    const { jobs } = await ctx.wallet.call("jobs.list", { role: "working", limit: 50 });
+    const restricted = messagesRestricted(ctx.paths);
+    const { jobs } = await ctx.wallet.call("jobs.list", { role: "working", limit: 50, ...(restricted && { agentId: ctx.agentId }) });
     const seen = new Set<string>();
     for (const view of jobs) if (view.task) { seen.add(view.task); await this.#follow(ctx, view); }
     for (const row of this.journal.open()) {
       if (seen.has(row.task)) continue;
+      // jobs.get on an unsettled delivery can send a frozen expiry. Absence from
+      // the first page is not evidence that the earlier job went away.
+      if (restricted || messagesRestricted(ctx.paths)) {
+        if (jobs.length < 50) this.#gone(ctx, row);
+        continue;
+      }
       const view = await ctx.wallet.call("jobs.get", { jobId: walletJob(ctx, row.task) }).then(({ job }) => job,
         (error: { code?: string }) => { if (error?.code === "NOT_FOUND") return null; throw error; });
       if (view) await this.#follow(ctx, view);
@@ -240,6 +249,11 @@ export class Keeper {
    * name. False: that is not known yet, the job stands here as it was known before.
    */
   async lookAt(ctx: BotContext, row: Row, until = performance.now() + READ_ON_MS): Promise<boolean> {
+    if (messagesRestricted(ctx.paths)) {
+      // Use the passive list. Opening a delivered job can invoke #scanFrozenWork.
+      await this.look(ctx);
+      return this.journal.get(row.job)?.step !== "delivered";
+    }
     // `behind`: the wallet service says itself that the network knows more, or did not answer.
     const ask = async (): Promise<{ view: (JobView & { behind?: true }) | null; known: boolean }> => {
       const began = performance.now(), view = await ctx.wallet.call("jobs.get", { jobId: walletJob(ctx, row.task) }).then(({ job }) => job as JobView & { behind?: true }, () => null);
@@ -298,11 +312,15 @@ export class Keeper {
   async #follow(ctx: BotContext, view: JobView): Promise<void> {
     const task = view.task!, now = ctx.now();
     const old = this.journal.get(shortId("job", task));
+    if (messagesRestricted(ctx.paths) && (view.id !== walletJob(ctx, task) || view.agentId !== ctx.agentId || view.role !== "working" ||
+        (view.parties?.workerWallet && view.parties.workerWallet !== ctx.bot) || (old && old.task !== task) ||
+        (old?.agentId && old.agentId !== ctx.agentId) || (old?.worker && old.worker !== ctx.bot)))
+      throw unsupported("The wallet returned a different job or worker.");
     if (old?.accepted) return;
     // A claim the wallet service holds has a round. A paid job can read as a problem too, for a moment before it is paid.
     const held = (view.status === "working" || view.status === "problem") && view.round !== undefined;
     if (!held && view.status === "problem") {
-      const opened = old && old.step !== "ended" ? await this.#openAsOwner(ctx, view.id) : null;
+      const opened = old && old.step !== "ended" && !messagesRestricted(ctx.paths) ? await this.#openAsOwner(ctx, view.id) : null;
       // Opening it found the pay. The job is over now, not only at the next look.
       if (opened?.status === "paid") await this.#follow(ctx, opened);
       // Bringing the money in is a question of its own (owner/owed.ts), and nothing is left to do for this job.
@@ -321,6 +339,7 @@ export class Keeper {
       else {
         const taken = row.step === "taking" || row.step === "ended";
         row.step = view.sending === "submit" ? "sending" : view.sending === "release" ? "returning" : "held";
+        if (row.step === "held" && row.op?.what === "give_back") row.outcome = null;
         if (taken) {
           row.takenAt = view.parties?.claimedAt ?? row.takenAt;
           row.outcome = row.endedAt = null;
@@ -330,7 +349,7 @@ export class Keeper {
         if (!old) this.#notice(ctx, row, "found", `The bot holds the job ${quoted(row.title)}, and this computer did not know it any more. That happens when its files came back from an earlier moment. The job is in hand again. To go on with it, call market_work with action read and job ${row.job}.`);
         if (view.round! > row.round) await this.#changes(ctx, row, view.round!);
         if (!row.final) row.final = await this.#isFinal(ctx, row, view);
-        if (!row.times || (row.times.deadline > 0 && this.clock(ctx) > row.times.deadline)) await this.#readTimes(ctx, row);
+        if (!row.times || (!row.claimId && messagesRestricted(ctx.paths)) || (row.times.deadline > 0 && this.clock(ctx) > row.times.deadline)) await this.#readTimes(ctx, row);
       }
     } else if (view.status === "delivered") {
       if (row.step !== "delivered") {
@@ -388,7 +407,17 @@ export class Keeper {
   async #readTimes(ctx: BotContext, row: Row): Promise<void> {
     const page = await atWork(() => ctx.wallet.call("work.list", { agentId: ctx.agentId, task: row.task })), { held } = page;
     this.#sync(ctx, page);
-    if (held?.task !== row.task) return;
+    if (!held) return;
+    if (messagesRestricted(ctx.paths) && (held.task !== row.task || !ctx.bot || held.worker !== ctx.bot || !held.buyer ||
+        (row.buyer && row.buyer !== held.buyer) || (row.claimId && row.claimId !== held.claimId) ||
+        (row.pay && row.pay.asset !== amount(held.payout)?.asset) ||
+        (row.deposit && (row.deposit.asset !== amount(held.deposit)?.asset || (!row.round && row.deposit.units !== held.deposit.lamports)))))
+      throw unsupported("The wallet returned a different claim or worker.");
+    if (held.task !== row.task) return;
+    row.agentId = ctx.agentId;
+    row.worker = held.worker;
+    row.buyer = held.buyer;
+    row.claimId = held.claimId;
     row.times = { releaseBy: held.canRelease ? held.releaseBy : null, deadline: held.deadline, depositOut: unitsOf(held.deposit) > 0n, expired: held.cleanup === true };
     row.exact = true;
     row.pay = amount(held.payout);
@@ -404,6 +433,7 @@ export class Keeper {
   async #changes(ctx: BotContext, row: Row, round: number): Promise<void> {
     row.note = await this.#wish(ctx, row);
     row.round = round;
+    delete row.claimId;
     row.final = true;
     row.givenAt = row.times = row.cannot = null;
     row.exact = false;
@@ -430,7 +460,8 @@ export class Keeper {
    * Sends exactly one quote. Answers with the job as it stands afterwards, or throws why nothing changed. A job that is
    * still on its way is answered as such: the wallet service finds out, and `look` hears of it.
    */
-  async sign(ctx: BotContext, row: Row, what: Op["what"], quoteId: string, send: () => Promise<unknown> = () => apply(ctx, quoteId)): Promise<Row | null> {
+  async sign(ctx: BotContext, row: Row, what: Op["what"], quoteId: string, send?: () => Promise<unknown>): Promise<Row | null> {
+    if (!send) requireUnrestricted(ctx.paths);
     const before = this.journal.get(row.job);
     // The service forgets every quote for a job once the bot has one.
     if (what === "claim") this.looks.clear();
@@ -439,8 +470,8 @@ export class Keeper {
     this.journal.put(row);
     this.#opEvent(ctx, row, "begun");
     let error: unknown = null;
-    try { await send(); } catch (thrown) { error = thrown ?? new Error("The step failed."); }
-    if (needsOwner(error)) {
+    try { await (send ? send() : apply(ctx, quoteId)); } catch (thrown) { error = thrown ?? new Error("The step failed."); }
+    if (needsOwner(error) || error instanceof BotFailure && ["off", "over_limit", "failed", "expired"].includes(error.error)) {
       this.#opEvent(ctx, row, "failed");
       if (before) this.journal.put({ ...before, op: null }); else this.journal.drop(row.job);
       throw error;
@@ -460,6 +491,7 @@ export class Keeper {
   rowOf(ctx: BotContext, job: OpenJob | WorkerJobView, session: string): Row {
     return { ...this.fresh(ctx, job.task, job.title, (job as OpenJob).listing ? "service" : "open", session), pay: amount(job.payout), deposit: amount(job.deposit),
       ...(job.listing && { agreedBy: workDeadline(job) }),
+      agentId: ctx.agentId, worker: job.worker, buyer: job.buyer,
       reviewSecs: job.reviewSeconds, pullRequest: wantsPullRequest(job), brief: { request: job.request, acceptance: [...job.criteria] },
       // Enough to start with, and never later than the truth: the claim lands after this. A bot gets its job without another
       // dozen requests, the next tick reads the exact times.
@@ -478,9 +510,17 @@ export class Keeper {
 
   /** Puts exactly what was checked into the wallet service and asks what sending it costs. */
   async quoteDelivery(ctx: BotContext, row: Row, result: WorkResult): Promise<WorkerQuote> {
+    const restricted = messagesRestricted(ctx.paths);
+    if (restricted && (row.agentId !== ctx.agentId || row.worker !== ctx.bot || !row.claimId || row.reviewSecs == null))
+      throw unsupported("Read this job again to verify its claim before handing in work.");
     const { hash } = await atWork(() => ctx.wallet.call("work.write", { agentId: ctx.agentId, task: row.task, text: result.text,
+      ...(restricted && { claimId: row.claimId }),
       ...(result.files.length > 0 && { files: result.files.map(file => ({ name: file.name, base64: file.bytes.toString("base64") })) }) }));
-    return atWork(() => ctx.wallet.call("work.quote", { agentId: ctx.agentId, task: row.task, action: "submit", expectedResultHash: hash }));
+    if (restricted && !/^[0-9a-f]{64}$/.test(hash)) throw unsupported("The wallet could not verify the delivery.");
+    const quote = await atWork(() => ctx.wallet.call("work.quote", { agentId: ctx.agentId, task: row.task, action: "submit", expectedResultHash: hash }));
+    if (restricted && (quote.job.resultHash !== hash || quote.job.proposal !== true))
+      throw unsupported("The wallet quoted a different delivery. Nothing was sent.");
+    return quote;
   }
   /** Sends what the bot handed in for this round. */
   async deliver(ctx: BotContext, row: Row): Promise<Row | null> {
@@ -508,11 +548,12 @@ export class Keeper {
     const what = { claim: "Take", deliver: "Hand in", give_back: "Give back" }[kind];
     return ctx.asks.open({ kind, subject: row.task, title: `${what} ${quoted(row.title, 40)}`, reason, by: row.session || "AgenC", data: { job: row.job, task: row.task },
       // Handed in once more is a new question, also after a no.
-      ...(kind === "deliver" && { fingerprint: `${row.round}:${row.seenAt}` }), ...(row.times?.deadline && { until: row.times.deadline * 1000 }) }) as Ask;
+      ...(kind === "deliver" && { fingerprint: `${row.round}:${row.seenAt}` }), ...(row.times?.deadline && !(kind === "give_back" && messagesRestricted(ctx.paths)) && { until: row.times.deadline * 1000 }) }) as Ask;
   }
 
   /** What is due for the job in hand by the marketplace's clock: send what is ready, or give it back in time. */
   async act(ctx: BotContext): Promise<void> {
+    if (messagesRestricted(ctx.paths)) return;
     const row = this.journal.open().find(entry => entry.step === "held");
     // After a start this program does not know yet what time it is on the marketplace.
     if (row && (!row.exact || this.#ahead === null)) {
@@ -568,7 +609,7 @@ export class Keeper {
     const now = ctx.now();
     if (!asked && row.session && row.session !== session && now - row.seenAt < AT_WORK_MS)
       throw new BotFailure("busy", takenElsewhere(row), "later", { job: row.job });
-    const { job: view } = await ctx.wallet.call("jobs.get", { jobId: walletJob(ctx, row.task) }), brief = briefOf(row, view);
+    const view = await this.heldView(ctx, row), brief = briefOf(row, view);
     if (!brief) return now - row.takenAt < UNREAD_MS ? null : { ok: true, text: `${quoted(row.title)} is yours, but what it wants cannot be read right now. Do not guess it from the title. Call market_work with action read and job ${row.job} again in a minute. When that does not help, give it back with action give_back.`,
       data: { state: "unread", job: row.job, task: row.task } };
     const checks = brief.acceptance.filter(line => !line.startsWith(OUTPUT_AGREEMENT_CRITERION)).map(line => plain(line, 500));
@@ -613,6 +654,20 @@ export class Keeper {
       ...others({ title: row.title, text: brief.request, checks, ...(row.note && { changes: row.note }) }) } };
   }
 
+  /** Only a confirmed, held claim can be opened for the full brief in Messages.
+   * Never request a delivered review here. The wallet can settle it while opening it. */
+  async heldView(ctx: BotContext, row: Row): Promise<JobView> {
+    const id = walletJob(ctx, row.task);
+    if (messagesRestricted(ctx.paths) && (row.step !== "held" || !row.final || row.reviewSecs == null ||
+        !row.claimId || row.worker !== ctx.bot || row.agentId !== ctx.agentId))
+      throw unsupported("The wallet could not verify the current claim for this job.");
+    const { job } = await ctx.wallet.call("jobs.get", { jobId: id });
+    if (messagesRestricted(ctx.paths) && (job.id !== id || job.task !== row.task || job.agentId !== ctx.agentId ||
+        job.role !== "working" || job.round !== row.round || (job.status !== "working" && job.status !== "problem")))
+      throw unsupported("The job changed. Read it again before handing in work.");
+    return job;
+  }
+
   // ------------------------------------------------------------ the owner
 
   /** What goes to the marketplace's reviewers with a dispute. The bot may add its own words, see `deliver`. */
@@ -622,7 +677,7 @@ export class Keeper {
 
   /** A turn-down that can be disputed waits for the owner by itself, once. */
   async #askDispute(ctx: BotContext, row: Row, view: JobView): Promise<void> {
-    if (!view.turnDown?.disputeEndsAt || view.turnDown.disputed || ctx.asks.find("dispute", row.task)) return;
+    if (messagesRestricted(ctx.paths) || !view.turnDown?.disputeEndsAt || view.turnDown.disputed || ctx.asks.find("dispute", row.task)) return;
     // Only the owner's connection is told whether it can be disputed. Unread: the next look asks again.
     const seen = await ctx.reader.call("jobs.get", { jobId: walletJob(ctx, row.task) }).catch(() => null);
     if (!seen?.job.canDispute) return;

@@ -27,6 +27,7 @@ type Props = { quote: Quote | CreditQuote; outcome?: PaymentOutcome; onConfirm?:
 function matchesReceipt(quote: Quote | CreditQuote, result: PaymentOutcome, signature?: string) {
   if (quote.kind === "collect") return matchesCollection(quote, result, signature);
   return result?.id === quote.id && typeof result.signature === "string" && !!result.signature &&
+    (result.asset === undefined || result.asset === (quote.asset ?? "SOL")) &&
     (!signature || signature === result.signature) &&
     (result.state === "pending" || result.state === "confirmed" || result.state === "failed");
 }

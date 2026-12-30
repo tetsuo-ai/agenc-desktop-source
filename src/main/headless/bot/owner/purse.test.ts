@@ -26,10 +26,12 @@ const LETTERS = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 /** Somebody's wallet somewhere else. */
 function newAddress(): string {
   const { publicKey } = generateKeyPairSync("ed25519");
-  let number = BigInt(`0x${publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex")}`);
+  const bytes = publicKey.export({ type: "spki", format: "der" }).subarray(-32);
+  let number = BigInt(`0x${bytes.toString("hex")}`);
   let text = "";
   for (; number > 0n; number /= 58n) text = LETTERS[Number(number % 58n)]! + text;
-  return text;
+  // A key that begins with zero bytes, one in 256, begins with as many ones.
+  return "1".repeat(bytes.findIndex(byte => byte !== 0)) + text;
 }
 
 describe.skipIf(worldMissing !== null)("money moved by hand", () => {

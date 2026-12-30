@@ -11,10 +11,12 @@ import { ownValue } from "../../../shared/ownValue.js";
 
 import { createPortal } from "react-dom";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useId,
   type ReactNode,
 } from "react";
 
@@ -291,6 +293,13 @@ function Check(): ReactNode {
   );
 }
 
+type FilterChoice = {
+  readonly key: string;
+  readonly id: string | null;
+  readonly name: string;
+  readonly meta: string;
+};
+
 function FilterSelect({
   label,
   value,
@@ -311,20 +320,66 @@ function FilterSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
+  const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+  const menuId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const listboxId = `${menuId}-choices`;
 
   const needle = query.trim().toLowerCase();
-  const visible =
+  const visible = useMemo(() => (
     needle.length === 0
       ? options
       : options.filter((option) =>
           `${option.name} ${option.id}`.toLowerCase().includes(needle),
-        );
+        )
+  ), [needle, options]);
+  const showAll = needle.length === 0 || `all ${label}s`.toLowerCase().includes(needle);
+  const choices = useMemo<readonly FilterChoice[]>(() => [
+    ...(showAll ? [{ key: "all", id: null, name: "All", meta: `${options.length} tracked` }] : []),
+    ...visible.map((option) => ({ key: `id:${option.id}`, ...option })),
+  ], [showAll, options.length, visible]);
+  const activeIndex = activeKey === null ? -1 : choices.findIndex((choice) => choice.key === activeKey);
+  const activeDescendant = activeIndex >= 0 ? `${menuId}-choice-${activeIndex}` : undefined;
+
+  useEffect(() => {
+    if (activeKey !== null && activeIndex === -1) setActiveKey(null);
+  }, [activeKey, activeIndex]);
+
+  useEffect(() => {
+    if (open && activeIndex >= 0) activeOptionRef.current?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex]);
+
+  const closeMenu = (restoreFocus = false): void => {
+    setOpen(false);
+    setActiveKey(null);
+    if (restoreFocus) btnRef.current?.focus();
+  };
+
+  const choose = (choice: FilterChoice, restoreFocus: boolean): void => {
+    onPick(choice.id);
+    closeMenu(restoreFocus);
+  };
+
+  const moveActive = (direction: "ArrowDown" | "ArrowUp"): void => {
+    if (choices.length === 0) {
+      setActiveKey(null);
+      return;
+    }
+    setActiveKey((current) => {
+      const currentIndex = current === null ? -1 : choices.findIndex((choice) => choice.key === current);
+      const nextIndex = currentIndex < 0
+        ? direction === "ArrowDown" ? 0 : choices.length - 1
+        : (currentIndex + (direction === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+      return choices[nextIndex]?.key ?? null;
+    });
+  };
 
   const openMenu = (): void => {
     const rect = btnRef.current?.getBoundingClientRect();
     if (rect === undefined) return;
     setQuery("");
+    setActiveKey(null);
     setPos({ top: Math.max(8, Math.min(rect.bottom + 7, window.innerHeight - 300)), left: rect.left });
     setOpen(true);
   };
@@ -337,7 +392,7 @@ function FilterSelect({
         className={`tka-select${open ? " open" : ""}`}
         aria-expanded={open}
         aria-label={`${label}: ${value !== null ? labelOf(value) : "All"}`}
-        onClick={() => (open ? setOpen(false) : openMenu())}
+        onClick={() => (open ? closeMenu(false) : openMenu())}
       >
         <span className="tka-select-copy">
           <span className="tka-select-label">{label}</span>
@@ -353,7 +408,7 @@ function FilterSelect({
           <div
             className="tka-menu-overlay"
             onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setOpen(false);
+              if (event.target === event.currentTarget) closeMenu(false);
             }}
           >
             <div
@@ -374,52 +429,59 @@ function FilterSelect({
                   autoFocus
                   value={query}
                   spellCheck={false}
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="true"
+                  aria-controls={listboxId}
+                  aria-activedescendant={activeDescendant}
                   placeholder={`Search ${options.length} ${label.toLowerCase()}s`}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Escape") setOpen(false);
+                    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.nativeEvent.keyCode === 229) return;
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      moveActive(event.key);
+                      return;
+                    }
+                    if (event.key === "Enter") {
+                      if (activeIndex < 0) return;
+                      event.preventDefault();
+                      const choice = choices[activeIndex];
+                      if (choice !== undefined) choose(choice, true);
+                      return;
+                    }
+                    if (event.key === "Escape" || event.key === "Tab") {
+                      if (event.key === "Escape") event.preventDefault();
+                      event.stopPropagation();
+                      closeMenu(true);
+                    }
                   }}
                 />
               </label>
-              <div className="tka-options">
-                {(needle.length === 0 || `all ${label}s`.includes(needle)) && (
-                  <button
-                    type="button"
-                    className="tka-option"
-                    aria-selected={value === null}
-                    onClick={() => {
-                      onPick(null);
-                      setOpen(false);
-                    }}
-                  >
-                    <span className="tka-option-copy">
-                      <span className="tka-option-name">All</span>
-                      <span className="tka-option-meta">
-                        {options.length} tracked
+              <div className="tka-options" role="listbox" id={listboxId} aria-label={label}>
+                {choices.map((choice, index) => {
+                  const selected = choice.id === null ? value === null : value === choice.id;
+                  return (
+                    <button
+                      key={choice.key}
+                      id={`${menuId}-choice-${index}`}
+                      ref={index === activeIndex ? activeOptionRef : undefined}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      className={`tka-option${index === activeIndex ? " active" : ""}`}
+                      aria-selected={selected}
+                      onClick={() => choose(choice, false)}
+                    >
+                      <span className="tka-option-copy">
+                        <span className="tka-option-name">{choice.name}</span>
+                        <span className="tka-option-meta">{choice.meta}</span>
                       </span>
-                    </span>
-                    {value === null && <Check />}
-                  </button>
-                )}
-                {visible.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    className="tka-option"
-                    aria-selected={value === option.id}
-                    onClick={() => {
-                      onPick(option.id);
-                      setOpen(false);
-                    }}
-                  >
-                    <span className="tka-option-copy">
-                      <span className="tka-option-name">{option.name}</span>
-                      <span className="tka-option-meta">{option.meta}</span>
-                    </span>
-                    {value === option.id && <Check />}
-                  </button>
-                ))}
-                {visible.length === 0 && (
+                      {selected && <Check />}
+                    </button>
+                  );
+                })}
+                {(choices.length === 0 || options.length === 0) && (
                   <div className="tka-empty">
                     {emptyHint ?? `No ${label.toLowerCase()}s found`}
                   </div>
@@ -466,7 +528,8 @@ export function TokenActivityDashboard({ previewDays }: {
   hoverRef.current = hover;
   const scheduleDrawRef = useRef<() => void>(() => {});
   const [showData, setShowData] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [showCsvPreview, setShowCsvPreview] = useState(false);
+  const previewButton = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<{
@@ -658,15 +721,11 @@ export function TokenActivityDashboard({ previewDays }: {
     setTip({ left: Math.max(0, Math.min(chartWidth - 174, left)), top: 8, row: rows[next]! });
   };
 
-  const copyActivityCsv = async (): Promise<void> => {
-    const csv = [`Date,Tokens${view === "burn" ? ",Cumulative" : ""},Input,Output,Turns,Cost USD,Cost estimated`, ...rows.map((row, index) => `${row.key},${row.tokens}${view === "burn" ? `,${cumulativeTotals[index]}` : ""},${Math.round(row.input)},${Math.round(row.output)},${row.turns},${row.costKnown ? row.cost : ""},${row.costEstimated === true}`)].join("\r\n");
-    try {
-      if (window.agenc) await window.agenc.clipboardWrite(csv);
-      else await navigator.clipboard.writeText(csv);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch { setCopied(false); }
-  };
+  // Hovering a bar should never build a year's export. Copy the preview as shown, or build it on demand.
+  const previewCsv = useMemo(() => showCsvPreview ? buildActivityCsv(rows, view, cumulativeTotals) : null,
+    [showCsvPreview, rows, view, cumulativeTotals]);
+  const copyActivityCsv = useCallback(() => writeActivityCsvToClipboard(previewCsv ?? buildActivityCsv(rows, view, cumulativeTotals)),
+    [previewCsv, rows, view, cumulativeTotals]);
 
   const hoverRow = hover !== null ? rows[hover] : undefined;
   const hoverValue =
@@ -780,7 +839,11 @@ export function TokenActivityDashboard({ previewDays }: {
             <span>365 day telemetry · {filterLabel}</span>
           </div>
           <div className="tka-chart-value">{hoverValue}</div>
-          <div className="tka-chart-actions"><button type="button" aria-pressed={showData} onClick={() => setShowData(value => !value)}>Data</button><button type="button" onClick={() => void copyActivityCsv()}>{copied ? "Copied" : "Copy CSV"}</button></div>
+          <div className="tka-chart-actions">
+            <button type="button" aria-pressed={showData} onClick={() => setShowData(value => !value)}>Data</button>
+            <button type="button" ref={previewButton} aria-expanded={showCsvPreview} onClick={() => setShowCsvPreview(value => !value)}>Preview CSV</button>
+            <ActivityCopyButton onCopy={copyActivityCsv} />
+          </div>
         </div>
         <div className="tka-chart-wrap" ref={wrapRef}>
           <canvas
@@ -841,6 +904,14 @@ export function TokenActivityDashboard({ previewDays }: {
             </span>
           ))}
         </div>
+        {previewCsv !== null && (
+          <TokenActivityCsvPreview
+            csv={previewCsv}
+            filterLabel={filterLabel}
+            onCopy={copyActivityCsv}
+            onCancel={() => { setShowCsvPreview(false); previewButton.current?.focus(); }}
+          />
+        )}
         {showData && <div className="tka-table-scroll"><table><caption>{view === "burn" ? "Cumulative token burn" : "Daily token activity"} data</caption><thead><tr><th scope="col">Date</th><th scope="col">Tokens</th>{view === "burn" && <th scope="col">Cumulative</th>}<th scope="col">Input</th><th scope="col">Output</th><th scope="col">Turns</th><th scope="col">Cost</th></tr></thead><tbody>{rows.map((row, index) => <tr key={row.key}><th scope="row">{row.key}</th><td>{formatChartNumber(row.tokens, undefined, true)}</td>{view === "burn" && <td>{formatChartNumber(cumulativeTotals[index] ?? 0, undefined, true)}</td>}<td>{formatChartNumber(Math.round(row.input), undefined, true)}</td><td>{formatChartNumber(Math.round(row.output), undefined, true)}</td><td>{row.turns}</td><td>{activityCostLabel(row.cost, row.costKnown, row.costEstimated, true)}</td></tr>)}</tbody></table></div>}
       </div>
 
@@ -879,5 +950,216 @@ export function TokenActivityDashboard({ previewDays }: {
         </div>
       </footer>
     </div>
+  );
+}
+
+
+export interface ActivityCsvRowLike {
+  readonly key: string;
+  readonly tokens: number;
+  readonly input: number;
+  readonly output: number;
+  readonly turns: number;
+  readonly cost: number;
+  readonly costKnown: boolean;
+  readonly costEstimated?: boolean;
+}
+
+export interface ActivityCsvPreviewData {
+  readonly headers: readonly string[];
+  readonly totalRows: number;
+  readonly sampleRows: readonly (readonly string[])[];
+  readonly truncatedCount: number;
+  readonly csv: string;
+}
+
+export function formatActivityCsvField(value: string | number | boolean): string {
+  const text = String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function buildActivityCsv(
+  rows: readonly ActivityCsvRowLike[],
+  view: "activity" | "burn",
+  cumulativeTotals: readonly number[],
+): string {
+  const header = `Date,Tokens${view === "burn" ? ",Cumulative" : ""},Input,Output,Turns,Cost USD,Cost estimated`;
+  const lines = rows.map((row, index) => {
+    const fields: Array<string | number | boolean> = [
+      row.key,
+      row.tokens,
+      ...(view === "burn" ? [cumulativeTotals[index] ?? 0] : []),
+      Math.round(row.input),
+      Math.round(row.output),
+      row.turns,
+      row.costKnown ? row.cost : "",
+      row.costEstimated === true,
+    ];
+    return fields.map(formatActivityCsvField).join(",");
+  });
+  return [header, ...lines].join("\r\n");
+}
+
+export function parseCsvPreviewLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      cells.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current);
+  return cells;
+}
+
+export function buildActivityCsvPreview(csv: string, maxSampleRows = 5): ActivityCsvPreviewData {
+  const lines = csv ? csv.split(/\r?\n/).filter((line) => line.length > 0) : [];
+  const headers = lines.length > 0 ? parseCsvPreviewLine(lines[0]!) : [];
+  const dataLines = lines.slice(1);
+  const limit = Math.max(0, maxSampleRows);
+  const sampleRows = dataLines.slice(0, limit).map(parseCsvPreviewLine);
+  return {
+    headers,
+    totalRows: dataLines.length,
+    sampleRows,
+    truncatedCount: Math.max(0, dataLines.length - sampleRows.length),
+    csv,
+  };
+}
+
+export async function writeActivityCsvToClipboard(
+  csv: string,
+  writers?: {
+    readonly agencWrite?: (text: string) => Promise<void>;
+    readonly browserWrite?: (text: string) => Promise<void>;
+  },
+): Promise<void> {
+  if (writers?.agencWrite) {
+    await writers.agencWrite(csv);
+    return;
+  }
+  if (writers?.browserWrite) {
+    await writers.browserWrite(csv);
+    return;
+  }
+  if (typeof window !== "undefined" && window.agenc) {
+    await window.agenc.clipboardWrite(csv);
+    return;
+  }
+  await navigator.clipboard.writeText(csv);
+}
+
+// Feedback belongs to the button. Expiring it leaves the chart and its rows alone.
+function ActivityCopyButton({ onCopy }: { onCopy: () => void | Promise<void> }) {
+  const [label, setLabel] = useState("Copy CSV");
+  const attempt = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    setLabel("Copy CSV");
+    return () => { attempt.current++; window.clearTimeout(timer.current); };
+  }, [onCopy]);
+  const copy = async () => {
+    const current = ++attempt.current;
+    window.clearTimeout(timer.current);
+    setLabel("Copy CSV");
+    try {
+      await onCopy();
+      if (current === attempt.current) setLabel("Copied");
+    } catch {
+      if (current === attempt.current) setLabel("Copy failed");
+    }
+    if (current === attempt.current) timer.current = window.setTimeout(() => setLabel("Copy CSV"), 1500);
+  };
+  return <button type="button" aria-live="polite" onClick={copy}>{label}</button>;
+}
+
+export function TokenActivityCsvPreview({
+  csv,
+  filterLabel,
+  onCopy,
+  onCancel,
+}: {
+  readonly csv: string;
+  readonly filterLabel: string;
+  readonly onCopy: () => void | Promise<void>;
+  readonly onCancel: () => void;
+}) {
+  const preview = useMemo(() => buildActivityCsvPreview(csv, 5), [csv]);
+  return (
+    <section className="tka-csv-preview" aria-label="Token activity CSV preview"
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}>
+      <div className="tka-csv-preview-header">
+        <strong>CSV export preview · {filterLabel}</strong>
+        <span>
+          {preview.totalRows} {preview.totalRows === 1 ? "row" : "rows"}
+          {preview.truncatedCount > 0 ? ` (showing first ${preview.sampleRows.length})` : ""}
+        </span>
+      </div>
+      <p className="tka-csv-preview-note">
+        Copy CSV includes the column names and all filtered rows. Opening this preview does not write to your clipboard.
+      </p>
+      <p className="tka-csv-preview-columns">
+        Columns ({preview.headers.length}): {preview.headers.join(", ")}
+      </p>
+      {preview.totalRows === 0 ? (
+        <p className="tka-csv-preview-empty" role="status">
+          No data rows match the current filter. Only the header row would be copied.
+        </p>
+      ) : (
+        <div className="tka-table-scroll" tabIndex={0} role="region" aria-label="Sample rows">
+          <table>
+            <caption>Sample of CSV rows to be copied</caption>
+            <thead>
+              <tr>
+                {preview.headers.map((header) => (
+                  <th key={header} scope="col">{header}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {preview.sampleRows.map((cells, rowIndex) => (
+                <tr key={rowIndex}>
+                  {cells.map((cell, cellIndex) => (
+                    <td key={cellIndex}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="tka-chart-actions">
+        <ActivityCopyButton onCopy={onCopy} />
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </section>
   );
 }

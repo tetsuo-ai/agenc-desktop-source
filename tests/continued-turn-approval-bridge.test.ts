@@ -32,6 +32,7 @@ vi.mock("../src/vendor/agenc-sdk/index.js", async original => ({
   ...await original<typeof import("../src/vendor/agenc-sdk/index.js")>(),
   resolveAgencHome: () => "/fixture/agenc", resolveDaemonSocketPath: () => "/fixture/agenc/socket", connect: mocks.connect,
 }));
+import { markComposerRequest } from "../src/main/messageChat.js";
 import { DaemonBridge } from "../src/main/daemon.js";
 
 const chat = "conv-chat";
@@ -124,6 +125,20 @@ beforeEach(async () => {
   await bridge.start();
 });
 afterEach(async () => { mocks.releaseSend?.(); await bridge.stop(); vi.unstubAllEnvs(); });
+
+it("keeps a resumed Core turn from using the queued prompt's Messages identity", async () => {
+  await reattachWhileCoreContinues();
+  const request = { sessionId: chat, content: "and then?", operationId: "op-2", clientMessageId: "cm-2" };
+  expect(bridge.prompt(request).accepted).toBe(true);
+  await vi.waitFor(() => expect(rpcs("message.send")).toHaveLength(1));
+  expect(bridge.messageTurn(chat)).toBe(false);
+
+  notify({ turnId: continued, event: { type: "turn_complete", payload: { turnId: continued } } });
+  notify({ event: { type: "user_message", messageId: "cm-2", payload: { message: request.content, messageId: "cm-2" } } });
+  const turn = { clientMessageId: "cm-2", turnId: "own" };
+  notify({ ...turn, event: { type: "turn_started", payload: turn } });
+  expect(bridge.messageTurn(chat)).toBe(request.operationId);
+});
 
 describe.each([["off", undefined], ["on", "1"]] as const)("a turn Core continued after a restart (timeline switch %s)", (_label, timeline) => {
   beforeEach(() => { if (timeline !== undefined) vi.stubEnv("AGENC_DESKTOP_TIMELINE", timeline); });
@@ -223,4 +238,16 @@ describe.each([["off", undefined], ["on", "1"]] as const)("a turn Core continued
     expect(rpcs("tool.approve")).toEqual([]);
     expect(rpcs("tool.deny")).toEqual([]);
   });
+});
+
+it.each([true, false])("only resets a Core conversation on a trusted composer submission (typed %s)", async typed => {
+  const starting = vi.fn();
+  bridge.setMessagesControls({ holds: () => true, close() {}, disconnect() {}, starting });
+  const content = "🌲".repeat(5000);
+  const request = { sessionId: chat, content, composerText: content, operationId: "op-2", clientMessageId: "cm-2" };
+  markComposerRequest(request, vi.fn());
+  expect(bridge.prompt(typed ? request : { ...request }).accepted).toBe(true);
+  expect(starting).toHaveBeenCalledExactlyOnceWith(chat, typed);
+  await vi.waitFor(() => expect(rpcs("message.send")).toHaveLength(1));
+  expect(rpcs("message.send")[0].content).toBe(content);
 });

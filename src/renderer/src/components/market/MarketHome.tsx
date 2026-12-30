@@ -2,7 +2,7 @@ import { followOperation, openTransfer, transferKey, operations, dismissOperatio
 import { TakeBackWarning } from "./TakeBackWarning.js";
 import { roomRehearsal, SupplierSettings } from "./SellerRoomFields.js";
 import { SellerRoomNote, sellerStuck } from "./SellerRoomNote.js";
-import { AccountHistory, ContestRegistrations, TransferDecision } from "./ConnectedJobPanels.js";
+import { AccountHistory, ContestRegistrations, TransferDecision, TransferOverview } from "./ConnectedJobPanels.js";
 import { ServiceNeedsMoney } from "./ServiceNeedsMoney.js";
 import { PendingTransfers } from "./TransferQuote.js";
 import { UsdcCredits } from "./UsdcCredits.js";
@@ -29,7 +29,7 @@ import type {
 import type { MarketEarningState, MarketJobDoors, MarketJobDoorsState, MarketJobWorker, MarketJobWorkerState, MarketPlaceUse } from "../../../../shared/market.js";
 import { isOutsideAgentScope, receiptAmount, usdcUnits, validListingPeriod } from "../../../../shared/market.js";
 import { UNREAD_BALANCE, balancesBusy, balanceUnread, dayText, dollarsText, marketBalanceTotal, marketCall, marketDollars, marketMessage, openTakeJobsSettings, parseDollars, serviceWords, timeAgo, type MarketData } from "../../market.js";
-import { CurrencyChoice, UsdcInput } from "./CurrencyChoice.js";
+import { CurrencyChoice, UsdcInput, useNewPrice } from "./CurrencyChoice.js";
 import { exactAmount, formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import { ActionError, CopyButton, DollarInput, MarketSelect, Sheet, isZero, plainDollars, useAction, useFocusBack, MarketStatus, focusOnLoss } from "./parts.js";
 import { useOfferEditQuote } from "./offerEditQuote.js";
@@ -141,7 +141,9 @@ export async function freshUsdcAmount(
 function useUsdcTransfer({ overview, applyOverview }: MarketData, resetInputs: () => void, agent?: AgentView) {
   type Amount = Awaited<ReturnType<typeof freshUsdcAmount>>;
   const [amount, setAmount] = useState<Amount>();
-  const [usdc, setUsdc] = useState(false);
+  // Undefined until a currency is chosen: SOL, which every network has.
+  const [chosen, setChosen] = useState<boolean>();
+  const usdc = chosen === true;
   const action = useAction(() => {});
   const reading = useRef(0);
   const address = agent?.address ?? overview.main.address;
@@ -162,11 +164,13 @@ function useUsdcTransfer({ overview, applyOverview }: MarketData, resetInputs: (
   };
   const clear = () => { reading.current++; setAmount(undefined); action.clear(); };
   const enabled = showsUsdc(overview) && overview.capabilities?.includes("usdc-transfers");
-  const onChange = (next: boolean) => { clear(); setUsdc(next); resetInputs(); };
+  const onChange = (next?: boolean) => { clear(); setChosen(next); resetInputs(); };
   // Never reuse a USDC input as SOL if support disappears while the form is open.
-  useEffect(() => { if (usdc && !enabled) onChange(false); }, [usdc, enabled]);
+  useEffect(() => { if (usdc && !enabled) onChange(); }, [usdc, enabled]);
   return {
     ...action, clear, choice: { enabled, usdc, onChange }, amount, renew: amount && read,
+    // For a form that opens with USDC. The currency chosen the last time stays.
+    preferUsdc: () => { if (chosen === undefined && enabled) onChange(true); },
     start: () => { setAmount(undefined); void read(); },
   };
 }
@@ -269,7 +273,14 @@ function BalanceCard({ data, practice, fee, onWantFee, refresh }: {
         Add money
       </button>
       {!practice && (
-        <button type="button" className="market-button" disabled={sending} aria-controls={open === "send" ? sendId : undefined} aria-expanded={open === "send"} onClick={() => (open === "send" ? close() : setOpen("send"))}>
+        <button type="button" className="market-button" disabled={sending} aria-controls={open === "send" ? sendId : undefined} aria-expanded={open === "send"} onClick={() => {
+          if (open === "send") {
+            close();
+            return;
+          }
+          send.preferUsdc();
+          setOpen("send");
+        }}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 12l8-8M4 4h8v8" />
           </svg>
@@ -405,7 +416,7 @@ function BalanceCard({ data, practice, fee, onWantFee, refresh }: {
                   onClick={() => selected && setWithdrawal({ kind: "withdraw", to: target, ...selected })}>
                   Send
                 </button>
-                <button type="button" className="market-button" ref={focusOnLoss(confirmation, sendTitle)} disabled={send.busy || !goodAddress || (!usdc && isZero(overview.main.balance))}
+                <button type="button" className="market-button" ref={focusOnLoss(confirmation, sendTitle)} disabled={send.busy || !goodAddress || (usdc ? usdcUnits(overview.main.usdcBalance) === 0n : isZero(overview.main.balance))}
                   onClick={() => usdc
                     ? send.start()
                     : setWithdrawal({ kind: "withdraw", to: target, asset: "SOL", amount: "all" })}>
@@ -427,7 +438,7 @@ function BalanceCard({ data, practice, fee, onWantFee, refresh }: {
               <p className="market-muted">Money sent out cannot be called back. Check the address one more time.</p>
               <div className="market-actions">
                 {/* Only a quote shown here, confirmed by its ID, moves the money. */}
-                <TransferDecision refresh={refresh} request={confirming} renewAll={send.renew}
+                <TransferDecision readAhead refresh={refresh} request={confirming} renewAll={send.renew}
                   onDone={() => { close(); setTo(""); setAmount(""); }}/>
                 <button type="button" className="market-button" ref={focusOnLoss(sendTitle)} disabled={sending || send.busy} onClick={() => { send.clear(); setWithdrawal(null); }}>
                   Go back
@@ -988,11 +999,12 @@ function OfferSetting({ heading, agentId, offer, wordsCost, fundingTotal, disabl
 }
 
 /** Offer a new service: a name, a sentence and a price. */
-function NewOfferSetting({ heading, usdcEnabled, agentId, first, earning, offerCost, disabled, review }: {
+function NewOfferSetting({ heading, usdcEnabled, needsUsdc, agentId, first, earning, offerCost, disabled, review }: {
   readonly heading: React.RefObject<HTMLElement | null>;
   readonly agentId:string;
   readonly review: ReviewSeller;
   readonly usdcEnabled?: boolean;
+  readonly needsUsdc: boolean;
   /** The agent offers nothing yet. */
   readonly first: boolean;
   readonly earning: WalletOverview["earning"];
@@ -1002,14 +1014,14 @@ function NewOfferSetting({ heading, usdcEnabled, agentId, first, earning, offerC
 }) {
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
-  const [price, setPrice] = useState(dollarsText(50));
-  const [usdc,setUsdc] = useState(false);
+  const price = useNewPrice(usdcEnabled, dollarsText(50));
+  const { usdc, value, edit } = price;
   const editor = useSellerTerms(undefined, usdc);
-  const priceCents = usdc ? null : parseDollars(price);
-  const amount = usdc ? parseUsdc(price) : editor.native ? { lamports: editor.native } : priceCents ? { usdCents: priceCents } : null;
+  const priceCents = usdc ? null : parseDollars(value);
+  const amount = usdc ? usdcEnabled && parseUsdc(value) : editor.native ? { lamports: editor.native } : priceCents ? { usdCents: priceCents } : null;
   const offer = (): void => {
     if (amount) review({ offer: { name: name.trim(), summary: summary.trim(), price: amount, terms: editor.terms } },
-      () => { setName(""); setSummary(""); setPrice(dollarsText(50)); editor.reset(); });
+      () => { setName(""); setSummary(""); price.reset(); editor.reset(); });
   };
   return (
     <div className="market-setting">
@@ -1026,15 +1038,17 @@ function NewOfferSetting({ heading, usdcEnabled, agentId, first, earning, offerC
           <small>Putting a service on offer costs {offerCost} once, and that does not come back.</small>
         )}
       </div>
-      <div className="market-inline market-offer">
+      <div className="market-inline market-offer" {...price.track}>
         <input className="market-text" aria-label="Service name" maxLength={32} placeholder="A name, like Logo ideas"
           value={name} disabled={disabled} onChange={(event) => setName(event.target.value)} />
         <input className="market-text market-text-wide" aria-label="What the buyer gets" maxLength={280} placeholder="What the buyer gets, in a sentence"
           value={summary} disabled={disabled} onChange={(event) => setSummary(event.target.value)} />
         <CurrencyChoice enabled={usdcEnabled} usdc={usdc} disabled={disabled}
-          onChange={next => {setUsdc(next); setPrice(""); editor.setSol("");}} />
-        {usdc ? <UsdcInput price label="Price of the service in USDC" value={price} onChange={setPrice} disabled={disabled} />
-          : <DollarInput label="Price of the service" value={price} onChange={setPrice} disabled={disabled || !!editor.native} />}
+          onChange={next => { price.choose(next); editor.setSol(""); }} />
+        {usdc ? <UsdcInput price label="Price of the service in USDC" value={value} onChange={edit} disabled={disabled} />
+          : <DollarInput label="Price of the service" value={value} onChange={edit} disabled={disabled || !!editor.native} />}
+        {usdc && !usdcEnabled && <small role="alert">USDC jobs are unavailable.</small>}
+        {usdc && usdcEnabled && needsUsdc && !disabled && <small>Add USDC to your main balance for the claim deposit.</small>}
         <SupplierSettings usdc={usdc} editor={editor} seller={agentId} disabled={disabled}/>
         <SellerTermsEditor usdc={usdc} {...roomRehearsal(agentId)} editor={editor} listed={false} disabled={disabled} />
         <button ref={focusOnLoss(heading)} type="button" className="market-button market-button-primary"
@@ -1146,8 +1160,11 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
   const [otherBudget, setOtherBudget] = useState(false);
   const [budget, setBudget] = useState(dollarsText(agent.budgetCents || 1000));
   const [give, setGive] = useState("5.00");
+  const [giveEdited, setGiveEdited] = useState(false);
+  const editGive = (value: string) => { setGive(value); setGiveEdited(true); };
   const [manualTake, setManualTake] = useState("");
-  const takeAll = useUsdcTransfer(data, () => { setGive(""); setManualTake(""); }, agent);
+  const [takeOpen, setTakeOpen] = useState(false);
+  const takeAll = useUsdcTransfer(data, () => { setGive(""); setManualTake(""); setTakeOpen(false); }, agent);
   const keepTake = useFocusBack(takeAll.busy);
   const { usdc } = takeAll.choice;
   const take = takeAll.amount?.text ?? manualTake;
@@ -1290,7 +1307,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
               <span>Earns</span>
             </label>
           )}
-          <button type="button" className="market-button" disabled={more && moving} aria-expanded={more} aria-controls={panelId} onClick={() => { takeAll.clear(); setMore(!more); }}>
+          <button type="button" className="market-button" disabled={more && moving} aria-expanded={more} aria-controls={panelId} onClick={() => { takeAll.clear(); setTakeOpen(false); setGiveEdited(false); setMore(!more); }}>
             {more ? "Done" : "More"}
           </button>
         </div>
@@ -1328,11 +1345,14 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
             </div>
             <div className="market-inline">
               <CurrencyChoice {...takeAll.choice} disabled={action.busy || moving} />
-              {usdc ? <UsdcInput transfer label="Amount to give in USDC" value={give} onChange={setGive} disabled={action.busy || !!adding} />
-                : <DollarInput label="Amount to give" value={give} onChange={setGive} disabled={action.busy || !!adding} />}
+              {usdc ? <UsdcInput transfer label="Amount to give in USDC" value={give} onChange={editGive} disabled={action.busy || !!adding} />
+                : <DollarInput label="Amount to give" value={give} onChange={editGive} disabled={action.busy || !!adding} />}
               {funding && <TransferDecision key={funding.asset + give} agentName={agent.name}
-                request={funding} refresh={refresh} />}
-              {usdc ? <details key="USDC">
+                readAhead={giveEdited && "typed"} request={funding} refresh={refresh} />}
+              {usdc ? <details key="USDC" onToggle={event => {
+                setTakeOpen(event.currentTarget.open);
+                if (!event.currentTarget.open && !returning) takeAll.clear();
+              }}>
                 <summary>Take USDC back</summary>
                 <TakeBackWarning agent={agent} usdc />
                 <UsdcInput transfer label="Amount to take back in USDC" value={take} onChange={value => { takeAll.clear(); setManualTake(value); }} disabled={action.busy || takeAll.busy || !!returning} />
@@ -1341,11 +1361,11 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
                   {takeAll.busy ? "Checking balance…" : "Take it all back"}
                 </button>
                 <ActionError error={takeAll.error} detail={takeAll.detail} />
-                {reclaim && <TransferDecision key={takeAll.amount ? "all" : take} agentName={agent.name} renewAll={takeAll.renew}
-                  request={reclaim} refresh={refresh} />}
-              </details> : reclaim && (returning || !isZero(agent.balance)) && <details key="SOL">
+                {reclaim && (takeOpen || returning) && <TransferDecision key={takeAll.amount ? "all" : take} agentName={agent.name}
+                  readAhead={takeAll.amount ? true : "typed"} renewAll={takeAll.renew} request={reclaim} refresh={refresh} />}
+              </details> : reclaim && (returning || !isZero(agent.balance)) && <details key="SOL" open={takeOpen} onToggle={event => setTakeOpen(event.currentTarget.open)}>
                 <summary>Take it all back</summary><TakeBackWarning agent={agent}/>
-                <TransferDecision agentName={agent.name} request={reclaim} refresh={refresh} />
+                {(takeOpen || returning) && <TransferDecision readAhead agentName={agent.name} request={reclaim} refresh={refresh} />}
               </details>}
             </div>
           </div>
@@ -1392,7 +1412,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
           ))}
           {!retired && earning !== "off" && offers.filter((offer) => offer.wanted).length < MAX_OFFERS && (
             <NewOfferSetting heading={heading} usdcEnabled={data.overview.usdcEnabled} agentId={agent.id}
-              key={offers.length}
+              needsUsdc={usdcUnits(data.overview.main.usdcBalance) === 0n && usdcUnits(agent.usdcBalance) === 0n}
               review={seller.start}
               first={offers.length === 0}
               earning={earning}
@@ -1526,7 +1546,7 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
   };
 
   return (
-    <>
+    <TransferOverview.Provider value={data.overview}>
       {operations().map(op => <p key={op.key} role="status" className={op.failure ? "market-warn" : "market-muted"}>
         {op.title} · {op.failure ?? SENT}{" "}
         {op.failure && <button type="button" className="market-link" onClick={() => { dismissOperation(op.key); refresh(); }}>Check again</button>}
@@ -1595,6 +1615,6 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
       </>}
       {continuity && <p className="market-continuity">{continuity.background ? "Other programs can use Market after this window closes." : "Keep AgenC open while other programs use Market."}</p>}
       <Activity activity={data.activity} />
-    </>
+    </TransferOverview.Provider>
   );
 }

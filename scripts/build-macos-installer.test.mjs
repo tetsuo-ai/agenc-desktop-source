@@ -14,7 +14,7 @@ test('only a completely unconfigured environment permits ad-hoc fallback', () =>
   assert.equal(signingMode({ AGENC_MAC_SIGNING_IDENTITY: 'test', APPLE_KEYCHAIN_PROFILE: 'test' }).signed, true);
 });
 
-async function fixture(mode, status = 'Accepted', testBuild = false) {
+async function fixture(mode, status = 'Accepted', testBuild = false, rejectDmg = false) {
   const root = mkdtempSync(join(tmpdir(), 'agenc-packaging-test-'));
   mkdirSync(join(root, 'dist'));
   writeFileSync(join(root, 'package.json'), '{"version":"0.1.2"}');
@@ -30,7 +30,13 @@ async function fixture(mode, status = 'Accepted', testBuild = false) {
     return '';
   };
   try {
-    const result = await packageInstaller({ root, arch: 'arm64', mode, builder, run, testBuild });
+    const checkMessages = async (file, project, target) => {
+      assert.equal(project, root);
+      assert.ok(existsSync(file));
+      calls.push(['checkMessages', [target, file]]);
+      if (rejectDmg) throw Error('Changed Messages file in the DMG.');
+    };
+    const result = await packageInstaller({ root, arch: 'arm64', mode, builder, run, testBuild, checkMessages });
     assert.ok(existsSync(result));
     return { calls, config, result };
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -65,4 +71,25 @@ test('a throwaway DMG cannot overwrite the release installer', async () => {
   const mode = { signed: false };
   assert.match((await fixture(mode)).result, /AgenC-0\.1\.2-arm64\.dmg$/);
   assert.match((await fixture(mode, 'Accepted', true)).result, /AgenC-0\.1\.2-arm64-test\.dmg$/);
+});
+
+test('the installer checks the sealed Messages and Tor files before making a disk image', async () => {
+  const { calls } = await fixture({ signed: false });
+  const seal = calls.findIndex(([, args]) => args.includes('--verify') && args.includes('--deep'));
+  const check = calls.findIndex(([, args]) => args[0]?.endsWith('/scripts/stage-messages-helper.mjs'));
+  const image = calls.findIndex(([, args]) => args[0]?.endsWith('/scripts/create-local-macos-dmg.mjs'));
+  assert.ok(seal >= 0 && check > seal && image > check);
+  assert.match(calls[check][1][1], /AgenC\.app\/Contents\/Resources$/);
+  assert.equal(calls[check][1][2], 'darwin-arm64');
+});
+
+test('checks the finished DMG after signing and before moving it into dist', async () => {
+  for (const mode of [{ signed: false }, { signed: true, identity: 'test', profile: 'test' }]) {
+    const { calls } = await fixture(mode);
+    const [command, args] = calls.at(-1);
+    assert.equal(command, 'checkMessages');
+    assert.equal(args[0], 'darwin-arm64');
+    assert.match(args.at(-1), /mac-installer-.*\.dmg$/);
+    await assert.rejects(fixture(mode, 'Accepted', false, true), /Changed Messages file/);
+  }
 });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { GoalRunRequest } from "../src/shared/types.js";
 import { goalStartErrorNotice, goalStartModel, sendGoalStart, type GoalModelSource } from "../src/renderer/src/goalStart.js";
 import { withDefaultSessionModel } from "../src/renderer/src/defaultSessionModel.js";
+import { LOST, NO_AUTOMATION } from "../src/shared/chatRefusals.js";
 
 const snapshot = {
   defaultProvider: "deepseek",
@@ -93,6 +94,11 @@ describe("Goal start model selection", () => {
 
 describe("Goal start refusal notices", () => {
   const wrapped = (message: string) => new Error(`Error invoking remote method 'agenc:goalStart': AgencRpcError: ${message}`);
+
+  it.each([NO_AUTOMATION, LOST])("gives the chat's own reason, never another model: %s", text => {
+    expect(goalStartErrorNotice(new Error(`Error invoking remote method 'agenc:goalStart': Error: ${text}`), "deepseek"))
+      .toEqual({ tone: "error", text });
+  });
 
   it.each([
     "AgenC daemon connection closed",

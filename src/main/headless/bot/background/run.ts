@@ -8,22 +8,26 @@
  */
 import { lstatSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { TransferQuote } from "../../../../vendor/agenc-wallet/money-operations.js";
 import type { SeenService, WalletEvent, WalletMethod } from "../../../../vendor/agenc-wallet/protocol.js";
 import { WalletClientError, type WalletClient } from "../../../../vendor/agenc-wallet/socket-client.js";
 import {
-  BotFailure, GUARD_CAPABILITIES, NoAnswer, sleptIn, TOOL_MS, type BotConfig, type BotContext, type BotModule, type BotPaths, type BotStatus, type ChannelMethod, type ChatDesk,
+  BotFailure, GUARD_CAPABILITIES, MAX_NOTICE_IDS, NoAnswer, sleptIn, TOOL_MS, type BotConfig, type BotContext, type BotModule, type BotPaths, type BotStatus, type ChannelMethod, type ChatDesk,
   type ChannelMethods, type Finality, type GuardMethod, type GuardMethods, type LimitsView, type OwnerRun, type OwnerState, type Pace, type ToolAnswer, type ToolCall,
 } from "../contract.js";
 import { checkSolanaConnection, connectionFromInput } from "../../../market/marketConnection.js";
-import type { Caller } from "../channel/server.js";
+import { allowed, type Caller } from "../channel/server.js";
 import { answerOf, failed } from "../answers.js";
 import { MODULES, runTool, toolsOf } from "../registry.js";
-import { runGoesOn } from "../routine.js";
+import { moneyReady, sendReserved, walletCall } from "./money.js";
+import { MESSAGES_LIMITS, requireMarketChat, messagesRestricted, requireUnrestricted, reserveMoney, transferCosts, unsupported, walletLifetime, withMoneyLock } from "../money-policy.js";
+import { routineActive, runGoesOn } from "../routine.js";
 import { FirstAnswer } from "./first-answer.js";
 import { watchFull } from "./full.js";
 import { openAsks } from "../store/asks.js";
 import { openEvents } from "../store/events.js";
 import { Home } from "../owner/home.js";
+import { backupNeed, readBackupNote } from "../owner/backups.js";
 import { waits as walletWaits } from "../owner/keeping.js";
 import { offered } from "../owner/limits.js";
 import { BOT_SCOPE, makeWallet, type Making } from "../owner/making.js";
@@ -96,7 +100,6 @@ export function guard<M extends GuardMethod>(client: WalletClient, method: M, pa
 }
 
 /** Short at first: a killed wallet service needs a moment to let go of its folder. */
-const MAX_NOTICE_IDS = 20;
 const RETRY_MS = [300, 700, 1_500, 3_000, 5_000, 15_000, 60_000];
 /** In the middle of a payment it needs longer than one try. After this time it is another program that has the wallet. */
 const LOCKED_MS = 45_000;
@@ -110,6 +113,7 @@ const LOOK_MS = 12_000, LOOK_AGAIN_MS = 60_000;
 const SLEPT_MS = 10 * 60_000;
 /** The step that was called keeps at least this much of the call. */
 const FOR_THE_STEP_MS = 28_000;
+const RESUME_WORK = "Let your bot work on this computer again";
 const STARTING = () => new BotFailure("starting", "AgenC is starting. Try again in a few seconds.", "later");
 /** The person's own tap on a card, as the connector brings it (cards.ts). */
 function tapOf(value: unknown): ToolCall["tap"] {
@@ -146,7 +150,10 @@ export function machineKey(paths: BotPaths): string {
 }
 
 export function openBackground(deps: BackgroundDeps): Background {
-  const { paths, network, version } = deps;
+  const { network, version } = deps;
+  const paths = { ...deps.paths };
+  const walletClosed = new AbortController();
+  walletLifetime(paths, walletClosed.signal);
   const modules = deps.modules ?? MODULES;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? (() => {});
@@ -160,6 +167,8 @@ export function openBackground(deps: BackgroundDeps): Background {
   const listeners = new Set<(event: WalletEvent) => void>();
   const lanes = new Map<string, Promise<unknown>>();
 
+  // A direct owner transfer must come from the separate passphrase screen, never a chat quote.
+  let onScreen: TransferQuote | undefined;
   let config = readWhole<BotConfig>(paths.config);
   decideInChat(decidedInChat(paths), config?.bot);
   /** The owner's address, as the wallet service says it. */
@@ -237,14 +246,17 @@ export function openBackground(deps: BackgroundDeps): Background {
     async call(method, params, options) {
       const client = role === "owner" ? link?.owner : agent;
       if (!client || life.signal.aborted) throw STARTING();
-      return client.call(method, params, options);
+      return walletCall(paths, method, params, () => client.call(method, params, options));
     },
     close() { /* the connection belongs to the background part */ },
   });
   const reader = steady("owner"), wallet = steady("agent");
 
   async function readLimits(): Promise<LimitsView> {
+    const off = (): LimitsView => ({ state: "off", limits: null, left: null, endedBy: null, note: MESSAGES_LIMITS });
+    if (messagesRestricted(paths)) return limits = off();
     const view = offered(await guard(wallet, "limits.mine", {}));
+    if (messagesRestricted(paths)) return limits = off();
     const key = `limits:${view.limits?.id}:ended`;
     if (view.state === "ended" && view.limits && !events.has(key)) {
       const { agents } = await reader.call("overview", { localOnly: true });
@@ -259,8 +271,19 @@ export function openBackground(deps: BackgroundDeps): Background {
 
   const fail = (error: Error): never => { throw error; };
   const inTheChat: ChatDesk = {
-    answer: (input, call) => chat.answer(ctx ?? fail(STARTING()), input, call),
-    run: async (method, params) => guard(link?.owner ?? fail(STARTING()), "owner.run", { secret: await keptSecret(), method, params }) as Promise<never>,
+    answer(input, call) {
+      const current = ctx ?? fail(STARTING()), ask = current.asks.get(input.ask);
+      if (ask?.kind === "register" && ask.state === "open" && (ask.by === "messages" || ask.quoteId?.startsWith("resume:"))) {
+        requireUnrestricted(paths);
+        if (routineActive(current, call.session))
+          throw new BotFailure("off", "Only the person can answer this question outside a routine.");
+      }
+      return chat.answer(current, input, call);
+    },
+    run: (method, params) => withMoneyLock(paths, async () => {
+      requireUnrestricted(paths);
+      return guard(link?.owner ?? fail(STARTING()), "owner.run", { secret: await keptSecret(), method, params }) as Promise<never>;
+    }),
   };
 
   // A balance or job list can be the first message after payment. Never block it on a slow receipt.
@@ -373,10 +396,15 @@ export function openBackground(deps: BackgroundDeps): Background {
       holds = true;
       let ending = false;
       try {
-        const next = await deps.open({ paths, network, unlockSecret: machineKey(paths), log, onEvent: event => {
+        const open = () => deps.open({ paths, network, unlockSecret: machineKey(paths), log, onEvent: event => {
           for (const listener of listeners) listener(event);
           if (event.type !== "overview") hurry();
         } });
+        // Even opening a service in an empty home can create a wallet.
+        const next = config ? await open() : await withMoneyLock(paths, () => {
+          if (!import.meta.agencMarketOnly && messagesRestricted(paths)) throw new BotFailure("failed", "This chat reads messages from other agents. Set up a wallet on the owner screen first.");
+          return open();
+        });
         if (life.signal.aborted) return void await next.close();
         link = next;
         await connected();
@@ -504,6 +532,7 @@ export function openBackground(deps: BackgroundDeps): Background {
   /** The first tool of a chat needs a wallet and there is none: it is made here and now, with a passphrase that AgenC keeps. */
   async function setUp(): Promise<void> {
     if (config || !link) return;
+    requireUnrestricted(paths);
     if (enrolled && readOwnerKey(paths.ownerKey) === null)
       throw new BotFailure("failed", `There is a wallet in this folder that nobody finished setting up. Nothing was changed. The person finishes it on the AgenC screen: ${COMMAND} owner --open`);
     // On the disk before anything is locked with it.
@@ -516,7 +545,8 @@ export function openBackground(deps: BackgroundDeps): Background {
     const service = serviceFile(), home = new Home(paths);
     const making: Making = { home, network, version, open: deps.open, program: deps.program ?? (service === null ? [] : nodeCommand(service)), now, log, say: log,
       whichBot: whichBot ?? (async () => { throw new BotFailure("bad_input", "This backup holds several wallets that could be the bot's."); }) };
-    return alone("owner", async () => {
+    return alone("owner", () => withMoneyLock(paths, async () => {
+      requireUnrestricted(paths);
       if (replaced) throw STARTING();
       away = true;
       try {
@@ -527,11 +557,12 @@ export function openBackground(deps: BackgroundDeps): Background {
         setTimeout(() => void stop(), 5_000).unref();
         return { config: home.config()!, aside };
       } finally { if (!replaced) away = false; }
-    });
+    }));
   }
 
   async function setLimits(input: ChannelMethods["limits.set"]["params"]): Promise<LimitsView> {
     if (!ctx || !link) throw STARTING();
+    requireUnrestricted(paths);
     await checkSecret(text(input.secret, "passphrase"));
     const view = offered(await guard(link.owner, "owner.run", { secret: input.secret, method: "limits.set",
       params: { agentId: ctx.agentId, limits: input.limits } }) as LimitsView);
@@ -565,7 +596,18 @@ export function openBackground(deps: BackgroundDeps): Background {
 
   async function callTool(params: Record<string, unknown>, signal: AbortSignal): Promise<ToolAnswer> {
     const answered = first.came(waitsLong(params));
-    try { return await answerCall(params, signal); } finally { answered(); }
+    try {
+      const session = text(params.session, "conversation", 100);
+      requireMarketChat(paths, session, true);
+      const result = await answerCall(params, signal);
+      requireMarketChat(paths, session);
+      // A grant can arrive while a backup is being made or an earlier code is being fetched.
+      if (params.name === "market_wallet" && ["backup", "restore", "new"].includes(actionOf(params))) requireUnrestricted(paths);
+      return result;
+    } catch (error) {
+      if (error instanceof BotFailure) return answerOf(error);
+      throw error;
+    } finally { answered(); }
   }
   async function answerCall(params: Record<string, unknown>, signal: AbortSignal): Promise<ToolAnswer> {
     const tool = tools.get(text(params.name, "tool"));
@@ -573,7 +615,7 @@ export function openBackground(deps: BackgroundDeps): Background {
     const begun = lastCall = now(), until = performance.now() + TOOL_MS, whole = AbortSignal.any([signal, AbortSignal.timeout(TOOL_MS)]);
     // The first message after a sleep starts everything. A chat waits for its answer, it does not come back for one.
     for (const end = performance.now() + FIRST_ANSWER_MS; !(config ? ctx : link && owner) && !problem && !whole.aborted && !life.signal.aborted && performance.now() < end;) await pause(100);
-    if (!config && !problem) try { await alone("owner", setUp); } catch (error) { return answerOf(error); }
+    if (!config && !problem) try { await alone("owner", () => withMoneyLock(paths, setUp)); } catch (error) { return answerOf(error); }
     const at = ctx, here = decidedInChat(paths);
     if (!at || replaced) return answerOf(problem ?? STARTING());
     decideInChat(here, at.bot);
@@ -584,13 +626,16 @@ export function openBackground(deps: BackgroundDeps): Background {
       const said = notices.pending(), refused = failed("bad_input", `Nothing was sent. ${KEY_INSIDE}`, "now");
       return said.length ? { ...refused, notices: said } : refused;
     }
-    const waits = waitsForWork(params);
+    const waits = waitsForWork(params) && !messagesRestricted(paths);
     if (waits) presence.wait(session);
     const gone = waits ? presence.here() : null;
     const seen = params.seen && typeof params.seen === "object" ? params.seen as SeenService : undefined;
     const cards = params.cards === "shown" || params.cards === "tapped" ? params.cards : undefined, tap = tool.name === "market_answer" ? tapOf(params.tap) : undefined;
     const asks: ToolCall = { session, call, signal: whole, seen, cards, tap, told: typeof params.told === "number" ? params.told : undefined, until, begun };
-    const run = () => runTool(tool, at, params.args, asks);
+    const run = () => {
+      requireMarketChat(paths, session);
+      return runTool(tool, at, params.args, asks);
+    };
     const own = tool.name === "market_answer";
     // The person's own answer goes first, and so does a step for which somebody else can be faster or a time runs. The status looks by itself.
     const behind = own || waitsLong(params) || (tool.name === "market_work" && !["list", "read"].includes(actionOf(params)));
@@ -626,7 +671,7 @@ export function openBackground(deps: BackgroundDeps): Background {
     if ((tap && tap.ms === undefined) || signal.aborted || sleptIn(asks, now())) return answer;
     // A status check may be the only call after a long sleep. Return up to one acknowledgement batch. And the receipt of what a yes just paid waits behind no other news.
     const said = notices.pending(own || tool.name === "market_status" ? MAX_NOTICE_IDS : undefined);
-    const rest = await full.beside(at, session, tool.name, actionOf(params), answer, said).catch((error: Error) => { log(`a full wallet: ${error.message}`); return null; });
+    const rest = messagesRestricted(paths) ? null : await full.beside(at, session, tool.name, actionOf(params), answer, said).catch((error: Error) => { log(`a full wallet: ${error.message}`); return null; });
     if (rest) said.push(rest);
     return said.length ? { ...answer, notices: said } : answer;
   }
@@ -649,6 +694,33 @@ export function openBackground(deps: BackgroundDeps): Background {
     if (replaced) book.close();
   }
 
+  /** After the first grant the wallet cannot resume here. Only Market can
+   * show and answer its ordinary register question, never a Messages yes. */
+  const checkRestore = import.meta.agencMarketOnly ? undefined : async (current: BotContext, canAsk: boolean): Promise<void> => {
+    const recovery = await current.reader.call("business.status", {}).catch(() => undefined);
+    const tag = { messagesRestore: true };
+    if (current !== ctx || away || life.signal.aborted || (recovery !== null && typeof recovery?.requiresConsent !== "boolean"))
+      throw new BotFailure("off", "Could not check the wallet's restore status. Try again before allowing Messages.", "later", tag);
+    // The wallet returns null when there is no recovery record.
+    if (!recovery?.requiresConsent) return;
+    let route = current.chat ? "" : " Use the AgenC owner screen.";
+    if (canAsk && current.chat && tools.has("market_answer") && modules.some(module => module.asks?.some(handler => handler.kind === "register")) &&
+        Number.isSafeInteger(recovery.restoredAt) && !messagesRestricted(paths) && !routineActive(current, "messages")) {
+      try {
+        // Opening the question alone never runs market_work or its automatic steps.
+        const ask = book.open({ kind: "register", subject: current.agentId, title: RESUME_WORK, by: "messages",
+          reason: "Your wallet came back from a backup.", data: {} });
+        if (ask.state === "open")
+          route = ` Show it with market_answer, ask ${ask.id}, answer show. End your turn and wait for the person.`;
+      } catch (error) {
+        if (!(error instanceof BotFailure)) throw error;
+        // A recent no or a full book must not turn into permission.
+      }
+    }
+    throw new BotFailure("off", `Your wallet came back from a backup. Finish the separate Market decision "${RESUME_WORK}" first. ` +
+      `Only the person can answer it. Ask separately for Messages permission afterward.${route}`, "never", tag);
+  };
+
   /** The wallet service says in words what does not fit. The channel only passes a BotFailure on, so it becomes one here. */
   async function handle(caller: Caller, method: ChannelMethod, params: Record<string, unknown>): Promise<unknown> {
     try { return await handled(caller, method, params); } catch (error) {
@@ -657,11 +729,46 @@ export function openBackground(deps: BackgroundDeps): Background {
     }
   }
   async function handled(caller: Caller, method: ChannelMethod, params: Record<string, unknown>): Promise<unknown> {
+    if (!allowed(caller.role, method)) throw new BotFailure("off", "Use the owner screen.");
     const p = params as never as { [M in ChannelMethod]: ChannelMethods[M]["params"] }[ChannelMethod] & Record<string, never>;
     const need = () => { if (!ctx) throw problem ?? STARTING(); return ctx; };
     const id = () => text(p.id, "request", 60);
     switch (method) {
-      case "status": return status();
+      case "money.ready": {
+        if (!import.meta.agencMarketOnly && checkRestore) {
+          if (caller.role !== "connector") throw new BotFailure("off", "This check belongs to the Messages connector.");
+          if (!ctx && !problem) await opened;
+          const current = need();
+          const ready = await moneyReady(current);
+          // Recheck the file and current wallet under the permission lock. The
+          // earlier status can predate an account change or a new service.
+          const view = await current.reader.call("overview", { localOnly: true });
+          const bot = view.agents.find(agent => agent.id === current.agentId);
+          await checkRestore(current, !!bot && !bot.earn.enabled && !bot.earn.retired);
+          // Resume can clear the recovery flag before paid work is usable.
+          // Leave the original Market setup available until it can deliver.
+          if (!messagesRestricted(paths)) {
+            const tag = { messagesRestore: true };
+            if (!bot || !current.bot || bot.address !== current.bot)
+              throw new BotFailure("off", "Could not confirm the bot account. Check Market before allowing Messages.", "later", tag);
+            if (bot.earn.heldChosenJob && bot.earn.enabled !== true)
+              throw new BotFailure("off", "Finish setting up paid work in Market for the job already in hand before allowing Messages. Do not claim it again.", "later", tag);
+          }
+          const backup = backupNeed(readBackupNote(new Home(paths)), view);
+          if (backup === "none" || backup === "older")
+            throw new BotFailure("off", "Make and save a current backup before allowing Messages.");
+          return bot?.earn.offers?.some(row => !row.retired) ? { ...ready, seller: true } : ready;
+        }
+        throw new BotFailure("off", "This check is unavailable.");
+      }
+      case "status": {
+        const current = ctx, view = await status();
+        // The connector checks first ask and allow here. Ordinary Market
+        // status must still work while the person is deciding.
+        if (checkRestore && caller.role === "connector" && !view.messages && view.ready && !view.offline && !view.balanceLate && view.backup && !view.backup.older)
+          await checkRestore(current ?? fail(STARTING()), view.registered === false);
+        return view;
+      }
       case "tool.call": return releases.during(() => callTool(params, caller.signal));
       case "news": {
         const answered = first.came(false), end = performance.now() + LOOK_MS;
@@ -686,7 +793,7 @@ export function openBackground(deps: BackgroundDeps): Background {
       case "owner.enroll": {
         if (!deps.enroll) throw new BotFailure("failed", `AgenC is set up on the AgenC screen only: ${COMMAND} owner --open`);
         if (config) throw new BotFailure("failed", "AgenC is already set up on this computer.");
-        return alone("owner", async () => { await enroll(text(p.secret, "passphrase")); return ownerState(); });
+        return alone("owner", () => withMoneyLock(paths, async () => { requireUnrestricted(paths); await enroll(text(p.secret, "passphrase")); return ownerState(); }));
       }
       case "owner.change": return alone("owner", async () => {
         need();
@@ -694,18 +801,49 @@ export function openBackground(deps: BackgroundDeps): Background {
         await guard(link!.owner, "owner.change", { secret: p.secret, next: text(p.next, "new passphrase") });
         return ownerState();
       });
-      case "owner.run": need(); await checkSecret(text(p.secret, "passphrase"));
-        return guard(link!.owner, "owner.run", { secret: p.secret, method: text(p.method, "step"), params: p.params });
-      case "owner.read": need(); return reader.call(text(p.method, "question") as WalletMethod, (p.params ?? {}) as never);
+      case "owner.run": return withMoneyLock(paths, async () => {
+        need();
+        const step = text(p.method, "step");
+        if (caller.role !== "owner") throw new BotFailure("off", "Use the owner screen.");
+        if (messagesRestricted(paths) && !["overview", "backup.export", "wallet.confirmTransfer"].includes(step))
+          throw unsupported("This step cannot be performed without a separate quote and decision.");
+        await checkSecret(text(p.secret, "passphrase"));
+        const run = () => guard(link!.owner, "owner.run", { secret: p.secret, method: step, params: p.params });
+        if (messagesRestricted(paths) && step === "wallet.confirmTransfer") {
+          const quote = onScreen, at = now();
+          if (!quote || quote.id !== (params.params as { id?: string })?.id || params.liftMessagesLimit !== true ||
+              !Number.isSafeInteger(quote.expiresAt) || quote.expiresAt <= at)
+            throw unsupported("Read this individual transfer on the owner screen and confirm the exception there.");
+          onScreen = undefined;
+          const undo = reserveMoney(paths, { ask: "owner:" + quote.id, quote: quote.id, at, costs: transferCosts(paths, quote) }, true);
+          return sendReserved(undo, run);
+        }
+        return run();
+      });
+      case "owner.read": {
+        need();
+        const step = text(p.method, "question") as WalletMethod;
+        const result = await reader.call(step, (p.params ?? {}) as never);
+        if (step === "wallet.transferQuote" && messagesRestricted(paths)) {
+          transferCosts(paths, result as TransferQuote);
+          onScreen = result as TransferQuote;
+          return { ...onScreen, messages: true };
+        }
+        return result;
+      }
       case "connection.get": return connectionInfo(paths);
       case "connection.set": return alone("owner", () => setConnection(text(p.secret, "passphrase"), p.url === null ? null : text(p.url, "address", 2_000)));
       case "asks.list": return { asks: book.list() };
       case "asks.quote": return desk.quote(need(), id());
-      case "asks.approve": return alone("owner", async () => desk.approve(need(), id(), text(p.quoteId, "quote"), text(p.secret, "passphrase")));
+      case "asks.approve":
+        if (caller.role !== "owner") throw new BotFailure("off", "Use the owner screen.");
+        return alone("owner", async () => desk.approve(need(), id(), text(p.quoteId, "quote"), text(p.secret, "passphrase"), { screen: params.question }));
       case "asks.decline": return { ask: await desk.decline(need(), id()) };
       case "asks.instead": return desk.instead(need(), id(), text(p.choice, "choice", 40), typeof p.words === "string" ? p.words : "");
       case "limits.get": need(); return readLimits();
-      case "limits.set": return alone("owner", () => setLimits(params as unknown as ChannelMethods["limits.set"]["params"]));
+      case "limits.set":
+        if (caller.role !== "owner") throw new BotFailure("off", "Use the owner screen.");
+        return alone("owner", () => withMoneyLock(paths, () => setLimits(params as unknown as ChannelMethods["limits.set"]["params"])));
       case "limits.off": {
         const at = need();
         limits = await guard(reader, "limits.off", { agentId: at.agentId });
@@ -722,8 +860,11 @@ export function openBackground(deps: BackgroundDeps): Background {
       life.abort();
       clearTimeout(timer);
       await ticking?.catch(() => {});
-      await link?.close().catch(() => {});
+      const retiring = link;
+      let clean = true;
+      await retiring?.close().catch(() => { clean = false; });
       await kept;
+      if (clean) walletClosed.abort();
       events.add(`run:${events.last("run", 1)[0]?.seq ?? 0}:stopped`, { type: "run", what: "stopped" });
       presence.close();
       events.close();

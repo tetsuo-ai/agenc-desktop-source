@@ -84,6 +84,7 @@ describe("the app's own handlers", () => {
     for (const name of ["electron", "../../build/icon.png?asset", "../../build/icon-light.png?asset", "./runtimeStartup.js", "./appUpdates.js",
       "./paidJobQuit.js", "./market/marketBoot.js"]) vi.doUnmock(name);
     vi.resetModules();
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     if (profile !== undefined) rmSync(profile, { recursive: true, force: true });
   });
@@ -119,6 +120,8 @@ describe("the app's own handlers", () => {
     const { FirstRunStore } = await import("./firstRun.js");
     const read = vi.spyOn(FirstRunStore.prototype, "state");
     const app = electron.module.app as Electron.App;
+    app.configureHostResolver = vi.fn();
+    vi.stubGlobal("__ARC_PINS__", { arc: "test", descriptor: "test" });
     const lock = vi.spyOn(app, "requestSingleInstanceLock");
     await import("./index.js");
     // Only the lock holder reads the marker, alongside Electron startup.
@@ -135,7 +138,7 @@ describe("the app's own handlers", () => {
     await vi.waitFor(() => expect(handlers.size).toBeGreaterThan(250), 20_000);
     const names = [...handlers.keys()];
     // One of each file that registers requests, so a part that stopped registering here is noticed.
-    expect(names).toEqual(expect.arrayContaining(["agenc:startTime", "agenc:setMenuShortcuts", "agenc:mcpAdd", "agenc:openExternal", "agenc:permissionRespond",
+    expect(names).toEqual(expect.arrayContaining(["agenc:messagesOpen", "agenc:startTime", "agenc:setMenuShortcuts", "agenc:mcpAdd", "agenc:openExternal", "agenc:permissionRespond",
       "agenc:trustWorkspace", "agenc:savePicture", "agenc:terminalStart", "agenc:market:call", "agenc:gitWorkflowGet", "agenc:desktopControlResponse",
       "agenc:openLegalNotice", "agenc:installAppUpdate", "agenc:localModels:scan", "agenc:whisper:status", "agenc:telegramStatus", "agenc:sshList",
       "agenc:outsideAgents", "agenc:marketConnect"]));

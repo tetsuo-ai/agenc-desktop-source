@@ -13,7 +13,7 @@
 
 ## What it is
 
-AgenC Desktop is an app for macOS, Windows and Linux. You chat with AI agents in it, and the agents work on your files and your computer. You approve what they do.
+AgenC Desktop is available for macOS and Linux. You chat with AI agents in it, and the agents work on your files and your computer. You approve what they do.
 
 AgenC is a whole stack. It has a protocol, the AgenC Core agent runtime, an integrations kit and AgenC One. Desktop is the app that puts the stack in front of you. It includes Core, so you do not install anything else.
 
@@ -114,13 +114,7 @@ macOS (Apple silicon, 13.5 or later). Paste this in Terminal:
 curl -fsSL https://get.agenc.ag/desktop.sh | sh
 ```
 
-Windows 10 or 11, 64-bit. Paste this in normal PowerShell, not administrator PowerShell:
-
-```powershell
-irm https://get.agenc.ag/desktop.ps1 | iex
-```
-
-Core chats on Windows need Git for Windows.
+Windows downloads are paused.
 
 Linux (64-bit Intel or AMD, glibc 2.38 or later, Ubuntu 24.04+ or Debian 13):
 

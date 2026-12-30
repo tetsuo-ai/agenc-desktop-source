@@ -119,6 +119,17 @@ describe("owned browser tabs", () => {
     expect(contents.loadURL.mock.calls).toEqual([["about:blank"], ["https://a.test/"], ["https://b.test/"]]);
   });
 
+  it.each([
+    ["[::1]", "http://[::1]"], ["LOCALHOST/docs", "http://LOCALHOST/docs"],
+    ["localhost:8099", "http://localhost:8099"], ["localhost", "http://localhost"], ["app.localhost:3000/a", "http://app.localhost:3000/a"],
+    ["127.0.0.1:5173/x?y", "http://127.0.0.1:5173/x?y"], ["[::1]:3000", "http://[::1]:3000"],
+    ["localhost.example.com", "https://localhost.example.com"], ["example.com:8443", "https://example.com:8443"], ["https://localhost:8099", "https://localhost:8099"],
+  ])("opens %s as %s", async (typed, address) => {
+    const pane = fixture(); pane.newTab();
+    void pane.navigate(typed).catch(() => {});
+    await vi.waitFor(() => expect(native.views[0].webContents.loadURL.mock.calls.at(-1)).toEqual([address]));
+  });
+
   it("lists without creating and never adopts user/foreign tabs or changed workspaces", async () => {
     const pane = fixture();
     expect(pane.listTabs(owner)).toEqual([]);

@@ -5,6 +5,7 @@
  * delivery is given. The room and Core are stand-ins here, so this runs on
  * every computer; the room's own checks are jobRoom.test.ts and the live test.
  */
+import { noDeliveryLine, plainJobFailure } from "../jobFailure.js";
 import { describe, expect, it, vi } from "vitest";
 
 const loading = vi.hoisted(() => ({ stop: null as null | (() => void) }));
@@ -61,7 +62,9 @@ describe("a stranger's job and a room that fails its self-test", () => {
       env: {},
       log: (line) => lines.push(line),
     });
-    expect(outcome).toMatchObject({ ok: false, reason: "the room did not pass its self-test (host-file)" });
+    const why = "The job room failed its file isolation check.";
+    expect(outcome).toMatchObject({ ok: false, reason: why });
+    expect(plainJobFailure([noDeliveryLine(why)])).toBe(why);
     expect(calls).toEqual({ connect: 0, openJobRoom: 0, selfTest: 1 });
     expect(lines.some((line) => line.includes("self-test passed"))).toBe(false);
   });

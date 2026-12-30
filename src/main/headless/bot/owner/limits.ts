@@ -4,6 +4,7 @@
  * service keeps and checks the limits, not this screen. They hold for what the
  * bot does with AgenC, so the page also says what can be lost at all.
  */
+import { MESSAGES_LIMITS, MESSAGES_WARNING, requireUnrestricted } from "../money-policy.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { WalletMethod } from "../../../../vendor/agenc-wallet/protocol.js";
@@ -260,6 +261,7 @@ export const sameLimits = (one: LimitsInput | undefined, other: LimitsInput | un
 
 /** Sets them and writes that down. False: somebody turned everything off while this was on its way (chat.ts), and off is the last word. */
 export async function saveLimits(ctx: BotContext, run: OwnerRun, limits: LimitsInput, off: () => boolean): Promise<boolean> {
+  requireUnrestricted(ctx.paths);
   const view = await run("limits.set" as WalletMethod, { agentId: ctx.agentId, limits } as never) as unknown as LimitsView;
   if (off()) {
     await ctx.reader.call("limits.off" as WalletMethod, { agentId: ctx.agentId } as never);
@@ -303,6 +305,7 @@ export function wished(view: LimitsView, now: number, wish: Wish): LimitsInput {
 
 /** One question about limits is open at a time, and the last figures count. The same ones asked for again within the hour are the same question, although their end moved on with the clock. */
 export function proposeLimits(ctx: BotContext, session: string, terms: LimitsInput, reason: string): Ask<LimitsInput> {
+  requireUnrestricted(ctx.paths);
   const problem = limitsProblem(terms, ctx.now());
   if (problem !== null) throw new BotFailure("bad_input", problem);
   const there = ctx.asks.find("limits", "limits") as Ask<LimitsInput> | null;
@@ -324,6 +327,10 @@ export async function limitsPage(app: App, proposal: LimitsInput | null = null):
   const { ui, talk, now } = app;
   ui.busy("Limits", ["Reading your limits."]);
   let view: LimitsView = await talk.ask("limits.get", {});
+  if (view.note === MESSAGES_LIMITS) {
+    await ui.read({ title: "Limits", body: [MESSAGES_WARNING, MESSAGES_LIMITS, "Standing limits are off. You can approve an exception for a single transfer on the Money page."], idleMs: PAGE_IDLE_MS });
+    return;
+  }
   const from = (): LimitsInput => proposalOf(view, now());
   let draft = proposal ?? from();
   let edited = proposal !== null;

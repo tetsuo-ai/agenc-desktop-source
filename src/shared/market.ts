@@ -12,7 +12,7 @@ import { MAX_LISTING_DELIVERY_SECS } from "../vendor/agenc-wallet/protocol.js";
 
 import { creditAmount } from "./usdcCredits.js";
 import { exactAmount, formatUsd, USDC_MINT } from "../vendor/agenc-wallet/format.js";
-import type { ActivityView, AgentView, ApprovalView, EarnFundingQuote, JobView, Money, WalletOverview } from "../vendor/agenc-wallet/types.js";
+import type { ActivityView, AgentView, ApprovalView, EarnFundingQuote, JobResult, JobView, Money, WalletOverview } from "../vendor/agenc-wallet/types.js";
 
 /** "mainnet" is real money. "sandbox" is practice money that never leaves this computer. */
 export type MarketNetwork = "mainnet" | "sandbox";
@@ -56,6 +56,18 @@ export function usdcSellerFigures(quote: EarnFundingQuote) {
       { label: "Setup rent", amount: solCost(seller.registrationRent, seller.listingRent, seller.moderationRent) },
     ],
   };
+}
+
+/**
+ * Somebody else's part of every later hire. A yes to it moves nothing now, so no total names it: the service card and its
+ * tool answer say it before their other lines, and it never falls to a limit of lines.
+ */
+export function operatorShare(quote: EarnFundingQuote | null | undefined): { readonly label: string; readonly amount: string; readonly address: string } | null {
+  const terms = quote?.sellerTerms;
+  if (!terms?.operator || !(terms.operatorFeeBps > 0)) return null;
+  const share = `${terms.operatorFeeBps / 100}%`, part = quote?.proceeds?.operatorFee;
+  return { label: `${share} of each hire goes to another address`, address: terms.operator,
+    amount: !part ? share : part.mint || part.usdCents == null ? receiptAmount(part) : formatUsd(part.usdCents) };
 }
 
 export function minimumPayText(cents: number): string {
@@ -367,6 +379,14 @@ export interface MarketJobWorkerState {
   readonly worker: MarketJobWorker;
   /** Core, and each CLI found on this computer. */
   readonly options: ReadonlyArray<{ readonly id: MarketJobWorker; readonly label: string }>;
+}
+
+export type SingleDeliveryFile = NonNullable<JobResult["file"]> & { entryId?: string };
+
+/** A single file has no signed filename. Never use a provider's URL as a filename. */
+export function deliverySaveName(kind: SingleDeliveryFile["kind"]): string {
+  if (kind === "zip" || kind === "pdf") return "delivery." + kind;
+  return "delivery-" + kind + ".bin";
 }
 
 /** Saving a file that came with a delivery: where it went, or why not. */

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { act, createElement, type ReactElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buttonNamed, installMiniDom, MiniEvent } from "../../../../../tests/helpers/mini-dom.js";
+import { SaveReadFile } from "./SaveReadFile.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -124,4 +125,103 @@ it("updates only the review deadline without redrawing or reading file previews"
     await act(async () => root.unmount());
     vi.useRealTimers();
   }
+});
+
+type SaveResult = Awaited<ReturnType<typeof window.agenc.marketSaveReadFile>>;
+type SaveCall = (name: string, bytes: Uint8Array) => Promise<SaveResult>;
+
+function pendingSave() {
+  let resolve!: (value: SaveResult) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<SaveResult>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+async function mountSaveReadFile(marketSaveReadFile: SaveCall) {
+  const dom = installMiniDom();
+  dom.window.agenc = { marketSaveReadFile };
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.document.body as unknown as Element);
+  const render = (bytes: Uint8Array, name = "report.csv") =>
+    act(async () => root.render(createElement(SaveReadFile, { file: { name, bytes } })));
+  const button = () => dom.document.querySelector("button")!;
+  const press = () => act(async () => { button().dispatchEvent(new MiniEvent("click")); });
+  const status = () => dom.document.querySelector('[role="status"]')!.textContent.trim();
+  return { render, button, press, status, close: () => act(async () => root.unmount()) };
+}
+
+it.each(["success", "failure", "rejection"])("ignores late %s after replacement with the same name and length", async outcome => {
+  const first = pendingSave();
+  const second = pendingSave();
+  const save = vi.fn<SaveCall>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const page = await mountSaveReadFile(save);
+  try {
+    await page.render(Buffer.from("first"));
+    await page.press();
+    const next = Buffer.from("other");
+    await page.render(next);
+    await page.press();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith("report.csv", next);
+    const finishOld = () => act(async () => {
+      if (outcome === "rejection") first.reject(new Error("Offline"));
+      else if (outcome === "failure") first.resolve({ ok: false, cancelled: false, message: "Failed" });
+      else first.resolve({ ok: true, path: "old.csv" });
+    });
+    if (outcome === "failure") {
+      await finishOld();
+      expect(page.button().hasAttribute("disabled")).toBe(true);
+      expect(page.status()).toBe("");
+    }
+    await act(async () => { second.resolve({ ok: true, path: "new.csv" }); });
+    if (outcome !== "failure") await finishOld();
+    expect(page.status()).toBe("Saved to new.csv");
+  } finally { await page.close(); }
+});
+
+it("clears feedback on replacement, retries failure and keeps cancellation neutral", async () => {
+  const save = vi.fn<SaveCall>()
+    .mockResolvedValueOnce({ ok: true, path: "first.csv" })
+    .mockResolvedValueOnce({ ok: false, cancelled: false, message: "Folder full." })
+    .mockRejectedValueOnce(new Error("Gone"))
+    .mockResolvedValueOnce({ ok: true, path: "new.csv" })
+    .mockResolvedValueOnce({ ok: false, cancelled: true });
+  const page = await mountSaveReadFile(save);
+  try {
+    await page.render(Buffer.from("first"));
+    await page.press();
+    expect(page.status()).toBe("Saved to first.csv");
+    const replacement = Buffer.from("other");
+    await page.render(replacement);
+    expect(page.status()).toBe("");
+    await page.press();
+    expect(page.status()).toBe("Folder full.");
+    await page.press();
+    expect(page.status()).toBe("The file could not be saved there.");
+    await page.press();
+    expect(page.status()).toBe("Saved to new.csv");
+    await page.press();
+    expect(page.status()).toBe("Saved to new.csv");
+    await page.render(replacement, "renamed.csv");
+    expect(page.status()).toBe("");
+  } finally { await page.close(); }
+});
+
+it("prevents duplicate saves even before the busy button redraws", async () => {
+  const pending = pendingSave();
+  const save = vi.fn<SaveCall>().mockReturnValue(pending.promise);
+  const page = await mountSaveReadFile(save);
+  try {
+    await page.render(bytes);
+    await act(async () => {
+      page.button().dispatchEvent(new MiniEvent("click"));
+      page.button().dispatchEvent(new MiniEvent("click"));
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    await page.render(bytes);
+    expect(page.button().hasAttribute("disabled")).toBe(true);
+    await act(async () => { pending.resolve({ ok: false, cancelled: true }); });
+    await page.press();
+    expect(save).toHaveBeenCalledTimes(2);
+  } finally { await page.close(); }
 });

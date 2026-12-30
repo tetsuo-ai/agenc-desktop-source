@@ -8,6 +8,7 @@
  *   THIRD-PARTY-LICENSES.txt            every npm package the app ships, with its license texts
  *   agenc-core-LICENSE.txt              the MIT license of AgenC Core and its client
  *   agenc-wallet-LICENSE.txt            the MIT license of the AgenC wallet service and its client
+ *   ARC-LICENSES.txt                    Messages helper notices added to the app only, after packing
  *   <font>-OFL.txt                      the license of each font the renderer bundles
  *   electron-LICENSE.txt                Electron's license, from node_modules/electron/dist
  *   LICENSES.chromium.html              the licenses of Chromium and its parts, from there too
@@ -31,18 +32,14 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpat
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MESSAGES_NOTICES, OWN_FILES } from "./legal-files.mjs";
+
+export { MESSAGES_NOTICES, OWN_FILES };
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const LEGAL_DIRECTORY = "build/legal";
 export const BUNDLE_TARGETS = ["main", "preload", "renderer"];
 export const BUNDLE_RECORD = "bundled-packages.json";
-
-/** The repository's own legal files and the names they ship under. */
-export const OWN_FILES = [
-  ["LICENSE", "LICENSE.txt"],
-  ["EULA.md", "EULA.txt"],
-  ["NOTICE.md", "NOTICE.txt"],
-];
 
 /**
  * The MIT licenses of AgenC's own open source parts the app ships: AgenC Core (its runtime and the
@@ -367,7 +364,7 @@ function invokedAsScript() {
   }
 }
 
-if (invokedAsScript()) {
+async function main() {
   try {
     const args = process.argv.slice(2);
     const at = args.indexOf("--out");
@@ -380,3 +377,5 @@ if (invokedAsScript()) {
     process.exitCode = 1;
   }
 }
+
+if (invokedAsScript()) void main();

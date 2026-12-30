@@ -18,7 +18,7 @@ it("tells the chat how it ended, and only the screen what the person does next",
   };
   const book = openAsks(join(dir, "asks.json"), undefined, () => now);
   const desk = askDesk([{ name: "work", tools: [], asks: [handler] } as unknown as BotModule], book, async () => async () => undefined as never);
-  const ctx = { now: () => now } as BotContext;
+  const ctx = { paths: { home: dir }, now: () => now } as BotContext;
   const { id } = book.open({ kind: "register", subject: "a", title: "Register the bot for paid work", reason: "", by: "chat", data: null });
   await desk.quote(ctx, id);
   const { ask } = await desk.approve(ctx, id, "q", "secret");
@@ -50,7 +50,7 @@ function held(kind: "pay" | "register" = "pay") {
   };
   const book = openAsks(join(dir, "asks.json"), ask => { const words = desk.said(ask); if (words) said.push(words); }, () => now);
   const desk = askDesk([{ name: "buy", tools: [], asks: [handler] } as unknown as BotModule], book, async () => { await gate.secret; return async () => undefined as never; });
-  const ctx = { now: () => now } as BotContext;
+  const ctx = { paths: { home: dir }, now: () => now } as BotContext;
   const { id } = book.open({ kind, subject: "order-1@1", title: "Pay 1.00 USDC", reason: "", by: "chat", data: null });
   return { book, desk, ctx, id, gate, answers, said, sent, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -146,7 +146,7 @@ function busy(error: () => Error, patience = { figures: 400, yes: 400, again: 5 
   };
   const book = openAsks(join(dir, "asks.json"), undefined, () => clock.now);
   const desk = askDesk([{ name: "buy", tools: [], asks: [handler] } as unknown as BotModule], book, async () => async () => { step("send"); return undefined as never; }, patience);
-  const ctx = { now: () => clock.now } as BotContext;
+  const ctx = { paths: { home: dir }, now: () => clock.now } as BotContext;
   const { id } = book.open({ kind: "pay", subject: "order-1@1", title: "Pay 1.00 USDC", reason: "", by: "chat", data: null });
   return { book, desk, ctx, id, clock, fails, tried, state: () => book.get(id)!.state, end: () => rmSync(dir, { recursive: true, force: true }) };
 }

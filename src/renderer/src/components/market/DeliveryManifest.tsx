@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DeliveryFile } from "../../../../vendor/agenc-wallet/delivery-files.js";
 import { whenWords } from "./JobTerms.js";
 import { DeliveryText } from "./DeliveryText.js";
@@ -15,12 +15,18 @@ export interface DeliveryManifestProps {
   onRead: (file: DeliveryFile) => Promise<void>;
 }
 export function DeliveryManifest({ text, literal = false, files, previews, repairs, verified, reviewEndsAt, onRetry, onRead }: DeliveryManifestProps) {
+  const total = useMemo(() => {
+    if (!verified || !files.length) return null;
+    const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
+    return `${files.length.toLocaleString()} ${files.length === 1 ? "file" : "files"} · ${bytes.toLocaleString()} ${bytes === 1 ? "byte" : "bytes"} in total`;
+  }, [verified, files]);
   return <section aria-label="Delivery manifest" className="market-sheet">
     <h4>Delivered work</h4>
     {reviewEndsAt !== null && <ReviewDeadline key={reviewEndsAt} endsAt={reviewEndsAt} />}
     {!verified && <p role="status">Payment approval is pending. The current delivery could not be verified. <button type="button" className="market-link" onClick={onRetry}>Retry</button></p>}
     {repairs.length > 0 && <><h4>Files to repair</h4><ul>{repairs.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
     {verified && text !== null && <DeliveryText text={text} literal={literal} className="market-request" />}
+    {total && <p className="market-muted">{total}</p>}
     {verified && files.length > 0 && <ul className="market-files">{files.map(file => (
       <ManifestFile key={JSON.stringify([file.name, file.sha256])} file={file} preview={previews?.get(file.name)} onRead={onRead} />
     ))}</ul>}

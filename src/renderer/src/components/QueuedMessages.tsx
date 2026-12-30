@@ -135,7 +135,7 @@ export function QueuedMessages({
     readonly top: number;
     readonly right: number;
   } | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -152,7 +152,7 @@ export function QueuedMessages({
     if (
       event.button !== 0 ||
       (event.target instanceof Element &&
-        event.target.closest("button, input") !== null)
+        event.target.closest("button, textarea") !== null)
     ) {
       return;
     }
@@ -296,14 +296,21 @@ export function QueuedMessages({
             <QueueGlyph />
           </span>
           {editing === item.id ? (
-            <input
+            // A one-line field drops the line breaks, and an attached file or picture counts only on a line of its own.
+            <textarea
               ref={inputRef}
               className="queue-input"
+              aria-label="Queued message"
+              rows={Math.min(6, draft.split("\n").length)}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={() => commit(item.id)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") commit(item.id);
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  commit(item.id);
+                }
                 if (event.key === "Escape") {
                   event.preventDefault();
                   setEditing(null);

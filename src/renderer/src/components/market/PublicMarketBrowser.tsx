@@ -6,6 +6,7 @@ import { formatMoney } from "../../../../vendor/agenc-wallet/format.js";
 import type { ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 import { useServices } from "./useServices.js";
 import { ServiceFilters } from "./ServiceFilters.js";
+import { MessageSeller, useSellers } from "./MessageSeller.js";
 import { ServiceDetails, hireable } from "./ServiceDetails.js";
 
 interface PublicTask {
@@ -29,6 +30,7 @@ export function PublicMarketBrowser({ readServices, readTasks, readInquiries, on
   } : undefined, [readInquiries]);
   const [tab, setTab] = useState<"services" | "work">("services");
   const search = useServices(tab === "services", readServices);
+  const sellers = useSellers(tab === "services" ? search.services : null);
   const [selected, select] = useState<string>();
   const [detail, setDetail] = useState<ServiceView>();
   const [detailError, setDetailError] = useState("");
@@ -55,6 +57,7 @@ export function PublicMarketBrowser({ readServices, readTasks, readInquiries, on
       {search.services?.length === 0 && <p>No services match.</p>}
       <ul>{search.services?.map(row => <li key={row.listing}>
         <button type="button" onClick={() => select(row.listing)}>{row.name}</button> {formatMoney(row.price)}
+        <MessageSeller seller={sellers.get(row.provider)} />
         {selected === row.listing && (detailError ? <p role="alert">{detailError}</p> : detail?.listing === selected ? <>
           <ServiceDetails service={detail} inquiries={publicClient && detail.availability &&
             <ListingInquiry identity={detail.availability.identity} client={publicClient} snapshot={detail.availability.heartbeat} lastReport={detail.lastReport}

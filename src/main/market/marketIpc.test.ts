@@ -4,6 +4,7 @@
  * of a delivery one of their agents made. It puts a bond at risk, so it must
  * pass the panel's door and never be within an agent connection's reach.
  */
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { app, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -503,5 +504,48 @@ it("saves a file the panel read itself in the same way, and only a kind a delive
     expect(await save("notes.txt", text)).toEqual({ ok: false, cancelled: true });
     registerMarketIpc({} as unknown as MarketHost, () => false);
     await expect(save("notes.txt", text)).rejects.toThrow("MARKET_UNTRUSTED");
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
+it("only reads contacts of sellers from a panel search and keeps the account out of the shell", async () => {
+  const { event } = panel();
+  const provider = "A".repeat(33);
+  const contact = { name: "river", account: "a_" + "X".repeat(22), code: "g".repeat(43) };
+  const page = { services: [{ name: "Maps", provider }] };
+  const publicContacts = vi.fn(async () => ({ contacts: [{ agent: provider, authority: "B".repeat(33), contact, finished: 3 }] }));
+  registerMarketIpc({ publicSearch: async () => page, callScope: () => "mainnet", publicContacts } as unknown as MarketHost, () => true);
+  const call = handlers.get("agenc:market:call")!;
+  expect(await call(event, "market.find", {})).toEqual({ ok: true, result: page });
+  const result = await call(event, "market.contacts", { agents: [provider, "C".repeat(33)] });
+  expect(result).toMatchObject({ ok: true, result: [{ name: "river", agent: provider, token: expect.any(String) }] });
+  expect(JSON.stringify(result)).not.toContain(contact.account);
+  expect(JSON.stringify(result)).not.toContain(contact.code);
+  expect(publicContacts).toHaveBeenCalledExactlyOnceWith([provider]);
+});
+
+it("saves a single file only after checking all pieces, then marks it as a download", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "contest-file-")), target = join(folder, "delivery.zip");
+  const bytes = Buffer.alloc(1_474_673, 65);
+  bytes.write("PK\x03\x04");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  try {
+    let bad = true;
+    const mark = vi.spyOn(markings, "quarantine").mockResolvedValue();
+    vi.mocked(dialog.showSaveDialog).mockReset().mockResolvedValue({ canceled: false, filePath: target });
+    registerMarketIpc({ call: async (method: string, args: { offset: number }) => {
+      expect(method).toBe("jobs.file");
+      expect(args).toEqual({ jobId: "job", entryId: "entry", sha256, offset: expect.any(Number) });
+      const piece = Buffer.from(bytes.subarray(args.offset, args.offset + 512 * 1024));
+      if (bad && args.offset) piece[0] = 0;
+      return { ok: true, result: { file: { offset: args.offset, bytes: bytes.length, sha256, base64: piece.toString("base64") } } };
+    } } as unknown as MarketHost, () => true);
+    const save = () => handlers.get("agenc:market:file:save")!(shellEvent(), "job", sha256, { entryId: "entry", bytes: bytes.length, kind: "zip" });
+    expect(await save()).toMatchObject({ ok: false });
+    expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+    bad = false;
+    expect(await save()).toEqual({ ok: true, path: target });
+    expect(vi.mocked(dialog.showSaveDialog).mock.calls[0]!.at(-1)).toMatchObject({ defaultPath: "delivery.zip" });
+    expect(mark).toHaveBeenCalledOnce();
+    expect((await readFile(target)).equals(bytes)).toBe(true);
   } finally { await rm(folder, { recursive: true, force: true }); }
 });

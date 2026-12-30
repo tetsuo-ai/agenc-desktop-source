@@ -157,3 +157,18 @@ describe("Whisper capture lifecycle with fake devices", () => {
     await capture.stop();
   });
 });
+
+it("flushes a deliberate draft once and never submits a cancelled recording", async () => {
+  for (const flush of [true,false]) {
+    const mock = fixture();
+    const capture = await startWhisperCapture(mock.options);
+    const samples = Float32Array.from({ length: 3072 }, (_,i) => Math.sin(i / 7) * .2);
+    for (let i=0; i<3; ++i) mock.node.port.onmessage!({data:{type:"pcm",samples}});
+    expect(mock.options.onUtterance).not.toHaveBeenCalled();
+    if (flush) capture.flushDraft();
+    await capture.stop();
+    capture.flushDraft();
+    expect(mock.options.onUtterance).toHaveBeenCalledTimes(flush ? 1 : 0);
+    expect(mock.tracks[0].stop).toHaveBeenCalledOnce();
+  }
+});

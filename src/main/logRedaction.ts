@@ -9,6 +9,13 @@ import { format } from "node:util";
 import { redactTerminalText } from "./terminalRedaction.js";
 
 const MAX_LOG_TEXT = 4096;
+export const JOB_FAILURE_LINE_CHARS = 300;
+
+/** One line as it may reach a log: no control characters or escapes, bounded. */
+export function cleanFailureLine(line: string): string {
+  // eslint-disable-next-line no-control-regex
+  return line.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, JOB_FAILURE_LINE_CHARS);
+}
 
 // The words can be anybody's, a megabyte of them too. So each pattern looks only so far ahead from where it starts, and a
 // long text takes time by its length, not by its square.

@@ -207,10 +207,14 @@ describe("a dispute that was not sent can be sent again", { timeout: 30_000 }, (
     expect(view.text()).toContain("0.60 USDC");
     expect(view.text()).toContain("once the dispute is confirmed");
     expect(disabled("Yes, dispute it")).toBe(true);
-    await press("Add 0.000001 USDC to Writer");
+    const transfer = { kind: "fund", asset: "USDC", agentId: job.agentId, amount: { units: "1" } };
     expect(state.transfers).toEqual([]);
+    await press("Add 0.000001 USDC to Writer");
+    expect(state.transfers).toEqual([transfer]);
+    expect(view.text()).not.toContain("Quote unavailable.");
     await press("Review exact transfer");
-    expect(state.transfers).toEqual([{ kind: "fund", asset: "USDC", agentId: job.agentId, amount: { units: "1" } }]);
+    expect(state.transfers).toEqual([transfer, transfer]);
+    expect(view.text()).toContain("Quote unavailable.");
     expect(state.sends).toEqual([]);
     await view.unmount();
   });

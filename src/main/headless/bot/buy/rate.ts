@@ -56,7 +56,7 @@ export function rateAsk(deskOf: (ctx: BotContext) => Desk): AskHandler<RateAsk> 
     async quote(ctx, { data }) {
       const desk = deskOf(ctx), order = desk.order(data.order), { stars, words } = data, title = quoted(order.wish.title, 60);
       if (order.rated) return { gone: already(order) };
-      const fingerprint = printOf(order, stars, words), its = { fingerprint, paidBy: "bot" as const };
+      const fingerprint = printOf(order, stars, words), its = { fingerprint, paidBy: "bot" as const, reviewJob: jobOf(order) };
       if (order.wish.kind === "post") return { ...its, quoteId: `review:${fingerprint}`, expiresAt: ctx.now() + 5 * 60_000, heading: `Publish this about ${title}`,
         lines: [{ label: "Stars", value: `${stars} of 5` }, { label: "Words", value: `"${words}"` }, { label: "Public", value: "anybody can read it, and it stays" }], total: "nothing", costs: [] };
       const quote = await ctx.reader.call("jobs.ratingQuote", { jobId: jobOf(order), score: stars })

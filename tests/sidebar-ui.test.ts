@@ -288,7 +288,7 @@ describe("system sidebar UI contract", () => {
     expect(app).toContain('pluginsActive={view === "plugins"}');
     expect(app).toMatch(/<PluginsSurface\b[^>]*\/>/);
     expect(app).toContain(
-      'useState<"main" | "plugins" | "routines" | "market" | "settings">("main")',
+      'useState<"main" | "plugins" | "routines" | "market" | "messages" | "settings">("main")',
     );
   });
 

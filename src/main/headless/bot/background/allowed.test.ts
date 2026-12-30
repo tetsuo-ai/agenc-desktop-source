@@ -1,4 +1,7 @@
 /** What the bot may do alone, decided in the chat. */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Ask, AskHandler, BotContext, LimitsInput } from "../contract.js";
 import { module as owner } from "../owner/module.js";
@@ -90,10 +93,12 @@ describe.skipIf(worldMissing)("limits from the chat", { timeout: 180_000 }, () =
   });
 });
 
-it("off is the last word, also over a yes to limits that is on its way", async () => {
+it("off is the last word, also over a yes to limits that is on its way", async ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), "bot-limits-"));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const handler = owner.asks!.find(({ kind }) => kind === "limits") as unknown as AskHandler<LimitsInput>, calls: string[] = [];
   const ask = { id: "ask-1", state: "approved", data: { until: Date.now() + 86_400_000, networkLamports: "1", work: null, buy: { orders: 1, perOrderCents: 100, totalCents: 100, payAlone: false } } } as unknown as Ask<LimitsInput>;
-  const ctx = { agentId: "a", now: Date.now, asks: { get: () => ask }, events: { add: () => {} }, limits: async () => ({}), reader: { call: async (method: string) => { calls.push(method); } } } as unknown as BotContext;
+  const ctx = { paths: { home }, agentId: "a", now: Date.now, asks: { get: () => ask }, events: { add: () => {} }, limits: async () => ({}), reader: { call: async (method: string) => { calls.push(method); } } } as unknown as BotContext;
   const approve = (meanwhile: () => void) => handler.approve(ctx, ask, {} as never, async method => { calls.push(method); meanwhile(); return { limits: { id: "l" } } as never; });
   expect(await approve(() => {})).toMatchObject({ state: "done" });
   expect(calls).toEqual(["limits.set"]);

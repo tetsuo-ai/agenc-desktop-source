@@ -63,16 +63,18 @@
  * "Allow" allows that one call with its input unchanged.
  */
 
+import { restartFailed } from "../claudeMessages.js";
 import type { PermissionMode } from "../../../shared/types.js";
 import { isAbsolute, relative, sep } from "node:path";
 import { claudeWindows } from "./planLimits.js";
+import { IN_PLAN, marketRead } from "../../market/marketChat.js";
 import { isDesktopMarketToolAsk, marketWordsAsk } from "./marketToolAsk.js";
 import { emitPictures } from "../../chatPictures.js";
 import { fileTextBlocks, type PromptFiles } from "./attachments.js";
 import {
   Emitter, finiteCount, isRecord, toolOutputText,
   safeCliName, sameChoice,
-  type AgentProcess, type OutsideAgentEngine, type OutsideAgentEvent, type OutsideAgentUsage, type PermissionAnswer,
+  type AgentProcess, type ShareAllowed, type ExitForMessages, type OutsideAgentEngine, type OutsideAgentEvent, type OutsideAgentUsage, type PermissionAnswer,
   type OutsideModelCatalog, type OutsideModelChoice, type OutsideFileChange, type OutsideModelTally,
 } from "./engine.js";
 import { outsideCommands, outsideModelLabel, type OutsideChatModes, type OutsideCommand } from "../../../shared/outsideAgents.js";
@@ -214,6 +216,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
   #toldProjectSettingsOff = false;
   #process: AgentProcess | null = null;
   #starting: Promise<AgentProcess> | null = null;
+  #closed = false;
   #sessionId: string | null;
   #busy = false;
   #turnSeq = 0;
@@ -296,11 +299,12 @@ export class ClaudeEngine implements OutsideAgentEngine {
   get rewindAnchor(): string | null { return this.#lastUuid; }
 
   get agentSessionId(): string | null { return this.#sessionId; }
+  get planning(): boolean { return this.#planning || this.#mode === "plan"; }
   get busy(): boolean { return this.#busy; }
 
   onEvent(listener: (event: OutsideAgentEvent) => void): () => void { return this.#events.on(listener); }
 
-  async send(text: string, attachments?: PromptFiles): Promise<void> {
+  async send(text: string, attachments?: PromptFiles, allowed?: ShareAllowed): Promise<void> {
     const images = attachments?.images ?? [];
     if (this.#busy) throw new Error("Claude Code is still answering. Wait for it, or stop it first.");
     // A background agent just finished and Claude Code is about to answer it: its answer must not land in this turn.
@@ -314,6 +318,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
       // A new pick: end the process between turns, and resume with the new options.
       if (this.#process !== null && (!sameChoice(this.#launched, this.#choice) || this.#mode !== this.#launchedMode)) await this.#retire();
       const process = await this.#ensureProcess();
+      if (this.#closed || this.#process !== process) throw new Error(restartFailed);
       this.#turnSeq += 1;
       this.#turnId = `claude-turn-${Date.now().toString(36)}-${this.#turnSeq}`;
       this.#events.emit({ type: "turn_started", turnId: this.#turnId });
@@ -321,10 +326,19 @@ export class ClaudeEngine implements OutsideAgentEngine {
         this.#toldProjectSettingsOff = true;
         this.#events.emit({ type: "notice", text: PROJECT_SETTINGS_OFF_NOTICE });
       }
-      process.write(JSON.stringify({ type: "user", message: { role: "user", content: attachments ? [
+      const line = JSON.stringify({ type: "user", message: { role: "user", content: attachments ? [
         ...(text ? [{ type: "text", text }] : []), ...fileTextBlocks(attachments.files),
         ...images.map(image => ({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } })),
-      ] : text }, parent_tool_use_id: null }));
+      ] : text }, parent_tool_use_id: null });
+      if (allowed) {
+        if (!process.writeChecked) throw new Error(restartFailed);
+        // The startup check is a model turn too. Account for
+        // its reported usage without displaying its answer in the chat.
+        const check = await process.writeChecked(line, allowed);
+        const usage = resultUsage(check, this.#launched?.model);
+        if (usage && this.#process === process && this.#turnId)
+          this.#events.emit({type:"usage", usage:{...usage, turnId:this.#turnId}});
+      } else process.write(line);
     } catch (error) {
       this.#busy = false;
       this.#turnId = null;
@@ -385,7 +399,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
       const timer = setTimeout(resolve, 3000);
       process.onExit(() => { clearTimeout(timer); resolve(); });
       process.closeInput();
-      process.kill("SIGTERM");
+      process.kill(process.writeChecked ? "SIGKILL" : "SIGTERM");
     });
   }
 
@@ -398,7 +412,11 @@ export class ClaudeEngine implements OutsideAgentEngine {
     // none and are asked for here (marketToolAsk.ts).
     const market = isDesktopMarketToolAsk(request.tool_name, this.#marketServer);
     const words = market ? marketWordsAsk(request.tool_name, request.input) : null;
-    if (market && words === null && !this.#planning && this.#mode !== "plan") {
+    const tool = request.tool_name.split("__").at(-1)!;
+    if (market && this.planning && tool.startsWith("market_") && !marketRead(tool, isRecord(request.input) ? request.input.action : undefined)) {
+      return Promise.resolve({ behavior: "deny", message: IN_PLAN });
+    }
+    if (market && (words === null || this.#mode === "bypassPermissions") && (!this.planning || tool.startsWith("market_"))) {
       return Promise.resolve({ behavior: "allow", updatedInput: request.input });
     }
     this.#askSeq += 1;
@@ -450,6 +468,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
     const process = this.#process;
     if (process === null || !this.#busy) return;
     this.#interrupting = true;
+    if (process.writeChecked) { process.kill("SIGKILL"); return; }
     this.#closeAsks("The person stopped this turn.");
     // The SDK's own interrupt request on the same stream. If the turn has not
     // ended after the grace period, the process is ended; the next message
@@ -468,13 +487,33 @@ export class ClaudeEngine implements OutsideAgentEngine {
     });
   }
 
+  // The old bearer, pipes and process group must be gone before the
+  // successor starts. Never treat a deadline as a successful exit.
+  async stopForMessages(): Promise<ExitForMessages> {
+    const process = this.#process ?? await this.#starting?.catch(() => null);
+    this.#closed = true;
+    if (!process) return "stopped";
+    this.#process = null;
+    this.#retired.add(process);
+    this.#closeAsks("This chat is now for Messages only.");
+    return new Promise<ExitForMessages>(resolve => {
+      const timer = setTimeout(() => resolve("unconfirmed"), 3000);
+      process.onExit((_code, signal) => {
+        clearTimeout(timer);
+        resolve(signal === "SIGKILL" ? "stopped" : "crashed");
+      });
+      process.kill("SIGKILL");
+    });
+  }
+
   async stop(): Promise<void> {
+    this.#closed = true;
     const process = this.#process;
     this.#process = null;
     this.#closeAsks("The chat was closed.");
     if (process === null) return;
     process.closeInput();
-    process.kill("SIGTERM");
+    process.kill(process.writeChecked ? "SIGKILL" : "SIGTERM");
   }
 
   #closeAsks(message: string): void {
@@ -497,6 +536,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
         ...(choice?.model != null ? { model: choice.model } : {}), ...(choice?.effort != null ? { effort: choice.effort } : {}),
         ...(choice?.speed === "fast" ? { fast: true } : {}) });
       const process = isClaudeLaunch(started) ? started.process : started;
+      if (this.#closed) { process.kill("SIGKILL"); throw new Error(restartFailed); }
       // Only this launch's own Market server is answered by name (marketToolAsk.ts).
       this.#marketServer = isClaudeLaunch(started) ? started.marketServerName : null;
       this.#projectSettingsOff = isClaudeLaunch(started) && started.projectSettingsOff === true;
@@ -504,7 +544,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
       this.#launched = choice;
       this.#launchedMode = permissionMode;
       this.#planning = permissionMode === "plan";
-      process.onLine(line => this.#onLine(line));
+      process.onLine(line => { if (this.#process === process) this.#onLine(line); });
       process.onExit(code => this.#onExit(process, code));
       this.#sendInitialize(process);
       return process;
@@ -610,7 +650,7 @@ export class ClaudeEngine implements OutsideAgentEngine {
       const tail = process.stderrTail().trim().split("\n").filter(line => line.trim().length > 0).at(-1);
       this.#events.emit({ type: "turn_completed", turnId: this.#turnId ?? "claude-turn", status: interrupted ? "interrupted" : "failed",
         ...(!interrupted && this.#authFailed ? { authRequired: true } : {}),
-        ...(interrupted ? {} : { error: tail !== undefined ? `Claude Code stopped: ${tail.slice(0, 300)}` : "Claude Code stopped." }) });
+        ...(interrupted ? {} : { error: process.writeChecked ? tail ?? restartFailed : tail !== undefined ? `Claude Code stopped: ${tail.slice(0, 300)}` : "Claude Code stopped." }) });
       this.#turnId = null;
     }
     this.#events.emit({ type: "exited", code });

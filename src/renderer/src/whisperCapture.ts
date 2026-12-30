@@ -16,6 +16,7 @@ export interface WhisperCaptureOptions {
 export interface WhisperCapture {
   /** Release the microphone and discard the current partial utterance. Idempotent. */
   readonly stop: () => Promise<void>;
+  readonly flushDraft: () => void;
 }
 
 function abortError(): Error {
@@ -146,7 +147,7 @@ export async function startWhisperCapture(options: WhisperCaptureOptions): Promi
     for (const track of stream!.getTracks()) track.addEventListener("ended", onEnded, { once: true });
     source.connect(node);
     node.connect(context.destination);
-    return { stop };
+    return { stop, flushDraft: () => { if (!stopped) segmenter?.finishDraft(); } };
   } catch (error) {
     await stop();
     throw captureError(error);

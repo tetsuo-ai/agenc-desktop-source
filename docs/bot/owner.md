@@ -18,7 +18,7 @@ The first tool of a chat that needs a wallet makes it (`setUp` in `background/ru
 | `limits_off` | ends that at once. Work in hand is still finished | |
 | `backup` | a file, opened once more with its code, and that code. Both go to the person in one answer. Asked for once more within half an hour these two come again, later a new one takes their place (`keeping.ts`) | |
 | `restore` (`file`, `code`, `which`), `new` | the wallet of such a file, or another, empty one. The wallet that was here goes into `earlier/` | yes, where the wallet that is here was ever used |
-| `stop_working` | ends paid work for good and brings the deposit for it back | yes |
+| `stop_working` | Ends paid work for good and returns the registration deposit. Pausing services can incur fees even if retirement fails | yes |
 
 - **One address.** What asks for money names the bot's own wallet and no other (`moneyComesIn` in `words.ts`). Only these two tools may name addresses at all (`addresses` in `contract.ts`), because no words of others come in here, except the titles of jobs in `history`, in quotes and without an address.
 - **The sums of `history` are what is there.** The wallet service has one row for every transaction of this wallet, with the exact change it made. `movesOf` tells each unit of it apart by what it was for, and all of them together have to give the balance that is read in that moment. When they do not, the network is asked twice what came since, and what is missing then is named. Nothing is made up to fill it.

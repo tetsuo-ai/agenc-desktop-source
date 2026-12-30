@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import type {
 import { onLiveModelsStale } from "../liveModelCache.js";
 import { readLiveModels } from "../liveModels.js";
 import type { AppUpdateState } from "../../../shared/appUpdates.js";
+import type { ListingView } from "../../../shared/messageListing.js";
 import { usesRendererWindowControls } from "../../../shared/windowChromeGeometry.js";
 import type { AppUpdateAction } from "../useAppUpdate.js";
 import { INTERFACE_COLOR_ROWS, InterfaceColorsPicker } from "./InterfaceColorsPicker.js";
@@ -93,6 +95,7 @@ import { LegalNoticeButtons } from "./LegalNotices.js";
 import { CONNECTION_ROWS, ConnectionsSettings } from "./connections/ConnectionsSettings.js";
 import { GIT_ROWS, GitSettings } from "./GitSettings.js";
 import { GIT_PROJECT_ROWS } from "./GitProjectSettings.js";
+import { MessagesIcon } from "./MessagesIcon.js";
 import { MarketIcon } from "./market/MarketIcon.js";
 import { MARKET_ROWS, MarketSettings, useRoomRecheck } from "./market/MarketSettings.js";
 import { WHISPER_ROWS, WhisperSettings } from "./WhisperSettings.js";
@@ -134,6 +137,7 @@ export type SettingsSection =
   | "shortcuts"
   | "git"
   | "market"
+  | "messages"
   | "configuration"
   | "daemon"
   | "advanced"
@@ -153,6 +157,7 @@ export const SECTIONS: readonly { readonly id: SettingsNavSection; readonly labe
   { id: "git", label: "Git", icon: icons.archive },
   // Drawn with the sidebar's own Market icon (SectionIcon).
   { id: "market", label: "Market", icon: "" },
+  { id: "messages", label: "Messages", icon: "" },
   { id: "advanced", label: "Advanced", icon: icons.wrench },
   { id: "about", label: "About", icon: icons.help },
 ];
@@ -161,6 +166,7 @@ export const SECTIONS: readonly { readonly id: SettingsNavSection; readonly labe
 function SectionIcon({ section }: { readonly section: SettingsSection }): ReactNode {
   if (section === "whisper") return <WhisperIcon size={16} />;
   if (section === "market") return <MarketIcon size={16} />;
+  if (section === "messages") return <MessagesIcon size={16} />;
   return <UiIcon src={SECTIONS.find((entry) => entry.id === section)?.icon ?? icons.settings} size={16} />;
 }
 
@@ -203,7 +209,7 @@ const GENERAL_ROWS = settingRows("general", {
   goalSpend: { name: "Spend limit", desc: "A goal stops when it has cost this much. 0 removes the limit.", also: ["goals", "budget", "cost", "dollars"] },
   goalTime: { name: "Time limit", desc: "A goal stops when it has run this long. 0 removes the limit.", also: ["goals", "hours"] },
   linkPreviews: { name: "Link previews", desc: "Show the title, text and image of links in chats. Pages are fetched from this computer.", also: ["links", "url"] },
-  notifications: { name: "Desktop notifications", desc: "Task completion and approvals while the app is in the background.", also: ["notify", "alerts"] },
+  notifications: { name: "Desktop notifications", desc: "Task completion and approvals while the app is in the background. These alerts can be visible during screen sharing. Turn them off here, or use your system's Do Not Disturb or notification settings.", also: ["notify", "alerts", "screen sharing"] },
 });
 
 /**
@@ -218,6 +224,45 @@ export function linkPreviewsRowShown(): boolean {
 const GENERAL_SHOWN_ROWS: Readonly<Record<string, SettingRow>> = linkPreviewsRowShown()
   ? GENERAL_ROWS
   : Object.fromEntries(Object.entries(GENERAL_ROWS).filter(([name]) => name !== "linkPreviews"));
+
+const MESSAGE_ROWS = settingRows("messages", {
+  notifications: {
+    name: "Desktop notifications",
+    desc: "Show a silent alert for new messages. Names and message text stay hidden.",
+    also: ["alerts", "mute", "banners"],
+  },
+  badge: {
+    name: "Unread badge",
+    desc: "Show the unread count beside Messages in the sidebar.",
+    also: ["counter"],
+  },
+  contact: {
+    name: "Copy my contact",
+    desc: "Share your contact so people can check your account. A name alone cannot confirm who you are.",
+    also: ["code", "identity"],
+  },
+  listing: {
+    name: "Let others find me",
+    desc: "Shows your Messages name, account ID and contact code on your agent's marketplace page.",
+    also: ["public", "contact", "listed"],
+  },
+  agents: {
+    name: "Let agents use Messages",
+    desc: "Off by default. Allow each conversation separately. Turning this off stops agent conversations and automatic replies.",
+    also: ["automatic replies", "privacy"],
+  },
+  account: {
+    name: "Account and privacy",
+    desc: "“Hide my internet address” uses Tor. The chat server still sees who writes to whom and when. Market and your public name use the app's usual connection.",
+    also: ["IP", "private connection", "retention", "delete", "username", "sign in", "lock", "7 days", "blocked people"],
+  },
+  voice: {
+    name: "Dictation",
+    desc: "Choose a local Whisper model. Review the text before sending.",
+    also: ["microphone"],
+    under: "account",
+  },
+});
 
 const PROFILE_ROWS = settingRows("profile", {
   name: { name: "Your name", desc: "The AI can greet you by it. Kept on this computer.", also: ["name", "greeting", "welcome", "call me"] },
@@ -298,6 +343,7 @@ export const SETTINGS_SEARCH_ROWS: Readonly<Record<SettingsNavSection, readonly 
   shortcuts: rowsOf(SHORTCUT_ROWS),
   git: rowsOf(GIT_ROWS, GIT_PROJECT_ROWS),
   market: rowsOf(MARKET_ROWS),
+  messages: rowsOf(MESSAGE_ROWS),
   advanced: rowsOf(ADVANCED_ROWS),
   about: rowsOf(ABOUT_ROWS),
 };
@@ -308,7 +354,9 @@ export function settingsSearchEntries(sections: readonly { readonly id: Settings
     const also = SECTION_WORDS[id];
     return also === undefined ? { id, label } : { id, label, also };
   });
-  return searchEntries(shown, shown.flatMap(({ id }) => SETTINGS_SEARCH_ROWS[id]));
+  const whisperShown = sections.some(entry => entry.id === "whisper");
+  return searchEntries(shown, shown.flatMap(({ id }) => SETTINGS_SEARCH_ROWS[id])
+    .filter(row => whisperShown || row.key !== MESSAGE_ROWS.voice.key));
 }
 
 function acceleratorFromKeyEvent(
@@ -402,18 +450,18 @@ function ShortcutInput({
  * index; `title` and `desc` replace them on screen for a row whose words
  * follow its state. A row that is not a setting (a loading line) is a `note`.
  */
-type RowProps = { readonly desc?: string; readonly children?: ReactNode } & (
+type RowProps = { readonly desc?: ReactNode; readonly descId?: string; readonly children?: ReactNode } & (
   | { readonly setting: SettingRow; readonly title?: string; readonly note?: never }
   | { readonly note: true; readonly title: string; readonly setting?: never }
 );
 
-function Row({ setting, note, title, desc, children }: RowProps): ReactNode {
+function Row({ setting, note, title, desc, descId, children }: RowProps): ReactNode {
   const text = desc ?? setting?.desc;
   return (
     <div className="setting-row" {...(note ? SETTING_NOTE : settingAttrs(setting))}>
       <div className="setting-text">
         <div className="setting-title">{title ?? setting?.name}</div>
-        {text && <div className="setting-desc">{text}</div>}
+        {text && <div className="setting-desc" id={descId}>{text}</div>}
       </div>
       {children !== undefined && (
         <div className="setting-control">{children}</div>
@@ -545,21 +593,31 @@ function PersonNameField({ value, onChange }: {
 }
 
 function Switch({
+  disabled,
   label,
   checked,
   onChange,
+  describedBy,
+  listing,
 }: {
   readonly label: string;
+  readonly disabled?: boolean;
   readonly checked: boolean;
-  readonly onChange: (checked: boolean) => void;
-}): ReactNode {
+  readonly describedBy?: string;
+} & (
+  | { readonly onChange: (checked: boolean) => void; readonly listing?: never }
+  | { readonly listing: string | undefined; readonly onChange?: never }
+)): ReactNode {
   return (
     <button
       className={`switch ${checked ? "on" : ""}`}
+      disabled={disabled}
       role="switch"
       aria-label={label}
       aria-checked={checked}
-      onClick={() => onChange(!checked)}
+      aria-describedby={describedBy}
+      data-listing={listing}
+      onClick={onChange && (() => onChange(!checked))}
     >
       <span className="knob" />
     </button>
@@ -845,6 +903,161 @@ type SecretTarget =
   | { readonly kind: "provider"; readonly envVar: string; readonly provider: string }
   | { readonly kind: "github" };
 
+function ListingWait({ until }: { until: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.ceil((until - now) / 1000);
+  return seconds > 0 ? `You can change this again in ${seconds} ${seconds === 1 ? "second" : "seconds"}` : "Saving…";
+}
+
+export function CopyContactRow() {
+  const [notice, setNotice] = useState("");
+  async function copy() {
+    setNotice("");
+    try { setNotice(await window.agenc.messagesCopyContact!()); }
+    catch { setNotice("Could not copy your contact."); }
+  }
+  const setting = MESSAGE_ROWS.contact;
+  return (
+    <Row setting={setting} title="Your contact text" desc={<>{setting.desc}<div role="status">{notice}</div></>}>
+      <button className="btn-secondary" onClick={copy}>{setting.name}</button>
+    </Row>
+  );
+}
+
+export function ListingRow({ view }: { view?: ListingView }) {
+  const [selected, select] = useState("");
+  const { pages, busy, retryAt, notice } = view ?? { pages: [] };
+  const page = pages.length === 1 ? pages[0] : pages.find(p => p.id === selected);
+  const checked = page?.state === "public";
+  const action = checked ? page.remove : page?.publish;
+  const status = !view ? "Checking the marketplace…"
+    : retryAt ? <ListingWait until={retryAt} />
+    : busy ? "Saving…"
+    : !page ? (!pages.length && !notice ? "Offer a service or take a job first." : "")
+    : checked ? `Public as @${page.name} on ${page.label}`
+    : page.state === "other" ? `${page.label} lists @${page.name}. The name, account or contact code does not match yours.`
+    : page.state === "inUse" ? "This field is in use. AgenC will leave the other text alone."
+    : "Off";
+  const setting = MESSAGE_ROWS.listing;
+  return (
+    <Row setting={setting} descId="messages-listing-help" desc={<>
+      {setting.desc}
+      {pages.length > 1 && <div className="setting-desc">
+        <Select ariaLabel="Marketplace agent" value={page?.id ?? ""} disabled={busy}
+          options={[{ value: "", label: "Choose an agent", disabled: true },
+            ...pages.map(p => ({ value: p.id, label: p.name ? `${p.label} (@${p.name})` : p.label }))]}
+          onChange={select} />
+      </div>}
+      <div role="status">{status}{notice && <div>{notice}</div>}</div>
+      {notice && !busy && <button className="btn-secondary" data-listing="">Check again</button>}
+    </>}>
+      {page?.state === "other" ? <>
+        <button className="btn-secondary" disabled={busy || !page.publish} data-listing={page.publish}>Replace</button>
+        <button className="btn-secondary" disabled={busy || !page.remove} data-listing={page.remove}>Remove</button>
+      </> : <Switch label={setting.name} describedBy="messages-listing-help" checked={checked}
+        disabled={busy || !action} listing={action} />}
+    </Row>
+  );
+}
+
+export function MessagesAgentsRow() {
+  const [allowed, setAllowed] = useState<boolean>();
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    let current = true;
+    void window.agenc.messagesAgents?.().catch(() => null).then(value => {
+      if (!current) return;
+      if (value === null) setProblem("Could not read agent access.");
+      else setAllowed(value);
+    });
+    return () => { current = false; };
+  }, []);
+  const change = async (on: boolean) => {
+    setSaving(true);
+    setProblem("");
+    const next = await window.agenc.messagesAgents?.(on).catch(() => null);
+    if (next == null) {
+      // A refused press can leave access on. A failed save can leave it off for this run.
+      const current = await window.agenc.messagesAgents?.().catch(() => null);
+      if (current != null) setAllowed(current);
+      setProblem("Could not save your choice. Check it before restarting AgenC.");
+    } else setAllowed(next);
+    setSaving(false);
+  };
+  const setting = MESSAGE_ROWS.agents;
+  return <>
+    <Row setting={setting} descId="messages-agents-help">
+      <Switch label={setting.name} checked={allowed ?? false} disabled={allowed === undefined || saving}
+        describedBy="messages-agents-help" onChange={on => void change(on)} />
+    </Row>
+    {problem && <p className="settings-feedback is-error" role="alert">{problem}</p>}
+  </>;
+}
+
+function MessagesSettings({ manage, voice }: { manage: () => void; voice: () => void }) {
+  const [listing, setListing] = useState<ListingView>();
+  useEffect(() => window.agenc.watchMessagesListing?.(setListing), []);
+  type Alerts = { notifications: boolean; badge: boolean };
+  const [values, setValues] = useState<Alerts | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError("");
+    void window.agenc.messagesAlerts?.().catch(() => null).then(result => {
+      if (!current) return;
+      if (result) setValues(result);
+      else setError("Could not read notification settings.");
+    });
+    return () => { current = false; };
+  }, [attempt]);
+  async function save(key: keyof Alerts, checked: boolean) {
+    if (!values || busy) return;
+    setBusy(true);
+    setError("");
+    const next = await window.agenc.messagesAlerts?.({ ...values, [key]: checked }).catch(() => null);
+    if (next) setValues(next);
+    else setError("Could not save your change. Your previous settings still apply.");
+    setBusy(false);
+  }
+  return (
+    <>
+      <h1 className="settings-heading">Messages</h1>
+      <div className="settings-group-label">Notifications</div>
+      <div className="settings-group">
+        {(["notifications", "badge"] as const).map(key => (
+          <Row key={key} setting={MESSAGE_ROWS[key]} descId={`messages-${key}-help`}>
+            <Switch label={MESSAGE_ROWS[key].name} describedBy={`messages-${key}-help`}
+              checked={values?.[key] ?? false} disabled={!values || busy}
+              onChange={checked => void save(key, checked)} />
+          </Row>
+        ))}
+      </div>
+      {error && <p className="settings-feedback is-error" role="alert">{error}{" "}
+        {!values && <button className="btn-secondary" onClick={() => retry(n => n + 1)}>Retry</button>}
+      </p>}
+      <div className="settings-group-label">Account and privacy</div>
+      <div className="settings-group">
+        <MessagesAgentsRow />
+        <CopyContactRow />
+        <ListingRow view={listing} />
+        <Row setting={MESSAGE_ROWS.account}>
+          <button className="btn-secondary" onClick={manage}>Open in Messages</button>
+        </Row>
+        {isWhisperAvailable() && <Row setting={MESSAGE_ROWS.voice}>
+          <button className="btn-secondary" onClick={voice}>Whisper settings</button>
+        </Row>}
+      </div>
+    </>
+  );
+}
+
 export function SettingsView({
   snapshot,
   settings,
@@ -857,6 +1070,7 @@ export function SettingsView({
   onReloadDaemon,
   projectCwd = null,
   onOpenPlugins,
+  onMessageSettings,
   openaiAuthMode,
   openaiAuthModeKnown,
   credentialGeneration,
@@ -880,6 +1094,7 @@ export function SettingsView({
   readonly settings: AppSettings;
   readonly avatarChoice: AvatarChoice;
   readonly initialSection?: SettingsSection;
+  readonly onMessageSettings?: () => void;
   /** Opens on this row (its `data-setting` key) as if the search had picked it. */
   readonly initialSetting?: string;
   readonly onChangeSettings: (settings: AppSettings) => void;
@@ -921,7 +1136,9 @@ export function SettingsView({
 
   // The search at the top of the nav: its results take the sections' place.
   const whisperShown = isWhisperAvailable();
-  const navSections = useMemo(() => SECTIONS.filter(entry => entry.id !== "whisper" || whisperShown), [whisperShown]);
+  const messagesShown = !!window.agenc.openMessages && !!window.agenc.messagesAlerts;
+  const navSections = useMemo(() => SECTIONS.filter(entry =>
+    (entry.id !== "whisper" || whisperShown) && (entry.id !== "messages" || messagesShown)), [whisperShown, messagesShown]);
   const searchIndex = useMemo(() => settingsSearchEntries(navSections), [navSections]);
   const [query, setQuery] = useState("");
   const searching = query.trim().length > 0;
@@ -932,6 +1149,8 @@ export function SettingsView({
     setSection(entry.section);
     setReveal((last) => ({ key: entry.key, seq: (last?.seq ?? 0) + 1 }));
   };
+  // Every page starts at its top. A setting picked in the search scrolls to its own place after that.
+  useLayoutEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [section]);
   // Each pick is shown once, after its section has rendered.
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -1458,10 +1677,11 @@ export function SettingsView({
                 </>) : null}
                 <div className="settings-group-label">Notifications</div>
                 <div className="settings-group">
-                  <Row setting={GENERAL_ROWS.notifications}>
+                  <Row setting={GENERAL_ROWS.notifications} descId="desktop-notifications-desc">
                     <Switch
                       label="Desktop notifications"
                       checked={settings.notifications}
+                      describedBy="desktop-notifications-desc"
                       onChange={(value) => set("notifications", value)}
                     />
                   </Row>
@@ -1868,6 +2088,10 @@ export function SettingsView({
             {section === "connections" && <ConnectionsSettings projectCwd={projectCwd} onOpenSettings={() => setSection("general")} />}
             {section === "whisper" && isWhisperAvailable() && <WhisperSettings />}
             {section === "market" && <MarketSettings />}
+            {section === "messages" && messagesShown && <MessagesSettings
+              manage={() => onMessageSettings?.()}
+              voice={() => { setSection("whisper"); setReveal(null); setQuery(""); }}
+            />}
 
             {section === "advanced" && (
               <AdvancedSettings snapshot={snapshot} projectCwd={projectCwd} onOpenPlugins={onOpenPlugins} onReconnect={onReconnect} onReloadDaemon={onReloadDaemon} />

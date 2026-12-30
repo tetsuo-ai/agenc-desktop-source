@@ -573,6 +573,12 @@ const SUMMARY_WORDS: Readonly<Record<string, readonly [string, string, string]>>
 };
 
 /**
+ * The answer to a call of a tool the chat does not have, bare or in the envelope AgenC's own agent keeps it in.
+ * It never ran, whatever its name; "1 failed" says it.
+ */
+const NOT_OFFERED = /^\s*(?:\{"tool_use_id":"[^"]*","is_error":true,"content":")?(?:<tool_use_error>)?(?:Error: )?No such tool available\b/;
+
+/**
  * "Ran 2 commands, read 3 files, edited 1 file". Plan updates read "updated
  * the plan" once, however often they ran. `verbOf` is the ticker's verb.
  * `agents` counts sub-agents that came without a call of their own. A write,
@@ -590,6 +596,7 @@ export function stepSummary(
   if (agents > 0) counts.set("coordinating agents", agents);
   let planned = false;
   for (const tool of tools) {
+    if (tool.isError === true && NOT_OFFERED.test(tool.output ?? "")) continue;
     const verb = PLAN_TOOLS.test(tool.toolName) ? "planning" : verbOf(tool.toolName);
     if (verb === "planning") {
       planned = true;

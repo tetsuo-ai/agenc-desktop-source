@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import type { Plugin, Rollup } from "vite";
 
+import { messagesPilot, excludeMessages } from "./scripts/messages-pilot.js";
 import { readPins } from "./scripts/build-job-room.mjs";
 import { buildSwitchesRecord, planDefine, planPaidJobsOn, testCdpEnabled } from "./scripts/plan-paid-jobs.mjs";
 
@@ -91,6 +93,15 @@ function bundledPackages(): { readonly plugin: Plugin; readonly worker: Plugin }
   };
 }
 
+// Vite normally builds on the target machine. Windows and snap also build on Linux.
+const modeIndex = process.argv.indexOf("--mode");
+const mode = modeIndex < 0 ? undefined : process.argv[modeIndex + 1];
+const target = mode && ["win32-x64", "snap", "darwin-x64"].includes(mode) ? mode : `${process.platform}-${process.arch}`;
+const { messagesRelease } = createRequire(import.meta.url)("./scripts/stage-messages-helper.mjs");
+const release = messagesRelease(__dirname, target, console.log);
+const pilot = !release && process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1" ? messagesPilot(__dirname) : null;
+const messages = release ?? pilot;
+const standardBuild = !messages && excludeMessages;
 const main = bundledPackages();
 const preload = bundledPackages();
 const renderer = bundledPackages();
@@ -130,8 +141,15 @@ function marketBridge(): Plugin {
 export default defineConfig({
   main: {
     // buildSwitchesRecord writes out/main/build-switches.json, which packaging reads (scripts/plan-paid-jobs.mjs).
-    plugins: [externalizeDepsPlugin({ exclude: bundledEsm }), buildSwitchesRecord(planOn, testCdp), marketBridge(), main.plugin],
-    define: { __AGENC_TEST_CDP__: JSON.stringify(testCdp), __JOB_ROOM_PINS__: JSON.stringify(jobRoomPins), ...planPaidJobs },
+    plugins: [externalizeDepsPlugin({ exclude: bundledEsm }), buildSwitchesRecord(planOn, testCdp), marketBridge(), pilot?.plugin ?? standardBuild, main.plugin],
+    define: {
+      __TOR_PIN__: JSON.stringify(release?.tor ?? null),
+      __ARC_PINS__: JSON.stringify(messages?.pins ?? null),
+      __MESSAGES_RELEASE__: JSON.stringify(!!release),
+      __AGENC_TEST_CDP__: JSON.stringify(testCdp),
+      __JOB_ROOM_PINS__: JSON.stringify(jobRoomPins),
+      ...planPaidJobs,
+    },
     build: {
       outDir: "out/main",
       rollupOptions: {
@@ -148,12 +166,12 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin({ exclude: bundledEsm }), preload.plugin],
-    define: planPaidJobs,
+    plugins: [externalizeDepsPlugin({ exclude: bundledEsm }), standardBuild, preload.plugin],
+    define: { ...planPaidJobs, __MESSAGES_PILOT__: JSON.stringify(!!messages) },
     build: {
       outDir: "out/preload",
       rollupOptions: {
-        input: { index: "src/preload/index.ts" },
+        input: { index: "src/preload/index.ts", ...(messages && { messages: "src/preload/messages.ts" }) },
         output: {
           format: "cjs",
           entryFileNames: "[name].cjs",
@@ -163,13 +181,13 @@ export default defineConfig({
   },
   renderer: {
     root: "src/renderer",
-    plugins: [react(), buildSwitchesRecord(planOn, testCdp), renderer.plugin],
-    define: planPaidJobs,
+    plugins: [react(), buildSwitchesRecord(planOn, testCdp), standardBuild, renderer.plugin],
+    define: { ...planPaidJobs, __MESSAGES_TEST_COPY__: JSON.stringify(process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1") },
     worker: { plugins: () => [renderer.worker] },
     build: {
       outDir: "out/renderer",
       rollupOptions: {
-        input: { index: "src/renderer/index.html" },
+        input: { index: join(__dirname, "src/renderer/index.html"), ...(messages && { messages: join(__dirname, "src/renderer/messages.html") }) },
       },
     },
   },

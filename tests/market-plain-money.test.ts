@@ -74,7 +74,7 @@ describe("the quote of a hire", () => {
     expect(shown).toContain("From Ada's own money 5.00 USDC + 0.005914625 SOL Only if you cancel or turn it down, the first time 0.0013 SOL");
     expect(times(shown, "0.005914625 SOL")).toBe(1);
     // A higher price that was allowed is named before it. The same one is not.
-    for (const same of [shown, open(draw(quote({ maxPriceCents: 500 })))]) expect(same).not.toContain("is at most");
+    for (const same of [shown, open(draw(quote({ maxPriceCents: 500 }))), open(draw(quote({ maxPriceCents: 500.0126795 })))]) expect(same).not.toContain("is at most");
     expect(open(draw(quote({ maxPriceCents: 525 })))).toContain("The price is at most $5.25. These figures hold until");
     expect(shown).not.toMatch(/Exact price|Seller keeps|Listing version|[Oo]perator|Agreed outputs|Acceptance criteria|checks|[Cc]leanup|credits/);
     // Nothing is lost: all of it is behind one Details, to the last unit.

@@ -6,7 +6,7 @@ import { installMiniDom } from "./helpers/mini-dom.js";
 it("moves the day headings along when the computer slept through midnight", async ({ onTestFinished }) => {
   vi.useFakeTimers({ now: new Date(2026, 2, 9, 20), toFake: ["Date", "setTimeout", "clearTimeout"] });
   const dom = installMiniDom();
-  dom.window.agenc = new Proxy({ platform: "linux", timeline: true } as Record<string, unknown>, {
+  dom.window.agenc = new Proxy({ platform: "linux", timeline: true, openMessages: null } as Record<string, unknown>, {
     get: (target, key) => key in target ? target[key as string] : () => Promise.resolve(null),
   });
   dom.window.localStorage = {

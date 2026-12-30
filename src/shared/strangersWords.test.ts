@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { jobTitle } from "./jobTitle.js";
-import { plainName, shownWords, spelledInJson, wordsForAgent } from "./strangersWords.js";
+import { onlyVisible, plainName, shownWords, spelledInJson, wordsForAgent } from "./strangersWords.js";
 
 /** A text spelled in the invisible letters of plane 14. */
 const unseen = (text: string): string => [...text].map(char => String.fromCodePoint(0xe0000 + char.charCodeAt(0))).join("");
@@ -18,6 +19,78 @@ const KEPT = [
 const marked = (text: string, mark: (place: number) => string): string => [...text].map((char, place) => char + mark(place)).join("");
 
 describe("words another person wrote", () => {
+  it("refuses lone surrogates and counts Egyptian format controls once each", () => {
+    expect.soft(onlyVisible("a\ud800")).toBe(false);
+    expect.soft(onlyVisible("\udfffb")).toBe(false);
+    const marks = Array.from({ length: 48 }, (_, i) => at(0x13430 + i)).join("");
+    expect.soft(onlyVisible(at(0x13430))).toBe(false);
+    hiddenBetween("a", marks, "b");
+  });
+
+  it.each([
+    ["letters", "a", "\u200d", "b"], ["ligatures", "Auf", "\u200c", "lage"],
+    ["digits", "1", "\u200d", "2"], ["space", "a ", "\u200c", "b"],
+    ["start", "", "\u200d", "x"], ["end", "x", "\u200c", ""],
+    ["right-to-left context", "שלום a", "\u200c", "b"],
+    ["direction mark", "سلام a", "\u200f\u200d", "b"],
+    ["Latin accent", "e\u0301", "\u200d", "t"], ["another script", "م", "\u200c", "क"],
+  ])("exposes hidden marks by %s to both readers", (_, left, marks, right) => {
+    hiddenBetween(left, marks, right);
+  });
+
+  function hiddenBetween(left: string, marks: string, right: string) {
+    const text = left + marks + right, n = [...marks].length;
+    expect.soft(shownWords(text)).toBe(left + "[" + n + " hidden character" + (n === 1 ? "" : "s") + "]" + right);
+    expect.soft(wordsForAgent(text)).toEqual({ words: left + right, hidden: n });
+    expect.soft(plainName(text)).toBe(left + right);
+    const escapes = marks.split("").map(c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+    expect.soft(spelledInJson(JSON.stringify(text))).toBe('"' + left + escapes + right + '"');
+  }
+
+  it.each([
+    ["families", "👨‍👩‍👧‍👦 👩🏽‍🚀", "👨", "\u200d", "🍏"],
+    ["flags", "🇮🇳 🏳️‍🌈 🏴‍☠️", "🏳", "\ufe0f\u200d", "👨"],
+    ["keycaps", "1️⃣ #️⃣ *️⃣", "1", "\ufe0e", "\u20e3"],
+    ["presentation", "☎️ ☕︎", "🏽", "\ufe0f", ""],
+    ["Persian", "می\u200cخواهم نَ\u200cمی", "می", "\u200c", "."],
+    ["Hindi", "क्\u200dष क्\u200cष", "क", "\u200d", ""],
+    ["Kannada", "ಕ್\u200dಷ ರ\u200d್ಕ", "ಕ", "\u200c", "2"],
+    ["Sinhala", "ශ්\u200dරී", "ශ", "\u200d", "a"],
+    ["Mongolian", "ᠠ\u180b", "a", "\u180b", "b"],
+    ["Mongolian base letters", "ᠠ\u180b", "ᠠ\u18a9", "\u180b", "b"],
+    ["Han", "葛\u{e0100} 神\ufe00", "々", "\u{e0100}", "a"],
+  ])("keeps %s only in context for all readers", (_, kept, left, marks, right) => {
+    expect(shownWords(kept)).toBe(kept);
+    expect(wordsForAgent(kept)).toEqual({ words: kept, hidden: 0 });
+    expect(plainName(kept)).toBe(kept);
+    expect(spelledInJson(JSON.stringify(kept))).toBe(JSON.stringify(kept));
+    hiddenBetween(left, marks, right);
+  });
+
+  it.each([
+    ["Malayalam", "അവന്\u200d വന്നു അവന്\u200d"],
+    ["Hindi", "क्\u200d क्\u200c"],
+    ["Bengali", "হঠাৎ হত্\u200d"],
+    ["Marathi", "“र्\u200d”"],
+    ["Kannada", "ಕ್\u200c"],
+    ["Telugu", "క్\u200c అ"],
+    ["Khmer", "ប៉\u200c៊"],
+    ["Persian", "۱۴۰۴ ه\u200d.ش ه\u200d"],
+    ["a supplementary virama", at(0x11046, 0x200d) + "a"],
+    ["emoji without selectors", "❤‍🔥 🏳‍🌈 🧑‍⚕ 🕵‍♂ 👩‍❤‍👨"],
+    ["emoji with some selectors", "🕵️‍♂ 🕵‍♂️ 🏃‍♀️‍➡ 🏃‍♀‍➡️"],
+  ])("keeps %s in all four forms", (_, text) => {
+    expect(shownWords(text)).toBe(text);
+    expect(wordsForAgent(text)).toEqual({ words: text, hidden: 0 });
+    expect(plainName(text)).toBe(text);
+    expect(spelledInJson(JSON.stringify(text))).toBe(JSON.stringify(text));
+  });
+
+  it("keeps a joiner after a virama even next to another hidden character", () => {
+    hiddenBetween("क्\u200d", "\u200d", ".");
+    hiddenBetween("ಕ್\u200c", "\ufe00", ".");
+  });
+
   it("keep everything a language or a picture sign needs", () => {
     for (const text of KEPT) {
       expect(shownWords(text)).toBe(text);
@@ -68,6 +141,11 @@ describe("words another person wrote", () => {
   });
 
   it("hide no second text behind plain letters", () => {
+    for (const marks of ["\ufe00", "\ufe0f", "\ufe0f\u200d"]) hiddenBetween("a", marks, "b");
+    for (const before of ["a", "Ω", "я", "7", "!", "هa", "a\u0301"]) hiddenBetween(before, "\u200d", ".");
+    hiddenBetween("🍎", "\u200d", "🚗");
+    hiddenBetween("ه", "\u200c", ".");
+    hiddenBetween("a៉", "\u200c", "៊");
     const plain = "Please tidy the README and fix the two broken links in it, then stop.";
     const sixteen = marked(plain, place => at(0xfe00 + place * 7 % 16));
     expect(wordsForAgent(sixteen)).toEqual({ words: plain, hidden: plain.length });
@@ -78,9 +156,6 @@ describe("words another person wrote", () => {
     // Marks on a letter and the digits of a price need none either.
     expect(wordsForAgent(marked("e\u{301}te\u{301}", () => at(0x200d))).words).toBe("e\u{301}te\u{301}");
     expect(wordsForAgent(marked("1200", () => at(0xfe0f)))).toEqual({ words: "1200", hidden: 4 });
-    // A joiner that keeps two letters apart is a habit of print, not a secret. The agent reads the word without it.
-    expect(shownWords("Auf\u{200c}lage")).toBe("Auf\u{200c}lage");
-    expect(wordsForAgent("Auf\u{200c}lage")).toEqual({ words: "Auflage", hidden: 0 });
     // A picture sign keeps its look, and a joiner after it ties it to another one only.
     expect(wordsForAgent("👍\u{200d} yes").words).toBe("👍 yes");
   });
@@ -113,9 +188,14 @@ describe("words another person wrote", () => {
   it("cannot be piled over the lines around them", () => {
     const pile = `a${"\u{301}".repeat(400)}`;
     for (const text of [shownWords(pile), plainName(pile), wordsForAgent(pile).words]) expect([...text].length).toBeLessThanOrEqual(9);
-    expect([...shownWords(`a${"\u{301}\u{200d}".repeat(400)}`)].length).toBeLessThanOrEqual(17);
+    const separated = shownWords("a" + "\u0301\u200d".repeat(400));
+    expect(separated.match(/hidden character/g)).toHaveLength(50);
+    expect(separated).not.toMatch(/\p{M}{9}/u);
   });
 
+  it("are sorted by patterns that hold no raw characters, so a page without a declared encoding can read them", () => {
+    expect(readFileSync("src/shared/strangersWords.ts", "utf8")).toMatch(/^[\x00-\x7f]*$/);
+  });
   it("are read once, whatever they hold", () => {
     for (const text of [`a${at(0x202e)}`.repeat(200_000), at(0xfe00, 0x200d).repeat(200_000), `a${"́".repeat(9)}`.repeat(60_000), unseen("x".repeat(200_000))]) {
       const began = performance.now();
@@ -126,4 +206,12 @@ describe("words another person wrote", () => {
       expect(shown.match(/hidden character/g)?.length ?? 0).toBeLessThanOrEqual(50);
     }
   }, 30_000);
+});
+
+it("allows language and emoji forms in outgoing words but no direction, private or unassigned characters", () => {
+  for (const text of KEPT.slice(0, -1)) expect(onlyVisible(text)).toBe(true);
+  for (const code of [0x61c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069,
+    0xe000, 0xf0000, 0x10fffd, 0x378, 0xfdd0, 0x10ffff, 0x200b, 0xad, 0x200d, 0xfe0f]) {
+    expect(onlyVisible("שלום a" + at(code) + "b")).toBe(false);
+  }
 });

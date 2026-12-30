@@ -6,21 +6,27 @@ export function amountKey(value?: Money | null) {
   return value && [value.mint, value.decimals ?? (value.mint ? null : 9), value.units ?? value.lamports, value.lamports];
 }
 
+type Part = "recipient" | "deadline" | "delivery";
+
 interface Facts {
   costs: string;
   payer: string;
   deadline: string;
   delivery: string;
   recipient?: string;
+  /** What the job's row says beside the quote, which can be there first. The first look at a value is no change. */
+  row?: Record<Part, readonly (string | number | null | undefined)[]>;
 }
 
 export function changedFacts(before: Facts, after: Facts, priceChange?: string) {
+  const moved = (part: Part) => before[part] !== after[part] ||
+    before.row?.[part].some((value, i) => value != null && value !== after.row?.[part][i]);
   return [
     priceChange ?? (before.costs !== after.costs && "Costs changed."),
     before.payer !== after.payer && "Payer changed.",
-    before.recipient !== after.recipient && "Recipient changed.",
-    before.deadline !== after.deadline && "Deadline changed.",
-    before.delivery !== after.delivery && "Delivery changed.",
+    moved("recipient") && "Recipient changed.",
+    moved("deadline") && "Deadline changed.",
+    moved("delivery") && "Delivery changed.",
   ].filter(Boolean).join(" ");
 }
 

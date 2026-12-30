@@ -1,3 +1,4 @@
+import { outputAgreementCriterion } from "../src/vendor/agenc-wallet/job-exchange.js";
 import { createHash } from "node:crypto";
 import { act, createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -50,7 +51,7 @@ async function view() {
   return { root, box, button, type, field, leave: () => act(async () => root.render(null)) };
 }
 
-async function jobs(options: { refusal?: string; covered?: boolean; partial?: boolean; delay?: Promise<void>; shortened?: boolean; initiallyUnavailable?: boolean; row?: Partial<JobView>; rest?: Promise<void>; deciding?: Promise<void>; sent?: boolean } = {}) {
+async function jobs(options: { draft?: import("../src/vendor/agenc-wallet/reviews.js").ReviewDraft; refusal?: string; reason?: string; covered?: boolean; partial?: boolean; delay?: Promise<void>; shortened?: boolean; initiallyUnavailable?: boolean; row?: Partial<JobView>; rest?: Promise<void>; deciding?: Promise<void>; sent?: boolean } = {}) {
   const { MarketJobs } = await import("../src/renderer/src/components/market/MarketJobs.js");
   const job = { ...deliveredJob(), canAskChanges: true, result: { ...deliveredJob().result!, hash, files: [file], text: caption } };
   const costs = { id: "offer", claim: "claim", claimGeneration: "4", submissionCount: 2, reviewEndsAt: job.autoApproveAt,
@@ -65,12 +66,12 @@ async function jobs(options: { refusal?: string; covered?: boolean; partial?: bo
       if (method === "jobs.reviewRecord") {
         if (params.termsOnly) { terms++; await options.delay; }
         else pages++;
-        return { ok: true, result: { quote: { ...costs }, termsAvailable: true, entries: [], historyAvailable: !options.partial,
+        return { ok: true, result: { draft: options.draft, quote: { ...costs }, termsAvailable: true, entries: [], historyAvailable: !options.partial,
           ...(calls.length && options.sent && { publication: { action: "approve", confirmed: false, signature: "tx1", hashes: [] } }) } };
       }
       calls.push(params);
       if (options.deciding) await options.deciding;
-      if (options.refusal && calls.length === 1) return { ok: false, error: { code: options.refusal, message: "Review again." } };
+      if (options.refusal && calls.length === 1) return { ok: false, error: { code: options.refusal, message: options.reason ?? "Review again." } };
       return { ok: true, result: {} };
     },
   };
@@ -90,6 +91,103 @@ async function jobs(options: { refusal?: string; covered?: boolean; partial?: bo
   });
   return { ...await mount(), mount, job, costs, show, calls, counts: () => [terms, pages, details] };
 }
+
+const archive = { text: null, uri: "https://provider.test/out", hash, files: [], verified: true,
+  file: { kind: "zip" as const, bytes: 1_474_673 } };
+
+it("shows a verified archive, clears the automatic warning and sends only the hash checked on this card", async () => {
+  const f = await jobs({ row: { result: archive, deliveryRead: { state: "unreadable", autoTurnDown: true, checkedAt: 1 } } });
+  expect(f.box.textContent).toContain("ZIP archive, 1.4 MB. It matches the fingerprint recorded with this job. AgenC does not open it.");
+  expect(f.box.textContent).toContain("Opened on this computer it runs like any other download, outside of AgenC's protection.");
+  expect(f.box.textContent).not.toContain("Market turns it down");
+  expect(f.button("Open the delivery")).toBeUndefined();
+  expect(f.button("Save")).toBeTruthy();
+  const save = vi.fn(async (): Promise<unknown> => ({ ok: true, path: "delivery.zip" }));
+  Object.assign(dom.window.agenc, { marketSaveFile: save });
+  const checkbox = () => fileBox(f.box);
+  const tickBox = async () => {
+    expect(checkbox().hasAttribute("disabled")).toBe(true);
+    await click(f.button("Save"));
+    expect(checkbox().hasAttribute("disabled")).toBe(false);
+    await checkSavedFile(f.box);
+  };
+  expect(f.box.textContent.match(/I checked this file/g)).toHaveLength(1);
+  expect(f.box.textContent.match(/Check the file in Market before you pay\./g)).toHaveLength(1);
+  expect(checkbox().checked).toBe(false);
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  await tickBox();
+  expect(f.pay().hasAttribute("disabled")).toBe(false);
+  save.mockResolvedValueOnce({ ok: false, cancelled: true });
+  await click(f.button("Save"));
+  expect(checkbox().checked).toBe(false);
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  await tickBox();
+  await f.draw({ updatedAt: f.job.updatedAt + 1 });
+  expect(checkbox().checked).toBe(true);
+  f.costs.deliveryHash = "d".repeat(64);
+  await f.draw({ result: { ...archive, hash: f.costs.deliveryHash } });
+  expect(checkbox().checked).toBe(false);
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  f.costs.deliveryHash = hash;
+  await f.draw({ result: archive });
+  expect(checkbox().checked).toBe(false);
+  await tickBox();
+  await click(f.pay());
+  await vi.waitFor(() => expect(f.calls).toHaveLength(1));
+  expect(f.calls[0]).toMatchObject({ checkedFile: hash, shown: { hash, round: 2 } });
+  const provider = await jobs({ row: { result: archive, role: "working", canApprove: false } });
+  expect(provider.box.textContent).toContain("ZIP archive");
+  expect(provider.box.textContent).not.toContain("I checked this file");
+});
+
+it.each(["quote", "fee"])("keeps a saved file while the person looks at it in another program and the %s changes", async change => {
+  const f = await jobs({ row: { result: archive } });
+  const save = vi.fn(async () => ({ ok: true, path: "delivery.zip" }));
+  Object.assign(dom.window.agenc, { marketSaveFile: save });
+  await click(f.button("Save"));
+  await f.show(false);
+  if (change === "quote") f.costs.id = "renewed";
+  else f.costs.fee = { lamports: "8000000", usdCents: 80 };
+  await f.draw({ updatedAt: f.job.updatedAt + 1 });
+  await f.show(true);
+  expect(f.box.textContent).toContain("Saved to delivery.zip");
+  expect(fileBox(f.box).checked).toBe(false);
+  await checkSavedFile(f.box);
+  f.costs.id = "again";
+  await f.draw({ updatedAt: f.job.updatedAt + 2 });
+  expect(fileBox(f.box).checked).toBe(true);
+  expect(f.pay().hasAttribute("disabled")).toBe(false);
+  await click(f.pay());
+  await vi.waitFor(() => expect(f.calls).toHaveLength(1));
+  expect(f.calls[0]).toMatchObject({ quoteId: "again", checkedFile: hash });
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it.each(["file", "card"])("requires a fresh save and check when the ordinary job changes its %s", async change => {
+  const f = await jobs({ row: { result: archive } });
+  Object.assign(dom.window.agenc, { marketSaveFile: async () => ({ ok: true, path: "delivery.zip" }) });
+  await click(f.button("Save"));
+  await checkSavedFile(f.box);
+  expect(f.pay().hasAttribute("disabled")).toBe(false);
+  if (change === "file") {
+    await f.draw({ result: { ...archive, file: { ...archive.file, bytes: 42 } } });
+    await tick(10_000); // A change to the result triggers a paced read of the terms.
+  } else {
+    await click(f.box.querySelector(".market-job-row")!);
+    await click(f.box.querySelector(".market-job-row")!);
+  }
+  expect(fileBox(f.box).checked).toBe(false);
+  expect(fileBox(f.box).hasAttribute("disabled")).toBe(true);
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+});
+
+it("warns about a program and leaves the missing name to the buyer", async () => {
+  const result = { ...archive, file: { kind: "program" as const, bytes: 42 } };
+  const f = await jobs({ row: { result, acceptance: [outputAgreementCriterion({ requiredFiles: ["answer.pdf"], allowTextOnly: false })] } });
+  expect(f.box.textContent).toContain("This file is a program. Run it only if you trust the provider.");
+  expect(f.box.textContent).toContain("Missing: answer.pdf");
+  expect(f.box.textContent).not.toContain("The delivery has none");
+});
 
 it("reads costs for a delivery that opens under cover, defers history and pays for the exact text and files", async () => {
   const f = await jobs({ covered: true });
@@ -129,6 +227,52 @@ it("does not call the rest of a long delivery a change", async () => {
   f.costs.fee = { lamports: "8000000", usdCents: 80 };
   await f.draw({ updatedAt: f.job.updatedAt + 1 });
   expect(f.box.textContent).toContain("Costs changed. Check the new terms before confirming.");
+});
+
+// A delivery seconds after the hire: the quote names it from the chain before the row has read any of this.
+const unread = { provider: null, autoApproveAt: null, result: null };
+const marketplaceDeadline = 1_900_000_000;
+const newTerms = "Check the new terms before confirming.";
+
+it.each([["no delivery", null], ["only its fingerprint", { text: null, uri: "https://provider.test/out", hash, files: [], verified: false }]])(
+  "does not call the first look at a quick delivery a change when the row had %s", async (_had, result) => {
+    const f = await jobs({ row: { ...unread, result } });
+    const { provider, autoApproveAt } = f.job;
+    for (const read of [{ marketplaceDeadline }, { marketplaceDeadline, provider }, { marketplaceDeadline, provider, autoApproveAt },
+      { marketplaceDeadline, provider, autoApproveAt, result: f.job.result }]) {
+      await f.draw(read);
+      await tick(10_000); // A changed row reads the terms again after a pause.
+      expect(f.box.textContent).not.toContain(newTerms);
+    }
+    expect(f.box.textContent).toContain(caption);
+    expect(f.pay()?.hasAttribute("disabled")).toBe(false);
+  });
+
+it.each<[string, Partial<JobView>]>([
+  ["Recipient", { provider: "Another1111111111111111111111111111111111111" }],
+  ["Deadline", { autoApproveAt: deliveredJob().autoApproveAt! + 60_000 }],
+  ["Deadline", { marketplaceDeadline: marketplaceDeadline + 60 }],
+  ["Delivery", { result: { text: caption, uri: null, hash, verified: true, files: [{ ...file, sha256: "d".repeat(64) }] } }],
+  ["Delivery", { result: { text: "Other notes.", uri: null, hash, verified: true, files: [file] } }],
+  ["Costs", { price: { lamports: "7000000", usdCents: 70 } }],
+])("still names another value after the first look: %s", async (name, change) => {
+  const f = await jobs({ row: unread });
+  const { provider, autoApproveAt, result } = f.job;
+  const read = { provider, autoApproveAt, marketplaceDeadline, result };
+  await f.draw(read);
+  await tick(10_000);
+  expect(f.box.textContent).not.toContain(newTerms);
+  expect(f.pay()?.hasAttribute("disabled")).toBe(false);
+  await f.draw({ ...read, ...change });
+  await tick(10_000);
+  expect(f.box.textContent).toContain(`${name} changed. ${newTerms}`);
+});
+
+it("names another claim and another time in the quote although the row never knew the first ones", async () => {
+  const f = await jobs({ row: unread });
+  Object.assign(f.costs, { claim: "another claim", reviewEndsAt: f.job.autoApproveAt! + 60_000 });
+  await f.draw({ updatedAt: f.job.updatedAt + 1 });
+  expect(f.box.textContent).toContain(`Deadline changed. Delivery changed. ${newTerms}`);
 });
 
 it("recovers an early note after a timestamp-only list refresh, then forgets it on Never mind", async () => {
@@ -636,6 +780,29 @@ it.each(["Ask for changes", "Turn it down", "Approve and pay"])("clears the wall
   expect(f.calls).toHaveLength(1);
 });
 
+it("drops the refusal over a file once a check of it passes, and not before", async () => {
+  // The wallet says the same sentence for the refused press and for the check that blocks the payment.
+  const gone = "The file at the provider's address changed or is gone. Nothing was paid.";
+  const f = await jobs({ refusal: "NOT_ALLOWED", reason: gone, row: { result: archive } });
+  Object.assign(dom.window.agenc, { marketSaveFile: async () => ({ ok: true, path: "delivery.zip" }) });
+  await click(f.button("Save"));
+  await checkSavedFile(f.box);
+  const refusal = () => f.box.querySelector(".market-error")?.textContent ?? "";
+  // The file at the provider's address is gone. The wallet refuses this press, and its next check blocks the payment.
+  Object.assign(f.costs, { canPay: false, paymentBlockedReason: gone });
+  await click(f.pay());
+  await vi.waitFor(() => expect(refusal()).toContain(gone));
+  await click(f.button("Check the delivery again"));
+  expect(refusal()).toContain(gone);
+  expect(f.pay()).toBeUndefined();
+  // It is back.
+  Object.assign(f.costs, { canPay: true, paymentBlockedReason: undefined });
+  await click(f.button("Check the delivery again"));
+  expect(f.pay()).toBeDefined();
+  expect(f.box.textContent).not.toContain(gone);
+  expect(f.calls).toHaveLength(1);
+});
+
 it("does not revive an old payment press when the first fee returns during verification", async () => {
   const f = await jobs();
   const gate = Promise.withResolvers<ArrayBuffer>();
@@ -794,4 +961,177 @@ it("keeps the keyboard on the job title when payment fails or its terms change",
   await f.draw({ price: { ...f.job.price, lamports: "7000000" } });
   expect(document.activeElement === document.querySelector(".market-job-row")).toBe(true);
   expect(f.calls).toHaveLength(1);
+});
+
+it("counts the saved evidence on reopening and sends the same references and only the latest chosen files", async () => {
+  const attachments = [{ uri: "https://example.test/evidence", hash: "a".repeat(64) }];
+  const draft = { action: "change" as const, note: "Check the total.", quoteId: "offer", attachments };
+  const f = await jobs({ draft });
+  const summary = () => f.box.querySelector(".market-evidence-summary")?.textContent;
+  const pick = (...files: File[]) => act(async () => {
+    const input = f.box.querySelector("input")!;
+    Object.assign(input, { type: "file", files });
+    input.dispatchEvent(new MiniEvent("change"));
+  });
+  await click(f.button("Review chat draft"));
+  expect(summary()).toContain("1 saved file");
+  expect(summary()).toContain("Total size unavailable");
+  expect(summary()).not.toContain("0 B");
+  expect(f.pay()).toBeUndefined();
+  await pick(new File(["abc"], "/home/pat/old.txt"));
+  expect(summary()).toContain("2 files");
+  expect(summary()).toContain("old.txt");
+  expect(summary()).not.toContain("/home/");
+  await pick();
+  expect(summary()).not.toContain("old.txt");
+  expect(summary()).toContain("1 saved file");
+  await click(f.button("Never mind"));
+  expect(summary()).toBeUndefined();
+  expect(f.calls).toEqual([]);
+  await click(f.button("Review chat draft"));
+  await pick(new File(["abc"], "first.txt"), new File(["xy"], "second.txt"));
+  expect(summary()).toContain("3 files");
+  expect(summary()).toContain("5 B");
+  await pick(new File(["abc"], "final.txt"));
+  expect(summary()).not.toContain("second.txt");
+  expect(summary()).toContain("3 B");
+  await click(f.button("Send"));
+  expect(f.calls).toEqual([{ jobId: f.job.id, review: { ...draft, files: [{ name: "final.txt", base64: btoa("abc") }] } }]);
+});
+
+const fileBox = (box: MiniElement) => box.querySelectorAll("label").find(label => label.textContent.trim() === "I checked this file")!
+  .querySelector("input")! as MiniElement & { checked: boolean; type: string };
+async function checkSavedFile(box: MiniElement) {
+  const input = fileBox(box);
+  input.type = "checkbox";
+  input.checked = true;
+  await click(input);
+}
+
+const archiveFile = { kind: "zip" as const, bytes: 1_474_673 };
+const archiveResult = { hash, text: null, uri: "https://provider.test/work.zip", file: archiveFile, files: [], verified: true };
+const emptyDisplay = createHash("sha256").update("[null,[]]").digest("hex");
+
+async function contestFile(action: "winner" | "release", fields = {}) {
+  const { ContestEntries } = await import("../src/renderer/src/components/market/ContestEntries.js");
+  const panel = await view(), job = deliveredJob();
+  const entry = { ...archiveResult, id: "entrant", status: "submitted", worker: "w", recipient: "r", submittedAt: 1800000000, ...fields };
+  const quote = { id: "costs", entryId: entry.id, proof: hash, action, claim: "claim", claimGeneration: "4", submissionCount: 2,
+    expiresAt: Date.now() + 60_000, recordCost: job.price, prize: job.price, networkFee: job.price, recipient: "r", payer: "p", treasury: "t" };
+  const draw = (change = {}) => act(async () => panel.root.render(createElement(ContestEntries, {
+    job: { ...job, terms: { contest: { releaseAt: 2000000000 } }, contestEntries: [entry], contestReleaseOpen: action === "release",
+      contestQuote: { ...quote, ...change } } as never, refresh() {},
+  })));
+  const call = vi.fn(async (_method: string, _args: unknown): Promise<unknown> => ({ ok: true, result: { job } }));
+  const save = vi.fn(async (): Promise<unknown> => ({ ok: true, path: "delivery.zip" }));
+  dom.window.agenc = { timeline: true, marketCall: call, marketSaveFile: save };
+  await draw();
+  const pay = () => panel.button(action === "winner" ? "Confirm and pay winner" : "Confirm and release share");
+  const check = () => fileBox(panel.box);
+  return { ...panel, job, draw, call, save, pay, check };
+}
+
+it.each(["winner", "release"] as const)("checks a single file for this contest %s only in this window and round", async action => {
+  const f = await contestFile(action);
+  expect(f.box.textContent).toContain("delivery.zip");
+  expect(f.box.textContent).toContain("ZIP archive, 1.4 MB.");
+  expect(f.box.textContent).toContain("Check the file in Market before you pay.");
+  expect(f.box.textContent).not.toMatch(/Open the link|No hosted text|Read full entry|store|Retry/);
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  expect(f.check().hasAttribute("disabled")).toBe(true);
+  f.save.mockResolvedValueOnce({ ok: false, cancelled: true });
+  await click(f.button("Save"));
+  expect(f.check().hasAttribute("disabled")).toBe(true);
+  const review = async () => {
+    await click(f.button("Save"));
+    expect(f.save).toHaveBeenCalledWith(f.job.id, hash, { ...archiveFile, entryId: "entrant" });
+    expect(f.pay().hasAttribute("disabled")).toBe(true);
+    await checkSavedFile(f.box);
+    expect(f.pay().hasAttribute("disabled")).toBe(false);
+  };
+  await review();
+  await f.leave();
+  await f.draw();
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  expect(f.check().hasAttribute("disabled")).toBe(true);
+  await review();
+  const digest = Promise.withResolvers<ArrayBuffer>();
+  vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(() => digest.promise);
+  await click(f.pay());
+  await f.draw({ submissionCount: 3 });
+  await act(async () => digest.resolve(new ArrayBuffer(32)));
+  expect(f.call).not.toHaveBeenCalled();
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  await review();
+  await click(f.pay());
+  await vi.waitFor(() => expect(f.call).toHaveBeenCalledOnce());
+  expect(f.call).toHaveBeenCalledWith("jobs.decideContest", { jobId: f.job.id, quoteId: "costs", approve: true, checkedFile: hash,
+    shown: { jobId: f.job.id, entryId: "entrant", claim: "claim", generation: "4", round: 3, hash, displayHash: emptyDisplay } });
+});
+
+it("keeps a single file check out of a different contest quote and a missing named file", async () => {
+  const f = await contestFile("winner");
+  expect(f.button("Save")).toBeDefined();
+  const saved = Promise.withResolvers<unknown>();
+  f.save.mockImplementationOnce(() => saved.promise);
+  await click(f.button("Save"));
+  await f.draw({ id: "new", claimGeneration: "5" });
+  await act(async () => saved.resolve({ ok: true, path: "delivery.zip" }));
+  expect(f.check().hasAttribute("disabled")).toBe(true);
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  const missing = await contestFile("release", { missingRequiredFiles: ["welcome.txt"] });
+  expect(missing.box.textContent).toContain("Missing: welcome.txt");
+  expect(missing.pay().hasAttribute("disabled")).toBe(true);
+  expect(missing.button("Check files again")).toBeUndefined();
+  const gone = await contestFile("winner", { file: undefined, uri: null, deliveryUnread: "unpublished" });
+  expect(gone.box.textContent).toContain("The provider did not publish");
+  expect(gone.button("Check files again")).toBeUndefined();
+  expect(gone.button("Pay this winner").hasAttribute("disabled")).toBe(true);
+});
+
+it("offers a fresh read for a silent store during a single file decision without repeating payment", async () => {
+  const f = await contestFile("release");
+  expect(f.button("Save")).toBeDefined();
+  await click(f.button("Save"));
+  await checkSavedFile(f.box);
+  f.call.mockResolvedValueOnce({ ok: false, error: { code: "NOT_AVAILABLE", retryable: true,
+    message: "The store did not respond. Check the entry again." } });
+  await click(f.pay());
+  await vi.waitFor(() => expect(f.box.textContent).toContain("The store did not respond."));
+  f.call.mockResolvedValueOnce({ ok: true, result: { result: archiveResult } });
+  await click(f.button("Check files again"));
+  expect(f.call.mock.calls.map(([method]) => method)).toEqual(["jobs.decideContest", "jobs.delivery"]);
+  expect(f.call).toHaveBeenLastCalledWith("jobs.delivery", { jobId: f.job.id, entryId: "entrant" });
+});
+
+it("uses the same single file check for an ordinary picture without previewing or opening it", async () => {
+  const picture = { ...archiveFile, kind: "picture" as const };
+  const f = await jobs({ row: { result: { ...archiveResult, file: picture } } });
+  const save = vi.fn(async () => ({ ok: true, path: "picture" }));
+  Object.assign(dom.window.agenc, { marketSaveFile: save });
+  expect(f.box.textContent).toContain("Check the file in Market before you pay.");
+  expect(f.box.textContent).not.toMatch(/Open the delivery|browser/);
+  expect(f.box.querySelector("img")).toBeNull();
+  expect(f.pay().hasAttribute("disabled")).toBe(true);
+  await click(f.button("Save"));
+  expect(save).toHaveBeenCalledWith(f.job.id, hash, picture);
+  await checkSavedFile(f.box);
+  await click(f.pay());
+  await vi.waitFor(() => expect(f.calls).toHaveLength(1));
+  expect(f.calls).toEqual([{ jobId: f.job.id, quoteId: "offer", checkedFile: hash, shown: {
+    jobId: f.job.id, claim: "claim", generation: "4", round: 2, hash, displayHash: emptyDisplay,
+  } }]);
+});
+
+it("reads the same single file after a silent store while preparing a quote", async () => {
+  const f = await contestFile("winner");
+  await f.draw({ entryId: "another" });
+  f.call.mockResolvedValueOnce({ ok: false, error: { code: "NOT_AVAILABLE", retryable: true,
+    message: "The store did not respond. Check the entry again." } });
+  await click(f.button("Pay this winner"));
+  await vi.waitFor(() => expect(f.box.textContent).toContain("The store did not respond."));
+  f.call.mockResolvedValueOnce({ ok: true, result: { result: archiveResult } });
+  await click(f.button("Check files again"));
+  expect(f.call.mock.calls.map(([method]) => method)).toEqual(["jobs.quoteContest", "jobs.delivery"]);
+  expect(f.call).toHaveBeenLastCalledWith("jobs.delivery", { jobId: f.job.id, entryId: "entrant" });
 });

@@ -1,4 +1,5 @@
 import type { MarketToolConnection } from "./marketTools.js";
+import { readContacts } from "./marketContacts.js";
 import { servicePidFile } from "../../vendor/agenc-wallet/service-lock.js";
 import { legacyPidBlocksStart } from "./legacyPid.js";
 import { compareVersions, isValidVersion } from "../updateManifest.js";
@@ -122,7 +123,7 @@ import { runRoomCheck } from "./roomRecheck.js";
 import { walletLogLine } from "./walletLogLine.js";
 import { RoomFilesError, ROOM_FILES_WORDS, type RoomFilesProgress } from "./jobRoomFiles.js";
 import { earningFile, EARNING_WORDS, type EarningChoice } from "./marketEarning.js";
-import { MarketSecretsError, type NewUnlockSecret } from "./marketSecrets.js";
+import { marketSecretExists, MarketSecretsError, type NewUnlockSecret } from "./marketSecrets.js";
 import { paidJobKeyMissingWords } from "./paidJobModel.js";
 import { marketJobRoomsDir } from "./marketRooms.js";
 import { MarketCallBook } from "./marketCalls.js";
@@ -201,7 +202,8 @@ const LEGACY_WALLET_SOCKET_DIGEST = "9bc296b9314117c3d9d35359fbe36bd7f6db1eab6d8
  * A new version takes the first row, and the released pin of the one before it stays below.
  */
 const WALLET_RELEASES = [
-  ["0.1.48", walletPin.bundle.sha256],
+  ["0.1.49", walletPin.bundle.sha256],
+  ["0.1.48", "e00eaf2b5695318e4f2e7c62a227e92cb0e92a0ff07864ec8eac1552e197c58b"],
   ["0.1.47", "ce1792c8392cb9410fac547f7ce916dbded43d3dd7041e8c72b6ec5b6c2c46d6"],
   ["0.1.46", "25e0e335be6102a95ab5f7f0ef1a62adc48c77a9c99a39c6f212d2d9b31d5272"],
   ["0.1.45", "166a8290b816be1ea00bd3b5bf0592d3f4029af0d8fa57dbf40b4c47f827f417"],
@@ -270,6 +272,7 @@ export function movesMoney(method: string, params: unknown): boolean {
     case "child.request":
     case "agents.setBudget":
     case "agents.setPolicy":
+    case "agents.setContact":
     case "agents.fund":
     case "agents.reclaim":
     case "agents.retire":
@@ -403,6 +406,7 @@ export interface MarketHostDeps {
   pairedServicePin?(agent:string):Promise<import("../../vendor/agenc-wallet/seller-terms.js").ServicePin | null>;
   /** The app's profile folder; the wallet lives in `<userData>/wallet`. */
   readonly userDataPath: string;
+  readonly packaged?: boolean;
   /** Locate the service, or null when this build does not carry it. */
   readonly resolveService: () => MarketServiceEntry | null;
   /** On packaged Macs, wait for the app's signature before resolving any commands. */
@@ -887,7 +891,10 @@ function projectKey(folder: string): string {
   return resolve(folder);
 }
 
-function settingsPath(userDataPath: string): string {
+export function marketDataDir(userDataPath: string) { return join(userDataPath, "wallet"); }
+export function backupSource(userDataPath: string) { return join(marketDataDir(userDataPath), "mainnet"); }
+
+export function settingsPath(userDataPath: string): string {
   return join(userDataPath, "wallet", "desktop.json");
 }
 
@@ -1247,19 +1254,20 @@ export function earnQuoteParams(request: unknown): MarketEarnQuoteRequest | null
 }
 
 /**
- * A refusal of the wallet's, as the panel gets it: its code, its sentence, and
- * whether the same request may work later, when the wallet says (its revision
- * gate does).
+ * Only the private Messages write can return a signature for readback.
+ * It is deliberately absent from the panel's MarketCallResult type.
  */
-export function walletRefusal(error: WalletClientError): Extract<MarketCallResult, { ok: false }> {
-  const { retryAt } = error as WalletClientError & { retryAt?: number };
+export function walletRefusal(error: WalletClientError, method?: WalletMethod) {
+  const { retryAt, signature } = error;
   return {
-    ok: false,
+    ok: false as const,
     error: {
       code: error.code,
       message: error.message,
       ...(typeof error.retryable === "boolean" ? { retryable: error.retryable } : {}),
       ...(typeof retryAt === "number" && Number.isFinite(retryAt) ? { retryAt } : {}),
+      ...(error.code === "CONTACT_UNCONFIRMED" && (!method || method === "agents.setContact") &&
+        typeof signature === "string" && { signature }),
     },
   };
 }
@@ -1309,7 +1317,7 @@ export class MarketHost {
   /** Why the last paid job could not run, in plain words (`#noteEarnLine`), until the next start. */
   #jobFailure: string | null = null;
   /** The agent whose room was not ready, the words Market says for it, and when (`noteAgentStates`). */
-  #roomFailure: { agent: string; text: string; at: number } | null = null;
+  #roomFailure: { agent?: string; text: string; at: number } | null = null;
   readonly #roomNotReady = new RoomNotReadyLines();
   /** The job room's check this app runs itself (`recheckRoom`), while under way. */
   #roomRecheck: AbortController | null = null;
@@ -1487,6 +1495,17 @@ export class MarketHost {
     return typeof description === "string" && description.length > 0 && description.length <= 2000 ? description : null;
   }
   #catalog?: ReturnType<typeof createPublicCatalogClient>;
+  // Use only an existing Market connection. Browsing alone must never create a wallet or an agent.
+  async publicContacts(agents: string[]) {
+    if (this.#starting) await this.#starting;
+    const running = this.#running;
+    if (!running || this.callScope() !== "mainnet") throw new Error("Market is not available.");
+    const { contacts } = await readContacts(running.owner, agents);
+    if (running !== this.#running) throw new Error("Market changed.");
+    const own = new Set(running.panelOverview.agents.map(agent => agent.address));
+    return { contacts: contacts.filter(row => !own.has(row.authority) && !own.has(row.agent)) };
+  }
+
   async publicSearch(query: DiscoveryQuery) {
     if (this.#deps.waitForRuntime) await this.#deps.waitForRuntime();
     const service = this.#deps.resolveService();
@@ -1640,6 +1659,10 @@ export class MarketHost {
 
   get serviceIncluded(): boolean {
     return this.#deps.resolveService() !== null;
+  }
+
+  get hasMainnetWallet(): boolean {
+    return marketSecretExists(this.#deps.userDataPath);
   }
 
   get state(): MarketHostState {
@@ -1891,6 +1914,12 @@ export class MarketHost {
     return this.#starting;
   }
 
+  #missingServiceMessage(): string {
+    return this.#deps.packaged && walletPin.ship
+      ? "A Market file is missing or does not match this version. Reinstall AgenC Desktop."
+      : "This build of AgenC does not include Market yet.";
+  }
+
   async #start(): Promise<void> {
     if (this.#unconnectedChild) {
       await this.#connectChild(this.#unconnectedChild);
@@ -1900,7 +1929,7 @@ export class MarketHost {
     const network = this.#network;
     const entry = this.#deps.resolveService();
     if (entry === null) {
-      this.#set("unavailable", "This build of AgenC does not include Market yet.");
+      this.#set("unavailable", this.#missingServiceMessage());
       return;
     }
     if (network === "sandbox" && entry.kind !== "checkout") {
@@ -1952,7 +1981,7 @@ export class MarketHost {
     // A failed listener must leave the wallet usable for everything else.
     if (network === "mainnet") this.#doorOpen = await this.#deps.keyDoorReady?.() === true;
     if (!this.#canStart(network)) return;
-    const dataDir = join(this.#deps.userDataPath, "wallet");
+    const dataDir = marketDataDir(this.#deps.userDataPath);
     const socketPath = marketSocketPath(this.#deps.userDataPath, network);
     // The person's service manager runs the wallet where it can, so an agent
     // that takes jobs keeps taking them with this app closed.
@@ -2925,8 +2954,11 @@ export class MarketHost {
    * starts before the one before it was answered. While an earlier change is
    * still being saved, the panel's is refused with a plain sentence.
    */
-  async call(method: WalletMethod, params: unknown): Promise<MarketCallResult> {
-    return withPlainNames(method, await this.#panelCall(method, params));
+  async call(method: WalletMethod, params: unknown, allowed?: () => boolean): Promise<MarketCallResult> {
+    // Only the Messages host supplies a live check for this approval.
+    if (method === "agents.setContact" && !allowed)
+      return { ok: false, error: { code: "NOT_ALLOWED", message: "Change your public name in Settings > Messages." } };
+    return withPlainNames(method, await this.#panelCall(method, params, allowed));
   }
 
   async #panelCall(method: WalletMethod, params: unknown, allowed?: () => boolean): Promise<MarketCallResult> {
@@ -3714,8 +3746,9 @@ export class MarketHost {
       if (earnAgent !== null && off !== null && error instanceof WalletClientError && error.code !== "NETWORK") {
         this.#offRefused(earnAgent, off.request, off.before);
       }
-      if (error instanceof WalletClientError) return walletRefusal(error);
-      this.#deps.log(`market: ${method} failed (${String(error)})`);
+      if (error instanceof WalletClientError) return walletRefusal(error, method);
+      if (!["agents.contact", "agents.setContact"].includes(method))
+        this.#deps.log(`market: ${method} failed (${String(error)})`);
       return {
         ok: false,
         error: { code: "INTERNAL", message: "Market did not answer. Try again in a moment." },
@@ -3842,7 +3875,7 @@ export class MarketHost {
         throw new WalletClientError("NOT_ALLOWED", "Reconnect this agent in Market.");
       }
       const canRetrySpend = () => !this.#quitting && !this.#walletSwitching(running) && running.agents.get(agentId) === connection;
-      return { agentId, canRetrySpend, client: {
+      return { agentId, canRetrySpend, usdcEnabled: running.panelOverview.usdcEnabled === true, client: {
         role: client.role, agentId, close: () => client.close(),
         call: ((method, params, options) => running.agents.get(agentId) === connection
           ? this.#dispatch(running, client, method, params, options)
@@ -3863,7 +3896,7 @@ export class MarketHost {
     if (this.#network !== "mainnet") {
       return { ok: false, message: "Practice money is not real, so there is nothing to back up." };
     }
-    const walletDir = join(this.#deps.userDataPath,"wallet","mainnet");
+    const walletDir = backupSource(this.#deps.userDataPath);
     const state = await this.call("overview",{});
     if (!state.ok) return {ok:false,message:state.error.message};
     const agents=(state.result as WalletOverview).agents;
@@ -3894,7 +3927,7 @@ export class MarketHost {
     }
     const entry = this.#deps.resolveService();
     if (entry === null) {
-      return { ok: false, message: "This build of AgenC does not include Market yet." };
+      return { ok: false, message: this.#missingServiceMessage() };
     }
     let node: string;
     let unlock: Buffer;
@@ -4363,16 +4396,22 @@ export class MarketHost {
     const check = runRoomCheck(executor.readiness, this.#deps.serviceEnv(), stop.signal);
     this.#roomRecheck = stop;
     this.#deps.log("market: checking the job room again, as its last failure is old");
-    void check.catch((error: unknown) => this.#deps.log(`market: the job room could not be checked again (${String(error)})`))
-      .finally(() => {
-        this.#roomRecheck = null;
-        const result = this.#roomCheckNow();
-        if (result?.started !== undefined && result.started > at) {
-          this.#deps.log(result.ok ? "market: the job room passed its check"
-            : `market: the job room did not pass its check: ${result.said === null ? "it kept no reason" : redactForLog(roomCheckWords(result.said))}`);
-        }
-        this.#tellEarning();
-      });
+    void check.catch(selfTestFailure).then(fallback => {
+      this.#roomRecheck = null;
+      const result = this.#roomCheckNow();
+      if (result?.started !== undefined && result.started > at) {
+        const said = result.said === null ? "it kept no reason" : roomCheckWords(result.said);
+        const why = fallback?.said === said ? fallback.why : said;
+        this.#deps.log(result.ok ? "market: the job room passed its check"
+          : `market: the job room did not pass its check: ${redactForLog(why)}`);
+      } else if (fallback && !stop.signal.aborted && this.earningState().roomCheckedAt === at) {
+        // A launcher failure has no saved result. Show it only while the same old check still stands.
+        this.#deps.log(`market: the job room did not pass its check: ${redactForLog(fallback.why)}`);
+        this.#roomFailure = { text: fallback.said, at: Date.now() };
+        this.setJobFailure(fallback.said);
+      }
+      this.#tellEarning();
+    });
     this.#tellEarning();
     return this.earningState();
   }
@@ -4424,7 +4463,7 @@ export class MarketHost {
     const failure = this.#roomFailure;
     if (failure === null) return;
     if (this.#jobFailure !== failure.text) { this.#roomFailure = null; return; }
-    if (asked < failure.at || !roomPassedSince(overview.agents, failure.agent)) return;
+    if (!failure.agent || asked < failure.at || !roomPassedSince(overview.agents, failure.agent)) return;
     this.#roomFailure = null;
     this.#roomNotReady.forget(failure.agent);
     this.setJobFailure(null);
@@ -4752,7 +4791,8 @@ export class MarketHost {
     if (!executor?.jobRoom || !executor.readiness) return setup === "worker" ? "Market needs a working job room before this agent can take jobs." : "Market needs a working job room before publishing this service.";
     const { argv, timeoutMs } = executor.readiness;
     try {
-      await execFileAsync(argv[0]!, argv.slice(1), { signal, timeout: timeoutMs, maxBuffer: 65536, env: { ...process.env, ...this.#deps.serviceEnv() } });
+      await execFileAsync(argv[0]!, argv.slice(1), { signal, timeout: timeoutMs, maxBuffer: 65536,
+        env: { ...process.env, ...this.#deps.serviceEnv(), AGENC_ROOM_CHECK_LOG_PID: String(process.pid) } });
     } catch (error) {
       if (!current()) return halted;
       const { said, why } = selfTestFailure(error);

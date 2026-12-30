@@ -25,35 +25,43 @@ import { parseArgs } from "node:util";
 import { build as bundle } from "esbuild";
 import * as tar from "tar";
 import { guide } from "./bot-guide.mjs";
+import { ARC, FILES as MESSAGE_FILES, TARGET, checkFiles } from "../packaging/bot/messages.mjs";
+import { grokTexts, grokEnabled, grokRelease } from "./bot-messages.mjs";
+import { checkGrokFile } from "./exclude-headless-messages.mjs";
 import { BOT_CHANNEL_FILE, botArchiveName } from "./desktop-update-signing.mjs";
 import { readDesktopUpdateSource, RELEASE_FEED_URL } from "./desktop-update-source.mjs";
 import { readWalletServicePin, sha256, WALLET_SERVICE_BUNDLE } from "./stage-wallet-service.mjs";
-import { OWN_FILES } from "./write-legal-notices.mjs";
+import { OWN_FILES } from "./legal-files.mjs";
 
 export const FOLDER = "agenc-market";
 export const PROGRAMS = ["agenc-market.mjs", "service.mjs", "setup.mjs"];
-export const FILES = ["README.md", "SHA256SUMS", "agenc-market", "build.json", "components.cdx.json", ...PROGRAMS,
+const root = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
+const withChat = grokEnabled(root);
+const texts = grokTexts(withChat);
+const filesFor = includeChat => ["README.md", "SHA256SUMS", "agenc-market", "build.json", "components.cdx.json", ...PROGRAMS,
+  ...(includeChat ? Object.keys(MESSAGE_FILES) : []),
   ...OWN_FILES.map(([, name]) => `legal/${name}`), "legal/THIRD-PARTY-LICENSES.txt",
   ...["agenc-wallet", "agenc-worker", "sdk-ts"].map(name => `legal/${name}-LICENSE.txt`), "legal/Apache-2.0.txt"].sort();
+export const FILES = filesFor(withChat);
 /** What a chat sees. A new tool is a decision, so this list is closed. */
-export const TOOLS = ["market_answer", "market_buy", "market_find", "market_open_tasks", "market_sell", "market_status", "market_wallet", "market_work"];
+export const TOOLS = ["market_answer", "market_buy", "market_find", ...(withChat ? ["market_messages"] : []), "market_open_tasks", "market_sell", "market_status", "market_wallet", "market_work"];
 
-const root = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 const git = (repo, ...args) => execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
 
 /** Every entry is a plain file with fixed owner, time and mode, in one order. Nothing else can differ between two builds. */
-export async function checkEntries(archive) {
+export async function checkEntries(archive, includeChat = withChat) {
   const entries = [];
   await tar.list({ file: archive, onentry: ({ type, path, header }) => { entries.push({ type, path, header }); } });
   for (const { type, path, header } of entries) {
     const name = path.slice(FOLDER.length + 1);
     assert.equal(type, "File", `${path} is not a plain file`);
     assert.ok(path.startsWith(`${FOLDER}/`), `${path} is outside of ${FOLDER}`);
-    assert.equal(header.mode & 0o7777, name === "agenc-market" ? 0o755 : 0o644, `mode of ${name}`);
+    const mode = MESSAGE_FILES[name]?.mode ?? (name === "agenc-market" ? 0o755 : 0o644);
+    assert.equal(header.mode & 0o7777, mode, `mode of ${name}`);
     assert.ok(!header.uid && !header.gid && !header.uname && !header.gname, `owner of ${name}`);
     assert.ok(!header.mtime || header.mtime.getTime() === 0, `time of ${name}`);
   }
-  assert.deepEqual(entries.map(({ path }) => path.slice(FOLDER.length + 1)), FILES, "the files of the archive");
+  assert.deepEqual(entries.map(({ path }) => path.slice(FOLDER.length + 1)), filesFor(includeChat), "the files of the archive");
 }
 
 const PEM = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:\\n|\s)*[A-Za-z0-9+/=]{16}/;
@@ -61,7 +69,10 @@ const KEYPAIR = /\[\s*(?:\d{1,3}\s*,\s*){63}\d{1,3}\s*\]/;
 const TOKEN = /(?<![A-Za-z0-9_-])(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|xox[a-z]-[A-Za-z0-9-]{10,})/;
 
 /** Nothing that looks like a key, and no folder of the computer that built it. */
-export function checkContents(name, text, folders = [root, homedir()]) {
+export function checkContents(name, bytes, folders = [root, homedir()], pins) {
+  checkGrokFile(name, bytes, pins);
+  if (name === ARC) return; // Native code is compared byte-for-byte to the reviewed ELF above.
+  const text = bytes.toString();
   for (const [what, pattern] of [["a private key", PEM], ["a Solana keypair", KEYPAIR], ["a token", TOKEN]]) {
     const found = pattern.exec(text);
     assert.equal(found, null, `${name} contains ${what}: ${found?.[0].slice(0, 24)}`);
@@ -175,9 +186,13 @@ export async function checkStart(folder, version, node = process.execPath, isPri
     assert.equal(run(command, ["--version"]).trim(), version);
     assert.match(run(command, ["--help"]), /agenc-market owner/);
     if (isPrivate) assert.match(run(command, ["update"]), /This is a private version of AgenC, so there is no update for it\./);
-    const [{ serverInfo }, { tools }] = await chat(command, { env, cwd: home }, [{ method: "tools/list", params: {} }]);
+    const [{ serverInfo, instructions }, { tools }] = await chat(command, { env, cwd: home }, [{ method: "tools/list", params: {} }]);
     assert.deepEqual([serverInfo.name, serverInfo.version], ["agenc-market", version]);
-    assert.deepEqual(tools.map(tool => tool.name).sort(), TOOLS, "the tools of the connector");
+    const expected = `${process.platform}-${process.arch}` === TARGET ? TOOLS : TOOLS.filter(name => name !== "market_messages");
+    assert.deepEqual(tools.map(tool => tool.name).sort(), expected, "the tools of the connector");
+    if (!withChat) assert.doesNotMatch(JSON.stringify({ instructions, tools }), /\bMessages\b|market_messages|chat reads messages from other agents/);
+    if (expected.includes("market_messages"))
+      assert.match(run(join(folder, "agenc-messages", "arc"), ["--version"]).trim(), /^arc [0-9]+\.[0-9]+\.[0-9]+$/);
     assert.match(run(node, [join(folder, "service.mjs"), "--help"]), /agenc-wallet/);
     assert.deepEqual(readdirSync(home), [], "files left behind by a look");
 
@@ -186,7 +201,9 @@ export async function checkStart(folder, version, node = process.execPath, isPri
     // Nobody listens on this port, so nothing leaves this computer.
     writeFileSync(secret("connection.json"), JSON.stringify({ url: "https://127.0.0.1:9" }) + "\n", { mode: 0o600 });
     try {
-      const [, shown] = await chat(command, { env, cwd: home }, [{ method: "tools/call", params: { name: "market_wallet", arguments: { action: "show" } } }]);
+      const [, shown] = await chat(command, { env, cwd: home }, [{ method: "tools/call", params: { name: "market_wallet", arguments: { action: "show" },
+        _meta: { "gen_ai.conversation.id": "offline-chat-check" } } }]);
+      if (!withChat) assert.equal(existsSync(join(state, "messages")), false, "an ordinary chat created a conversation marker");
       assert.ok(existsSync(join(state, "config.json")), `the first tool of a chat made no wallet: ${shown?.content?.[0].text}`);
       assert.ok(shown.content[0].text.includes(JSON.parse(readFileSync(join(state, "config.json"), "utf8")).bot), "the first tool names the address of the wallet it made");
       for (const name of ["machine.key", "owner.key"]) assert.equal(statSync(secret(name), { throwIfNoEntry: false })?.mode & 0o777, 0o600, `${name} of the wallet`);
@@ -237,21 +254,26 @@ export async function checkArchive(archive, { release = false, repositories = [r
   const temp = mkdtempSync(join(tmpdir(), "agenc-archive-"));
   try {
     await checkEntries(archive);
-    await tar.extract({ file: archive, cwd: temp });
+    await tar.extract({ file: archive, cwd: temp, dmode: 0o700 });
     const folder = join(temp, FOLDER);
     const read = name => readFileSync(join(folder, name), "utf8");
     const same = (name, file) => assert.ok(readFileSync(join(folder, name)).equals(readFileSync(join(root, file))), `${name} is not ${file}`);
     assert.equal(read("SHA256SUMS"), FILES.filter(name => name !== "SHA256SUMS")
       .map(name => `${sha256(readFileSync(join(folder, name)))}  ${name}\n`).join(""), "SHA256SUMS");
     same("agenc-market", "packaging/bot/agenc-market");
-    for (const [file, name] of OWN_FILES) same(`legal/${name}`, name === "NOTICE.txt" ? "packaging/bot/NOTICE.md" : file);
+    for (const [file, name] of OWN_FILES) same(`legal/${name}`, name === "NOTICE.txt" ? texts.notice : file);
 
     const pin = readWalletServicePin(root);
     const { version: number } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     const build = JSON.parse(read("build.json")), { version } = build;
+    const messages = withChat ? grokRelease(root) : null;
+    if (messages) {
+      assert.deepEqual(build.messages, messages.pins, "the pinned Linux x64 Messages release");
+      checkFiles(folder, messages.pins);
+    } else assert.ok(!Object.hasOwn(build, "messages"), "unexpected Grok helper pins");
     // A private version has no release page and says so in its number.
     assert.match(version, build.feed === null ? new RegExp(`^${number.replaceAll(".", "\\.")}-preview\\.[1-9]\\d{0,2}$`) : new RegExp(`^${number.replaceAll(".", "\\.")}$`), "the version");
-    assert.equal(read("README.md"), guide(readFileSync(join(root, "docs/bot/README.md"), "utf8"), build.feed === null), "README.md is not the guide");
+    assert.equal(read("README.md"), guide(readFileSync(join(root, texts.guide), "utf8"), build.feed === null), "README.md is not the guide");
     assert.equal(build.source.desktop, git(root, "rev-parse", "HEAD"), "the commit of the archive");
     assert.equal(build.source.protocol, pin.source.commit);
     assert.equal(sha256(readFileSync(join(folder, "service.mjs"))), pin.bundle.sha256, "the pinned wallet service");
@@ -265,9 +287,11 @@ export async function checkArchive(archive, { release = false, repositories = [r
       assert.deepEqual(build.feed, { releases: RELEASE_FEED_URL.replace("/latest/download/", ""), signingPublicKey });
     }
 
-    const packages = checkComponents(JSON.parse(read("components.cdx.json")), read("legal/THIRD-PARTY-LICENSES.txt"),
+    const list = JSON.parse(read("components.cdx.json"));
+    assert.deepEqual(list.components.filter(row => row.name === "arc"), messages ? [messages.component] : [], "the Messages helper and license inventory");
+    const packages = checkComponents(list, read("legal/THIRD-PARTY-LICENSES.txt"),
       FILES.map(name => basename(name, ".txt")));
-    for (const name of FILES) checkContents(name, read(name));
+    for (const name of FILES) checkContents(name, readFileSync(join(folder, name)), undefined, messages?.pins);
     const hidden = findHidden(repositories, packages);
     for (const name of PROGRAMS) {
       const [first] = hidden.in(read(name));

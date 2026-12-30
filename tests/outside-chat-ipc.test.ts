@@ -24,8 +24,12 @@ vi.mock("electron", async () => ({
   ipcRenderer: { invoke: vi.fn() }, contextBridge: { exposeInMainWorld: () => {} }, webFrame: {}, webUtils: {},
 }));
 vi.mock("../src/main/daemon.js", () => ({ DaemonBridge: class {}, spawnPathEnv: () => ({}) }));
+vi.mock("../src/main/connectionsIpc.js", () => ({ registerConnectionsIpc: vi.fn() }));
+vi.mock("../src/main/whisperIpc.js", () => ({ registerWhisperIpc: vi.fn() }));
 vi.mock("../src/main/keystore.js", () => ({ getProviderKey: vi.fn(), decryptProviderKeys: vi.fn(), listProviderKeys: () => [], setProviderKey: vi.fn(), deleteProviderKey: vi.fn() }));
 import { registerIpc } from "../src/main/ipc.js";
+import { chatWallet, NO_COMMANDS } from "../src/main/chatWallet.js";
+import { formatComposerContent } from "../src/renderer/src/audioNotes.js";
 
 const CORE: SessionInfo = { sessionId: "core-session-1", cwd: "/work/a", status: "active", model: "grok-4.6", provider: "grok" };
 
@@ -54,6 +58,7 @@ class QuietEngine implements OutsideAgentEngine {
   readonly events = new Emitter<OutsideAgentEvent>();
   onEvent(listener: (event: OutsideAgentEvent) => void) { return this.events.on(listener); }
   async send() {}
+  setChoice() {}
   answer() { return false; }
   async interrupt() {}
   async stop() {}
@@ -90,6 +95,47 @@ function setup(on: boolean) {
 
 describe("a normal AgenC chat with outside agents switched off and on", () => {
   beforeEach(() => { mocks.handlers.clear(); });
+
+  it("marks only the trusted shell's composer request and rechecks the frame before displaying", async () => {
+    const engine = new QuietEngine();
+    const host = new OutsideChatHost({ timeline: true, push() {}, storePath: null, engine: () => engine });
+    const { sessionId } = host.create({ harness: "claude-code", cwd: "/fixture" });
+    const senderFrame = { send: vi.fn() };
+    let trusted = true;
+    registerIpc(recordingBridge().bridge, {} as BrowserPane, undefined, e => trusted && e.senderFrame === senderFrame, host);
+    host.setMessagesControls({ holds: () => true, close() {}, disconnect() {} });
+    const composerText = "Pick a topic";
+    const request = { sessionId, content: composerText, composerText, operationId: "op-1", clientMessageId: "cm-1" };
+    const send = mocks.handlers.get("agenc:prompt")!;
+    await send({ senderFrame: {} }, { ...request });
+    expect(host.messageGoal(sessionId)).toBeUndefined();
+    engine.events.emit({ type: "turn_completed", status: "completed", turnId: "t1" });
+    await send({ senderFrame }, { ...request, operationId: "op-2", clientMessageId: "cm-2" });
+    expect(host.messageGoal(sessionId)).toBe(composerText);
+    engine.events.emit({ type: "turn_completed", status: "completed", turnId: "t2" });
+    host.showMessageReply(sessionId, "Physics");
+    trusted = false;
+    host.showMessageReply(sessionId, "Chemistry");
+    expect(senderFrame.send).toHaveBeenCalledExactlyOnceWith("agenc:event", { kind: "message-reply", sessionId, text: "Physics" });
+    trusted = true;
+    senderFrame.send.mockImplementationOnce(() => { throw new Error("Frame closed"); });
+    expect(() => host.showMessageReply(sessionId, "Astronomy")).not.toThrow();
+    await host.dispose();
+  });
+
+  it("sends nothing from a chat for Messages only when a file, folder, sound or picture is attached", async () => {
+    const { calls } = setup(false);
+    const sessionId = "core-session-messages";
+    expect(chatWallet.mark(sessionId, "messages")).toBeUndefined();
+    const send = (text: string, ...attachments: string[]) => invoke("agenc:prompt", { sessionId, operationId: "op-1", clientMessageId: "cm-1",
+      content: formatComposerContent({ text, attachments, isImage: path => path.endsWith(".png"),
+        voiceNotes: { "/work/a/voice.wav": { status: "ready", transcript: "hello" } } }) });
+    for (const path of ["/work/a/plan.pdf", "/work/a/notes.txt", "/work/a/docs/", "/work/a/song.mp3", "/work/a/voice.wav", "/work/a/chart.png"])
+      await expect(send("look", path), path).resolves.toMatchObject({ accepted: false, operationId: "op-1", clientMessageId: "cm-1", message: NO_COMMANDS });
+    expect(calls.filter(([name]) => name === "prompt")).toEqual([]);
+    await send("Attached file: /work/a/plan.pdf");
+    expect(calls.filter(([name]) => name === "prompt")).toHaveLength(1);
+  });
 
   it("sends the same requests to Core and gets the same answers", async () => {
     const off = setup(false);
@@ -139,4 +185,26 @@ describe("a normal AgenC chat with outside agents switched off and on", () => {
     expect(transcript).toMatchObject({ sessionId: id, entries: [] });
     expect(on.calls).toEqual([]);
   });
+});
+
+it.each(["image", "text", "folder"] as const)("returns the reason for a pending %s attachment in an outside Messages chat", async kind => {
+  const { host, outside } = setup(true);
+  const old = process.env.AGENC_DESKTOP_TIMELINE;
+  try {
+    process.env.AGENC_DESKTOP_TIMELINE = "1";
+    const sessionId = outside!.sessionId;
+    expect(chatWallet.mark(sessionId, "messages")).toBeUndefined();
+    const path = { image: "/fixture/image.png", text: "/fixture/notes.txt", folder: "/fixture/docs/" }[kind];
+    const content = formatComposerContent({ text: "Review please", attachments: [path], isImage: () => kind === "image", voiceNotes: {} });
+    const request = { sessionId, operationId: "queued-operation", clientMessageId: "queued-message", content,
+      ...(kind === "image" ? { imageAttachments: [path] } : kind === "text" ? { textAttachments: [path] } : {}) };
+    await expect(invoke("agenc:prompt", request)).resolves.toMatchObject({
+      accepted: false, code: "INVALID_REQUEST", message: NO_COMMANDS,
+      operationId: request.operationId, clientMessageId: request.clientMessageId,
+    });
+  } finally {
+    if (old === undefined) delete process.env.AGENC_DESKTOP_TIMELINE;
+    else process.env.AGENC_DESKTOP_TIMELINE = old;
+    await host?.dispose();
+  }
 });

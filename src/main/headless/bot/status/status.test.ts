@@ -17,6 +17,16 @@ const limits = (state: "on" | "ended"): BotStatus["limits"] => ({ state, endedBy
 const ask = { id: "ask-1", kind: "pay" as const, title: "Pay", until: at };
 
 describe("what is going on, in words for the person in the chat", () => {
+  it("names the exact service order in Messages, including a report-only routine", () => {
+    const view = now({ messages: true, services: [{ service: "s1", name: "Postcards", price: "1 USDC", state: "live", text: "", waits: false, look: true }] });
+    const text = statusWords(view, at, 0, "task_fixed");
+    expect(text).toContain("Postcards");
+    expect(text).toMatch(/task_fixed.*Ask before taking it/);
+    const routine = statusWords(view, at, 0, "task_fixed", "", true);
+    expect(routine).toMatch(/task_fixed.*cannot take the job/);
+    expect(routine).not.toContain("action take");
+    expect(statusWords(view, at, 0, null)).toContain("Could not check new orders");
+  });
   it("names the buyer's delivery time separately from the review clock", () => {
     const order = { order: "order-1", title: "A logo", price: "2.00 USDC", state: "in work", until: at + 3600000, delivery: true };
     expect(statusWords(now({ orders: [order] }), at)).toContain(`delivery due ${when(order.until)}`);

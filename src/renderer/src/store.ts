@@ -53,6 +53,8 @@ export type { SessionTurnState, ToolItem, TranscriptItem } from "./sessionProjec
 export type { SessionSpend } from "./sessionUsage.js";
 
 export interface RendererState {
+  /** Transient idle answers stay out of transcripts, handovers, usage and retries. */
+  readonly messageReplies?: readonly Extract<IpcEvent, { kind: "message-reply" }>[];
   readonly snapshot: StateSnapshot | null;
   readonly activeSessionId: string | null;
   readonly sessions: Readonly<Record<string, SessionProjection>>;
@@ -587,6 +589,12 @@ function applyIpcEvent(
   receivedAt: number,
 ): RendererState {
   switch (event.kind) {
+    case "message-reply":
+      if (event.idlePaused) {
+        const keep = state.messageReplies?.filter(r => !r.idlePaused || r.sessionId !== event.sessionId) ?? [];
+        return { ...state, messageReplies: event.text ? [...keep, event].slice(-40) : keep };
+      }
+      return { ...state, messageReplies: [...(state.messageReplies ?? []), event].slice(-40) };
     case "session-effort-applied":
       return state; // The effort hook acknowledges the submitted revision.
     case "delegation-jobs":
@@ -669,9 +677,10 @@ function applyIpcEvent(
     case "sessions-updated": {
       if (state.snapshot === null) return state;
       const sessions = mergeListing(state.snapshot.sessions, event.sessions, (session) => session.sessionId);
-      return sessions === state.snapshot.sessions
-        ? state
-        : { ...state, snapshot: { ...state.snapshot, sessions } };
+      if (sessions === state.snapshot.sessions) return state;
+      const messageReplies = state.messageReplies?.filter(r =>
+        sessions.some(s => s.sessionId === r.sessionId && s.status !== "closed" && s.status !== "archived"));
+      return { ...state, messageReplies, snapshot: { ...state.snapshot, sessions } };
     }
     case "agents-updated": {
       if (state.snapshot === null) return state;
@@ -720,6 +729,8 @@ function applyIpcEvent(
           : projection,
       );
     case "turn-state":
+      if (state.messageReplies?.some(r => r.sessionId === event.turn.sessionId))
+        state = { ...state, messageReplies: state.messageReplies.filter(r => r.idlePaused || r.sessionId !== event.turn.sessionId) };
       return updateProjection(state, event.turn.sessionId, (projection) =>
         reduceSessionProjection(projection, {
           type: "turn_state",

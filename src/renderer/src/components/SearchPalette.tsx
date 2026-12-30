@@ -3,14 +3,25 @@
  * title or folder, arrows to move, Enter to open, Esc to close.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useBrowserSuspension } from "../useBrowserSuspension.js";
 
 import type { SessionInfo } from "../../../shared/types.js";
 import { sessionLabel } from "../store.js";
 import { displayTitle, isLeakedPrefixTitle } from "../sessionMeta.js";
+import { PRIVATE_FOLDER_NAME } from "../sidebarModel.js";
 import type { SessionMetaMap } from "../sessionMeta.js";
+import {
+  activateSearchPaletteRow,
+  initialSearchPaletteHighlight,
+  moveSearchPaletteHighlight,
+  reconcileSearchPaletteHighlight,
+  searchPaletteHighlightAt,
+  searchPaletteHighlightIndex,
+  searchPaletteRowAt,
+  searchPaletteRows,
+} from "./searchPaletteHighlight.js";
 
 export function SearchPalette({
   models, onPickModel,
@@ -27,8 +38,11 @@ export function SearchPalette({
   readonly onClose: () => void;
 }): ReactNode {
   useBrowserSuspension(true);
+  const input = useRef<HTMLInputElement>(null);
+  const highlightedRow = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
-  const [highlight, setHighlight] = useState(0);
+  const [hideChatNames, setHideChatNames] = useState(false);
+  const [highlightState, setHighlightState] = useState(initialSearchPaletteHighlight);
 
   const labelOf = (session: SessionInfo): string => {
     const title = sessionMeta[session.sessionId]?.title;
@@ -37,8 +51,8 @@ export function SearchPalette({
       : sessionLabel(session);
   };
 
+  const needle = query.trim().toLowerCase();
   const results = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     const matches = (session: SessionInfo): boolean =>
       needle.length === 0 ||
       labelOf(session).toLowerCase().includes(needle) ||
@@ -50,25 +64,37 @@ export function SearchPalette({
     const archived: SessionInfo[] = [];
     for (const session of sessions) {
       if (!matches(session)) continue;
-      (sessionMeta[session.sessionId]?.archived === true ? archived : active).push(
-        session,
-      );
+      if (sessionMeta[session.sessionId]?.archived) {
+        if (archived.length < 8) archived.push(session);
+      } else {
+        active.push(session);
+        if (active.length === 8) return active;
+      }
     }
     return [...active, ...archived].slice(0, 8);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, sessions, sessionMeta]);
+  }, [needle, sessions, sessionMeta]);
 
-  const needle = query.trim().toLowerCase();
-  const modelResults = needle ? models?.filter(model => model.id.toLowerCase().includes(needle) || model.label.toLowerCase().includes(needle)).slice(0, 8) ?? [] : [];
-  const count = results.length + modelResults.length;
+  const modelResults = useMemo(() => (
+    needle
+      ? models?.filter(model => model.id.toLowerCase().includes(needle) || model.label.toLowerCase().includes(needle)).slice(0, 8) ?? []
+      : []
+  ), [models, needle]);
+  const rows = useMemo(() => searchPaletteRows(results, modelResults), [results, modelResults]);
+  const count = rows.length;
+  const highlight = searchPaletteHighlightIndex(highlightState, rows, query);
 
   useEffect(() => {
-    setHighlight(0);
-  }, [query]);
+    setHighlightState((current) => reconcileSearchPaletteHighlight(current, rows, query));
+  }, [query, rows]);
+
+  useEffect(() => {
+    highlightedRow.current?.scrollIntoView({ block: "nearest" });
+  }, [highlight]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.isComposing) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -99,28 +125,43 @@ export function SearchPalette({
             strokeLinecap="round"
           />
         </svg>
+        <button type="button" className="search-privacy-toggle" aria-pressed={hideChatNames}
+          onClick={() => {
+            setHideChatNames(hidden => !hidden);
+            input.current?.focus();
+          }}>
+          {hideChatNames ? "Show chat names" : "Hide chat names"}
+        </button>
         <input
+          ref={input}
           autoFocus
           type="text"
+          autoComplete="off"
+          aria-label={models ? "Search chats and models" : "Search chats"}
           placeholder={models ? "search chats and models" : "search sessions ..."}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            setQuery(next);
+            // A covered chat can change number as the filter narrows. Keep its key if it still matches.
+            if (hideChatNames) setHighlightState(current => ({ ...current, query: next, index: 0 }));
+          }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
-              setHighlight((h) => Math.min(h + 1, count - 1));
+              setHighlightState((current) => moveSearchPaletteHighlight(current, rows, query, 1));
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
-              setHighlight((h) => Math.max(h - 1, 0));
+              setHighlightState((current) => moveSearchPaletteHighlight(current, rows, query, -1));
             } else if (event.key === "Enter") {
-              const picked = results[highlight];
-              if (picked !== undefined) {
-                onPick(picked);
-                onClose();
-              } else {
-                const model = modelResults[highlight - results.length];
-                if (model) { onPickModel?.(model.id); onClose(); }
-              }
+              const activated = searchPaletteRowAt(rows, highlight);
+              const didPick = activateSearchPaletteRow(
+                activated,
+                onPick,
+                (model) => onPickModel?.(model.id),
+              );
+              if (didPick) onClose();
             }
           }}
         />
@@ -133,25 +174,28 @@ export function SearchPalette({
             return (
               <button
                 key={session.sessionId}
+                ref={index === highlight ? highlightedRow : undefined}
                 className={`search-row ${index === highlight ? "hot" : ""}`}
-                onMouseEnter={() => setHighlight(index)}
+                onMouseEnter={() => setHighlightState(searchPaletteHighlightAt(query, rows, index))}
                 onClick={() => {
                   onPick(session);
                   onClose();
                 }}
               >
                 <span className="dot" />
-                <span className="search-title">{labelOf(session)}</span>
-                {archived && <span className="archived-tag">Archived</span>}
+                <span className="search-title">{hideChatNames ? `Chat ${index + 1}` : labelOf(session)}</span>
+                {!hideChatNames && archived && <span className="archived-tag">Archived</span>}
                 <span className="search-sub">
-                  {(session.cwd ?? "").split("/").filter(Boolean).pop() ?? ""}
+                  {hideChatNames ? "Hidden" : session.privateFolder === true ? PRIVATE_FOLDER_NAME
+                    : (session.cwd ?? "").split("/").filter(Boolean).pop() ?? ""}
                 </span>
               </button>
             );
           })}
           {modelResults.map((model, index) => <button key={model.id}
+            ref={index + results.length === highlight ? highlightedRow : undefined}
             className={`search-row ${index + results.length === highlight ? "hot" : ""}`}
-            onMouseEnter={() => setHighlight(index + results.length)} onClick={() => { onPickModel?.(model.id); onClose(); }}>
+            onMouseEnter={() => setHighlightState(searchPaletteHighlightAt(query, rows, index + results.length))} onClick={() => { onPickModel?.(model.id); onClose(); }}>
             <span className="search-title">{model.label}</span><span className="search-sub">model</span>
           </button>)}
         </div>

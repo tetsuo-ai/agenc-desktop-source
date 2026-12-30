@@ -1,6 +1,9 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { chatWallet, NO_COMMANDS, privateFolders } from "../../chatWallet.js";
+import { canonicalPath, desktopFolders } from "../confinement.js";
+import { pathIsInside } from "../../audio-recording.js";
 import type { ApprovedFileIdentity } from "../../audio-recording.js";
 import { parsePromptImageAttachments, readApprovedImageDataUrl } from "../../prompt-attachments.js";
 import { MAX_NATIVE_IMAGE_ATTACHMENTS, MAX_NATIVE_IMAGE_PAYLOAD_BYTES, MAX_NATIVE_IMAGE_SOURCE_BYTES } from "../../../shared/promptAttachments.js";
@@ -38,8 +41,24 @@ async function readText(path: string, identity: ApprovedFileIdentity): Promise<s
   } finally { await handle.close(); }
 }
 
+export function noteAttachment(sessionId: string, path: string, userData: string, appData?: string) {
+  // Desktop reads selected files on the person's behalf, outside the
+  // wall. Treat importing private state like a private Market read.
+  // The composer's own paste area and ordinary project files stay usable.
+  const file = canonicalPath(path);
+  const profile = canonicalPath(userData);
+  const privateRoots = privateFolders(profile);
+  if (appData) privateRoots.push(...desktopFolders(appData));
+  if (!pathIsInside(join(profile, "attachments"), file) &&
+      privateRoots.some(root => pathIsInside(canonicalPath(root), file))) {
+    const refusal = chatWallet.mark(sessionId, "wallet");
+    if (refusal) throw new Error(refusal);
+  }
+}
+
 /** Only the composer's explicit attachment list authorizes reading file contents. */
-export async function outsideInput(request: PromptRequest, approvals: ReadonlyMap<string, ApprovedFileIdentity>): Promise<OutsideInput> {
+export async function outsideInput(request: PromptRequest, approvals: ReadonlyMap<string, ApprovedFileIdentity>, userData?: string, appData?: string): Promise<OutsideInput> {
+  if (chatWallet.state(request.sessionId) === "messages") throw new Error(NO_COMMANDS);
   const pictures = parsePromptImageAttachments(request.imageAttachments);
   const documents = parsePromptImageAttachments(request.textAttachments);
   if (pictures.length + documents.length > MAX_NATIVE_IMAGE_ATTACHMENTS) throw new Error("Attach up to eight files per message.");
@@ -49,6 +68,7 @@ export async function outsideInput(request: PromptRequest, approvals: ReadonlyMa
   const approved = (path: string) => {
     const identity = approvals.get(path);
     if (!identity) throw new Error("Select the attachment again before sending.");
+    if (userData) noteAttachment(request.sessionId, path, userData, appData);
     return identity;
   };
   const files = [];

@@ -471,6 +471,8 @@ export type JobStatus =
   | "failed";
 
 export interface JobResult {
+  /** One verified file, without a text preview or attachment list. */
+  file?: { bytes: number; kind: "zip" | "audio" | "video" | "picture" | "pdf" | "program" | "other" };
   /** The saved preview preserves the original text and splits files before checking for a drawing. */
   literalPreview?: true;
   /** The delivered text, when it could be fetched and is text. */
@@ -496,10 +498,11 @@ export interface JobResult {
  * could not be reached just now (the wallet looks again by itself), "mismatch" when what came back is not what the
  * provider recorded.
  */
-export type DeliveryUnread = "unpublished" | "unreachable" | "mismatch";
+export type DeliveryUnread = "unpublished" | "unreachable" | "mismatch" | "too_large";
 
 /** What a buyer reads about a delivery that cannot be shown (0.1.23: outside workers' deliveries showed only a fingerprint). */
 export const DELIVERY_UNREAD_WORDS: Readonly<Record<DeliveryUnread, string>> = Object.freeze({
+  too_large: "The file at the worker's address is larger than 16 MB, so Desktop can't check it.",
   unpublished: "The provider did not publish this delivery where Market can read it, so it cannot be shown here.",
   unreachable: "The delivery could not be fetched right now. Market tries again by itself.",
   mismatch: "What was found for this delivery is not what the provider recorded, so it is not shown.",
@@ -719,6 +722,10 @@ export interface JobView {
 
 /** A submitted contest entry, retained after its marketplace records close. */
 export interface ContestEntry {
+  /** A verified single file. Its name is not part of the proof. */
+  file?: JobResult["file"];
+  /** A definite miss on the public delivery, as distinct from a store outage. */
+  deliveryUnread?: DeliveryUnread;
   /** The saved preview preserves the original text and splits files before checking for a drawing. */
   literalPreview?: true;
   id: string;
@@ -740,6 +747,8 @@ export interface ContestEntry {
   reason?: string;
   settlement?: { signature: string; prize?: string; fee?: string; changes?: { address: string; lamports: string }[] };
 }
+
+export const CONTEST_FILE_OWNER = "The owner must check this file in Market before paying.";
 
 export type ContestAction = "winner" | "reject" | "release" | "cancel" | "reclaim" | "cleanup";
 export interface ContestTransfer {
@@ -882,6 +891,11 @@ export interface ActivityView {
 
 /** Stable machine-readable failure reasons. */
 export type WalletErrorCode =
+  | "AGENT_NOT_REGISTERED"
+  | "CONTACT_FIELD_IN_USE"
+  | "CONTACT_CHANGED"
+  | "CONTACT_TOO_SOON"
+  | "CONTACT_UNCONFIRMED"
   | "NOT_FOUND"
   | "BAD_REQUEST"
   | "NOT_ALLOWED"
@@ -896,6 +910,10 @@ export type WalletErrorCode =
 
 export interface WalletErrorShape {
   code: WalletErrorCode;
+  /** Earliest next attempt, in Unix milliseconds. */
+  retryAt?: number;
+  /** An unconfirmed contact change. Check the registration before doing anything else. */
+  signature?: string;
   /** A sentence that is safe to show to a person. */
   message: string;
   /**

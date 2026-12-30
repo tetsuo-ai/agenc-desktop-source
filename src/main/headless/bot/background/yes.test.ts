@@ -35,6 +35,7 @@ describe("one question", () => {
   beforeEach(async () => {
     delivery = [];
     dir = mkdtempSync(join(tmpdir(), "bot-yes-"));
+    ctx.paths.home = dir;
     [now, figures, sent, fails, slow, notices, reads] = [Date.now(), { fingerprint: "a", costs: [usdc(1_000_000n), sol(5_000n)] }, 0, [], null, [], null];
     book = openAsks(join(dir, "asks.json"), () => {}, () => now);
     const desk = askDesk([{ name: "m", tools: [], asks: [handler as never] }], book, async () => async () => { sent++; return {} as never; });

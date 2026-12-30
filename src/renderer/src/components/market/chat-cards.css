@@ -10,6 +10,7 @@
 .chat-market-lead dd { margin: 0; font-weight: 600; }
 .chat-market-total { margin: 4px 0 6px; font-weight: 600; }
 .chat-market-lines { margin: 0 0 6px; }
+.chat-market-details dd { min-width: 0; overflow-wrap: anywhere; }
 .chat-market-details { margin: 4px 0 8px; }
 .chat-market-steps { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .chat-market-step.done, .chat-market-step.next, .chat-market-step.not-done { opacity: 0.7; }

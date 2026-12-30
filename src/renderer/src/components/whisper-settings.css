@@ -149,6 +149,14 @@
   width: 100%;
 }
 
+.whisper-settings-vocabulary-left {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: right;
+}
+
 .whisper-settings-option input::placeholder {
   color: var(--text-secondary);
 }

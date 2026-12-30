@@ -1,4 +1,5 @@
 /** The command line of AgenC in Grok Bot. Without a word it is the connector that Grok starts. */
+import { requireMarketProfile } from "./package/profile.js";
 import { existsSync } from "node:fs";
 import { BotFailure, type BotConfig } from "./contract.js";
 import { botPaths } from "./paths.js";
@@ -39,6 +40,7 @@ export interface Setting {
 export async function command(args: string[], { network, open, feed, enroll, cards }: Setting): Promise<number> {
   const [word, ...rest] = args;
   const paths = botPaths();
+  if (import.meta.agencMarketOnly) requireMarketProfile(paths.home);
   const chat = decidedInChat(paths);
   decideInChat(chat, readWhole<BotConfig>(paths.config)?.bot);
   const say = (text: string) => process.stdout.write(text + "\n");

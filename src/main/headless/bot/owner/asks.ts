@@ -440,7 +440,7 @@ async function send(app: App, marked: readonly Mark[], last: boolean, eye: Watch
       ui.busy("Your yes", [...results.map(({ name: done }) => `${done}: answered.`), `Sending number ${index + 1} of ${marks.length}. Please wait for the answer.`]);
       try {
         // Exactly the quote that was shown. The wallet service refuses it when it ran out.
-        const say = (quoteId: string) => talk.order("asks.approve", { id: mark.ask.id, quoteId, secret });
+        const say = (quoteId: string) => talk.order("asks.approve", { id: mark.ask.id, quoteId, secret, ...(mark.quote.question && { question: mark.quote.question }) });
         let answer = await say(mark.quote.quoteId);
         // The yes before this one can void a quote without changing what it says. Nothing was sent, so the same yes goes to the fresh one, once.
         if (answer.changed && answer.quote !== null && answer.ask.id === mark.ask.id && sameTerms(answer.quote, mark.quote)) answer = await say(answer.quote.quoteId);
@@ -526,14 +526,14 @@ async function goThrough(app: App, eye: Watch): Promise<void> {
         if (queue.length > 0) continue;
       } else {
         const mark = { ask: shown.ask, quote: shown.quote! };
-        while (marks.length > 0 && !roomFor(ui, [...marks, mark])) {
+        while (marks.length > 0 && (mark.quote.messages || !roomFor(ui, [...marks, mark]))) {
           // The list above the passphrase must stay whole. The rest gets a list of its own.
           const { again, kept } = await send(app, marks, false, eye);
           queue = [...again, ...queue];
           marks = [...kept];
         }
         marks.push(mark);
-        if (queue.length > 0) continue;
+        if (queue.length > 0 && !mark.quote.messages) continue;
       }
     }
     if (marks.length === 0) continue;

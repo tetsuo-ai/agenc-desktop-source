@@ -13,6 +13,9 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 const styles = read("../src/renderer/styles.css");
 const transcript = read("../src/renderer/src/components/Transcript.tsx");
 
+/** What scrolls a whole page: the chat, Settings, Market and Plugins. */
+const scrollers = [".transcript", ".settings-scroll", ".market-workspace-panel", ".plugin-workspace-scroll"];
+
 /** The body of a standalone rule: the selector opens the block itself. */
 function rule(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -33,7 +36,7 @@ describe("the chat's column", () => {
     const scroller = rule(".transcript");
     const [bleed] = px(rule(".panel"), "--transcript-gutter-bleed");
     const [, paddingInline] = px(scroller, "padding");
-    const [gutter] = px(rule(".transcript::-webkit-scrollbar"), "width");
+    const [gutter] = px(rule(scrollers.map(one => `${one}::-webkit-scrollbar`).join(",\n")), "width");
     expect(scroller).toContain("scrollbar-gutter: stable both-edges");
     expect(scroller).toContain("margin-inline: calc(-1 * var(--transcript-gutter-bleed, 0px))");
     expect(bleed).toBe(panelPadding);
@@ -42,8 +45,12 @@ describe("the chat's column", () => {
     expect(paddingInline).toBeGreaterThanOrEqual(4);
   });
 
-  it("draws the app's own thin scrollbar, so the gutter is the same on every platform", () => {
-    expect(styles).toMatch(/\n\.transcript,\n\.transcript:hover \{\s*scrollbar-width: auto;\s*scrollbar-color: auto;\s*\}/);
+  it("draws the app's own thin scrollbar, here, in Settings, Market and Plugins, so it is the same on every platform", () => {
+    const own = rule(scrollers.map(one => `${one},\n${one}:hover`).join(",\n"));
+    expect(own.trim().split(/\s*;\s*/)).toEqual(["scrollbar-width: auto", "scrollbar-color: auto", ""]);
+    // Without the arrows Linux draws at its ends.
+    expect(rule(scrollers.map(one => `${one}::-webkit-scrollbar-button`).join(",\n"))).toContain("display: none");
+    for (const at of ["", ":hover"]) rule(`html:root :is(${scrollers.join(", ")})${at}::-webkit-scrollbar-thumb`);
   });
 
   it("lines the ticker band up without measuring the scrollbar", () => {

@@ -77,7 +77,39 @@ describe("shared Grok OAuth renderer state", () => {
     expect(changed).toHaveBeenCalled();
   });
 
-  it("retains a cleaned terminal error while clearing progress", async () => {
+  const timeout = "Sign-in took too long. Try again and finish in your browser.";
+  const refused = "X did not approve the sign-in. Try again or use another account.";
+  const unreachable = "Could not reach X. Check your internet connection and try again.";
+  const fallback = "Could not sign in with X. Try again.";
+  const storage = "signed in, but storing tokens failed: Native secure storage is unavailable; xAI OAuth credentials were not saved.";
+
+  it.each([
+    ["darwin", storage, "X accepted your sign-in, but your Mac could not save it. Unlock or set up your default keychain in Keychain Access."],
+    ["linux", storage, "X accepted your sign-in, but this computer could not save it. Set up or unlock your desktop keyring."],
+    ["win32", storage, "X accepted your sign-in, but this computer could not save it. Check your password storage settings."],
+    ["linux", "Timed out waiting for the browser sign-in.", timeout],
+    ["linux", "Timed out waiting for the browser sign-in", timeout],
+    ["linux", "Timed out waiting for xAI device authorization.", timeout],
+    ["linux", "xAI OAuth error expired_token: expired", timeout],
+    ["linux", "xAI sign-in was cancelled.", "Sign-in was canceled. Try again when you’re ready."],
+    ["linux", "xAI sign-in was not completed: access_denied", refused],
+    ["linux", "xAI OAuth error access_denied: refused", refused],
+    ["linux", "xAI OAuth error invalid_grant", refused],
+    ["linux", "xAI token response had no refresh_token: the offline_access scope was rejected; sign in again and approve all requested permissions",
+      "AgenC needs permission to keep you signed in. Sign in again and allow the requested access."],
+    ["linux", "fetch failed", unreachable],
+    ["linux", "xAI device authorization endpoint unavailable", unreachable],
+    ["linux", "xAI token endpoint returned non-JSON response (HTTP 403)", fallback],
+    ["linux", "xAI device code request failed: 500 fetch failed, access_denied", fallback],
+  ])("explains the sign-in failure on %s for %s", async (platform, reason, expected) => {
+    const error = new Error(`Error invoking remote method 'agenc:grokOauthLogin': Error: ${reason}`);
+    vi.stubGlobal("window", { agenc: { platform, grokOauthLogin: async () => { throw error; } } });
+    const state = await import("../src/renderer/src/settingsData.js");
+    await expect(state.startGrokOauthLogin()).rejects.toBe(error);
+    expect(state.settingsCache.grokError).toBe(expected);
+  });
+
+  it("clears progress on failure and the message on a later success", async () => {
     const login = deferred<string>();
     let progressListener: ((progress: GrokOauthProgress) => void) | null = null;
     vi.stubGlobal("window", {
@@ -90,7 +122,10 @@ describe("shared Grok OAuth renderer state", () => {
             progressListener = null;
           };
         },
-        grokOauthLogin: () => login.promise,
+        grokOauthLogin: vi.fn().mockReturnValueOnce(login.promise).mockResolvedValue("account"),
+        providerStatus: async () => [],
+        configGet: async () => "",
+        providerKeys: async () => [],
       },
     });
     const state = await import("../src/renderer/src/settingsData.js");
@@ -108,8 +143,11 @@ describe("shared Grok OAuth renderer state", () => {
       ),
     );
     await expect(run).rejects.toThrow("access denied");
-    expect(state.settingsCache.grokError).toBe("access denied");
+    expect(state.settingsCache.grokError).toBe(refused);
     expect(state.settingsCache.grokBusy).toBe(false);
     expect(state.settingsCache.grokProgress).toBeNull();
+
+    await expect(state.startGrokOauthLogin()).resolves.toBe("account");
+    expect(state.settingsCache.grokError).toBeNull();
   });
 });

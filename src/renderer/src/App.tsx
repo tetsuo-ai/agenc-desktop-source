@@ -1,3 +1,4 @@
+import { MessagesPanel } from "./components/MessagesPanel.js";
 import { startMarketPresence } from "./marketPresence.js";
 import { isWindowVisible, onWindowVisibility } from "./windowVisibility.js";
 import { windowTitle } from "./windowTitle.js";
@@ -137,7 +138,7 @@ import { TerminalPane } from "./components/TerminalPane.js";
 import { clearBlockRunsForSession } from "./components/Markdown.js";
 import { AgentsPane } from "./components/AgentsPane.js";
 import { SessionMenu } from "./components/SessionMenu.js";
-import { editQueuedMessage } from "./components/QueuedMessages.js";
+import { editQueuedMessage, type QueuedMessage } from "./components/QueuedMessages.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { useArchiveUndo } from "./components/ArchiveUndo.js";
 import { RoutinesPane, type RoutineEditorState } from "./components/routines/RoutinesPane.js";
@@ -180,6 +181,7 @@ import { goalClosingMessage, goalDeliveredCommit, goalRunEndNotice, goalStageChi
 import { missingGoalItems, rememberedGoalItems, rememberGoalItems } from "./goalNarrationStore.js";
 import { goalInitNotice } from "./goalInitNotice.js";
 import { goalStartErrorNotice, goalStartModel, sendGoalStart, type GoalModelSource } from "./goalStart.js";
+import { NO_AUTOMATION } from "../../shared/chatRefusals.js";
 import { goalCheckForFolder, goalVerification } from "./goalVerification.js";
 import { resolveActiveSessionModel } from "./activeSessionModel.js";
 import { requireWhisperChatReady } from "./whisperChatReady.js";
@@ -324,6 +326,9 @@ type HydrationAttempt = "succeeded" | "failed" | "deferred" | "skipped";
  */
 /** One message to several agents at once (Agent list toggles). Off until there is an orchestrator. */
 const MULTI_AGENT_SEND = false;
+
+// Only the original queue item carries authorship. Never restore it from storage or a retry.
+const queuedComposerText = new WeakMap<QueuedMessage, string>();
 
 /** Session context for an outside agent's chat: the model its CLI last reported, and that CLI's own reading. */
 function outsideContextProps(harness: OutsideAgentId, chat: OutsideChatState | undefined) {
@@ -915,7 +920,7 @@ export function App({
       return trustForBypass(root ?? cwd, sessionPermission).then(() => sendGoalStart(
         request => {
           dispatchedProvider = request.provider;
-          return window.agenc.goalStart(request);
+          return window.agenc.goalStart({ ...request, chatSessionId: sessionId });
         },
         {
           goal,
@@ -1028,7 +1033,7 @@ export function App({
       const context = await window.agenc.goalContext(target.cwd);
       await trustForBypass(context.root ?? target.cwd, request.permissionMode ?? "default");
       let runId: string;
-      try { ({ runId } = await window.agenc.goalStart(request)); }
+      try { ({ runId } = await window.agenc.goalStart({ ...request, chatSessionId: sessionId })); }
       catch (failure) { throw new Error(goalContinuationError(failure)); }
       goalNoticeGenerationRef.current += 1;
       goalSessionRef.current = sessionId;
@@ -1125,6 +1130,12 @@ export function App({
     if (!composerModeKeys.includes("goal")) return undefined;
     const goal = stripModePrefixes(content).trim();
     if (goal.length === 0) return false;
+    // This chat talks with other people and refuses every Goal. Say so before a repository appears in the folder.
+    if (inSession !== undefined &&
+        stateRef.current.snapshot?.sessions.find(session => session.sessionId === inSession)?.walletOff) {
+      setSessionNotice({ tone: "error", text: NO_AUTOMATION });
+      return false;
+    }
     if (goalStartPendingRef.current || (goalRunRef.current !== null && !goalRunRef.current.terminal)) {
       setSessionNotice({
         tone: "info",
@@ -1433,11 +1444,20 @@ export function App({
     query.addEventListener("change", resize);
     return () => query.removeEventListener("change", resize);
   }, [compactSidebar]);
-  const [view, setViewValue] = useState<"main" | "plugins" | "routines" | "market" | "settings">("main");
+  const [view, setViewValue] = useState<"main" | "plugins" | "routines" | "market" | "messages" | "settings">("main");
+  // Messages opens beside the normal session rail without changing the saved
+  // sidebar preference or the compact layout used by other sections.
+  const [messagesRailHidden, setMessagesRailHidden] = useState(false);
+  const messageSettings = useRef(false);
   const setView = useCallback((next: typeof view): void => {
+    if (next === "messages") setMessagesRailHidden(false);
+    else messageSettings.current = false;
     if (next !== "main") cancelWhisperPreparation();
     setViewValue(next);
   }, [cancelWhisperPreparation]);
+  // Settings replaces the whole window. "Back to app" returns to the page it was opened from.
+  const pageBeforeSettings = useRef<Exclude<typeof view, "settings">>("main");
+  if (view !== "settings") pageBeforeSettings.current = view;
   const routineEditorRef = useRef<RoutineEditorState | null>(null);
   const preserveRoutineEditor = useCallback((editor: RoutineEditorState | null): void => { routineEditorRef.current = editor; }, []);
   const [managePlugins, setManagePlugins] = useState(false);
@@ -2341,6 +2361,13 @@ export function App({
     if (typeof window.agenc.onMenuOpenNotices !== "function") return undefined;
     return window.agenc.onMenuOpenNotices(() => setNoticesOpen(true));
   }, []);
+  useEffect(() => window.agenc.onMessagesActivate?.(() => {
+    setNoticesOpen(false);
+    setSearchOpen(false);
+    setGlobalPicker(false);
+    setSessionMenuAt(null);
+    setView("messages");
+  }), [setView]);
   // Update notifications land in Settings > General; nothing downloads or restarts from here.
   useEffect(() => {
     if (typeof window.agenc.onOpenSettings !== "function") return undefined;
@@ -3035,6 +3062,7 @@ export function App({
       /** A queued prompt fixes its ids before it leaves the queue. */
       queued?: { readonly clientMessageId: string; readonly operationId: string },
       textAttachments: readonly string[] = [],
+      composerText?: string,
     ): boolean => {
       if (
         agentTransferSource.current === sessionId ||
@@ -3146,6 +3174,7 @@ export function App({
             sessionId,
             expectedLightMode: expectedSessionLightMode(sessionId),
             content: deliveryContent,
+            ...(composerText ? { composerText } : {}),
             ...(timelineEnabled() && persistedSessionMetaRef.current[sessionId]?.continuedChat
               && !persistedSessionMetaRef.current[sessionId]?.continuedChatStarted ? { includePreviousChat: true } : {}),
             ...(associatedGoalRunId !== undefined ? { goalRunId: associatedGoalRunId } : {}),
@@ -3262,6 +3291,7 @@ export function App({
     imageAttachments: readonly string[] = [],
     retryItem?: Extract<TranscriptItem, { kind: "user" }>,
     textAttachments: readonly string[] = [],
+    composerText?: string,
   ): void => {
     setQueued((current) => {
       const existing = current[sessionId] ?? [];
@@ -3271,18 +3301,16 @@ export function App({
       ) {
         return current;
       }
+      const item = {
+        id: uid(), text,
+        ...(imageAttachments.length > 0 ? { imageAttachments } : {}),
+        ...(textAttachments.length ? { textAttachments } : {}),
+        ...(retryItem !== undefined ? { retryItem } : {}),
+      };
+      if (composerText) queuedComposerText.set(item, composerText);
       return {
         ...current,
-        [sessionId]: [
-          ...existing,
-          {
-            id: uid(),
-            text,
-            ...(imageAttachments.length > 0 ? { imageAttachments } : {}),
-            ...(textAttachments.length ? { textAttachments } : {}),
-            ...(retryItem !== undefined ? { retryItem } : {}),
-          },
-        ],
+        [sessionId]: [...existing, item],
       };
     });
   }, [setQueued]);
@@ -3363,6 +3391,7 @@ export function App({
       retryItem?: Extract<TranscriptItem, { kind: "user" }>,
       queueAdmission?: QueuedPromptAdmissionObserver,
       textAttachments: readonly string[] = [],
+      composerText?: string,
     ): boolean => {
       // A routine owns its session only while its run is in flight. This used
       // to refuse outright, which was invisible while the session had no
@@ -3384,13 +3413,13 @@ export function App({
         !effortReady(sessionId, stateRef.current.connectionGeneration);
       if (waiting) {
         if (queueOff[sessionId] === true) return false;
-        enqueue(sessionId, content, imageAttachments, retryItem, textAttachments);
+        enqueue(sessionId, content, imageAttachments, retryItem, textAttachments, composerText);
         // Sending again is the go-ahead for a queue that Stop held.
         resumeQueue(sessionId);
         queueAdmission?.onQueued();
         return true;
       }
-      return sendPrompt(sessionId, content, retryItem, imageAttachments, undefined, textAttachments);
+      return sendPrompt(sessionId, content, retryItem, imageAttachments, undefined, textAttachments, composerText);
     },
     [enqueue, queueOff, resumeQueue, sendPrompt],
   );
@@ -3511,7 +3540,8 @@ export function App({
     updateQueueState((current) =>
       handOffQueuedPrompt(current, next.sessionId, next.prompt.id, sentAs),
     );
-    if (!sendPrompt(next.sessionId, next.prompt.text, next.prompt.retryItem, next.prompt.imageAttachments, sentAs, next.prompt.textAttachments)) {
+    if (!sendPrompt(next.sessionId, next.prompt.text, next.prompt.retryItem, next.prompt.imageAttachments, sentAs,
+      next.prompt.textAttachments, queuedComposerText.get(next.prompt))) {
       // Nothing went out: the queue goes back exactly as it was.
       updateQueueState(() => queue);
     }
@@ -3549,7 +3579,7 @@ export function App({
   const createSession = useCallback(
     async (
       request: RecoverySessionRequest & { readonly origin: "settings-default" | "continuation" | "fork" },
-      promptAfter?: string,
+      first?: string | { content: string; composerText?: string },
       promptAfterImageAttachments: readonly string[] = [],
       resolvedDefaultModel?: ResolvedDefaultSessionModel,
       guard?: SessionCreationGuard,
@@ -3558,7 +3588,9 @@ export function App({
       /** Why no session was made, for a caller that says it on its own line. */
       onFailure?: (reason: unknown) => void,
     ): Promise<string | null> => {
+      const promptAfter = typeof first === "string" ? first : first?.content;
       // Taken at once: a create that stops early leaves no edge for the next new chat.
+      const forkFrom = transferFrom ?? (request.origin === "fork" ? lineageFromRef.current?.parent : undefined);
       const lineage = request.origin !== "continuation" && timelineEnabled() ? lineageFromRef.current : null;
       if (request.origin !== "continuation") lineageFromRef.current = null;
       if (guard && !guard.current()) return null;
@@ -3601,6 +3633,7 @@ export function App({
           cwd: request.cwd,
           ...(personName.length > 0 ? { personName } : {}),
           ...(continueGitSessionId ? { continueGitSessionId } : {}),
+          ...(forkFrom ? { forkFrom } : {}),
           // A new worktree takes its name from the first message.
           ...(!continueGitSessionId && request.origin === "settings-default" && request.projectless !== true && timelineEnabled()
             ? { worktree: { hint: promptAfter?.slice(0, 4000) ?? "", ...(worktreeNextRef.current ? {} : { ifConfigured: true as const }) } } : {}),
@@ -3713,6 +3746,7 @@ export function App({
               promptAfter,
               undefined,
               promptAfterImageAttachments,
+              undefined, undefined, typeof first === "object" ? first.composerText : undefined,
             );
           }
         };
@@ -4102,6 +4136,7 @@ export function App({
       content: string | null,
       imageAttachments: readonly string[] = [],
       guard?: SessionCreationGuard,
+      composerText?: string,
     ) => {
       if (guard && !guard.current()) return null;
       if (!welcomeModelUsable) {
@@ -4139,7 +4174,8 @@ export function App({
             commitSessionNavigation(visitSessionNavigation(sessionNavigationRef.current, session.sessionId));
             dispatch({ type: "activate", sessionId: session.sessionId });
           }
-          if (content !== null && (!guard || guard.current())) sendPrompt(session.sessionId, content, undefined, imageAttachments);
+          if (content !== null && (!guard || guard.current()))
+            sendPrompt(session.sessionId, content, undefined, imageAttachments, undefined, undefined, composerText);
           setWelcomeDraftKept(null);
           return session.sessionId;
         } catch (error) {
@@ -4206,7 +4242,7 @@ export function App({
           origin: "settings-default",
           ...(startVerbosity !== null ? { modelVerbosity: startVerbosity } : {}),
         },
-        content ?? undefined,
+        content === null ? undefined : { content, composerText },
         imageAttachments,
         creationModels?.displayed,
         guard,
@@ -4657,6 +4693,10 @@ export function App({
     // preference still says visible, so flipping the preference moved nothing
     // and the first click did nothing at all.
     const showing = !railCollapsedRef.current;
+    if (view === "messages") {
+      setMessagesRailHidden(showing);
+      return;
+    }
     setWelcomeRailCollapsed(false);
     if (compactRail) {
       setCompactRailOpen(!showing);
@@ -4674,7 +4714,7 @@ export function App({
       }
       return next;
     });
-  }, [compactRail]);
+  }, [compactRail, view]);
 
   // These arrays feed both the workspace picker and the sidebar. Keep their
   // identities stable while a turn streams so the sidebar model does not
@@ -4850,6 +4890,12 @@ export function App({
     return () => { reconciler.stop(); off(); };
   }, [state.connectionGeneration, state.snapshot?.status]);
   desktopControlHandler.current = request => {
+    if (request.command.action === "messages.active") {
+      const label = activeSession && chatHeaderTitle(activeSession, sessionMeta[activeSession.sessionId]);
+      return view === "main" && document.visibilityState === "visible" &&
+        state.activeSessionId === request.callerSessionId && !routineOwnersRef.current.has(request.callerSessionId) &&
+        { active: true, sessionId: state.activeSessionId, title: label?.slice(0, 256) ?? "" };
+    }
     if (request.command.action === "routine.owner") {
       return { registered: establishRoutineOwner(request.command.owner as RoutineOwnerRecord,
         request.callerSessionId, routineOwnersRef.current) };
@@ -4930,7 +4976,7 @@ export function App({
     const admission = whisperQueueAdmission(whisperQueueRef.current.counts, whisperTargetKey, queued[whisperTargetKey]?.length ?? 0);
     if (admission === null) return false;
     // Voice is plain chat text, not a slash command or an implicit goal/permission change.
-    return submitOrQueue(whisperTargetKey, text, [], undefined, admission);
+    return submitOrQueue(whisperTargetKey, text, [], undefined, admission, [], text);
   }, checkWhisperChat);
   const whisperOrigin = JSON.stringify([
     settings.defaultProjectMode, settings.defaultCwd, settings.defaultProvider, settings.defaultModel,
@@ -5273,6 +5319,14 @@ export function App({
     return (
       <SettingsView
         initialSection={settingsSection}
+        onMessageSettings={() => {
+          setSearchOpen(false);
+          setGlobalPicker(false);
+          setSessionMenuAt(null);
+          setNoticesOpen(false);
+          messageSettings.current = true;
+          setView("messages");
+        }}
         initialSetting={settingsRow}
         defaultsSaving={defaultsSaving}
         defaultsError={defaultsError}
@@ -5306,7 +5360,8 @@ export function App({
         onProviderCredentialChanged={providerCredentialChanged}
         onOpenAiAuthRefresh={refreshOpenAiAuthMode}
         onBack={() => {
-          setView("main");
+          setView(pageBeforeSettings.current);
+          if (pageBeforeSettings.current !== "main") return;
           // Back to app by keyboard left focus on <body>. Land it where a
           // new session does, once the main view has rendered.
           window.setTimeout(() => {
@@ -5917,7 +5972,7 @@ export function App({
   const showingModelChoice =
     offerModelChoice && !modelChoiceTaken && activeSession === null && !showingLocalModelChat && !timelineEnabled();
 
-  const railCollapsed =
+  const railCollapsed = view === "messages" ? messagesRailHidden :
     (compactRail ? !compactRailOpen : sidebarHidden) || (showingModelChoice && welcomeRailCollapsed);
   railCollapsedRef.current = railCollapsed;
   const showShellSidebarReveal = railCollapsed;
@@ -6113,13 +6168,15 @@ export function App({
         marketActive={view === "market"}
         marketWaiting={waitingCount(marketApprovals, Date.now())}
         onOpenMarket={openMarketView}
+        messagesActive={view === "messages"}
+        onOpenMessages={() => { setSearchOpen(false); setGlobalPicker(false); setSessionMenuAt(null); setView("messages"); }}
         onSelectSession={selectSidebarSession}
         onTerminateSession={terminateSession}
         onNewSession={newSidebarSession}
         onNewSessionIn={newSessionIn}
         onProjectFocused={focusSidebarProject}
         onToggleSidebar={toggleSidebar}
-        showWindowNavigation={!sidebarHidden}
+        showWindowNavigation={view === "messages" ? !railCollapsed : !sidebarHidden}
         canGoBack={canNavigateBack}
         canGoForward={canNavigateForward}
         onGoBack={goBackChat}
@@ -6258,6 +6315,8 @@ export function App({
               onOpenSession={openRoutineSession}
             />
           </section>
+        ) : view === "messages" ? (
+          !searchOpen && !globalPicker && !noticesOpen && !sessionMenuAt ? <MessagesPanel settings={messageSettings} /> : null
         ) : view === "market" ? (
           <section className="panel market-workspace-panel" aria-label="Market workspace">
             <MarketBoundary what="Market">
@@ -6456,10 +6515,10 @@ export function App({
                   cwd: selectedProjectCwd, active: welcomeAgent, hasMessages: false, ...(recipients ? { recipients } : {}),
                   onPick: (agent: ChatAgent) => pickChatAgent(agent, selectedProjectCwd),
                 }}
-                onSend={(content, imageAttachments) => {
+                onSend={(content, imageAttachments, _files, composerText) => {
                   if (whisperPreparationRef.current !== null) return false;
                   if (group.addressed) return group.sendGroup(content, imageAttachments);
-                  void quickStart(content, imageAttachments);
+                  void quickStart(content, imageAttachments, undefined, composerText);
                   return welcomeModelUsable && (settings.defaultProjectMode === "none" || !!selectedProjectCwd);
                 }}
                 onStop={cancelWhisperPreparation}
@@ -6550,6 +6609,7 @@ export function App({
                 !["ready", "failed"].includes(state.sessions[activeSession.sessionId]?.hydration.status ?? "unloaded")}
               continuedChat={sessionMeta[activeSession.sessionId]?.continuedChat === true}
               items={activeTranscript}
+              messageReplies={state.messageReplies}
               running={running}
               activeWork={{
                 ...(state.sessions[activeSession.sessionId]?.turn.turnId !== undefined
@@ -6635,7 +6695,7 @@ export function App({
               onQueueReorder={(id, toIndex) =>
                 reorderQueued(activeSession.sessionId, id, toIndex)
               }
-              onSend={(content, imageAttachments, textAttachments) =>
+              onSend={(content, imageAttachments, textAttachments, composerText) =>
                 // One message to several agents is text only: the group refuses attachments.
                 group.addressed ? group.sendGroup(content, [...(imageAttachments ?? []), ...(textAttachments?.length ? ["file"] : [])]) : divertToGoal(
                   content,
@@ -6645,7 +6705,7 @@ export function App({
                 submitOrQueue(
                   activeSession.sessionId,
                   content,
-                  imageAttachments, undefined, undefined, textAttachments,
+                  imageAttachments, undefined, undefined, textAttachments, composerText,
                 )
               }
               onContinue={(content) => submitOrQueue(activeSession.sessionId, content)}
@@ -6766,7 +6826,7 @@ export function App({
         </DiffReviewProvider>
         )}
         </div>
-        {view !== "plugins" && view !== "routines" && view !== "market" && sideMounted && (
+        {view !== "plugins" && view !== "routines" && view !== "market" && view !== "messages" && sideMounted && (
           <section
             className={`side-stack ${sideShown ? "shown" : ""} ${sideWide ? "wide" : ""}`}
             data-focus-panel={sideOpen && sideShown ? "" : undefined}
@@ -6863,7 +6923,7 @@ export function App({
       </main>
       {chatTabOrder && sidebar}
 
-      {view !== "market" && (
+      {view !== "market" && view !== "messages" && (
         <MarketBoundary what="A card of Market" of={marketApprovals.approvals}>
         <MarketApprovalToast
           approvals={marketApprovals.approvals}

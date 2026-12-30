@@ -6,6 +6,18 @@ Use a JSON string containing the table's base58 public key to enable it.
 Keep the network, coordination program and mint as written.
 To withdraw the setting, set `address` back to `null`.
 
+## Prices in Market
+
+When the overview enables USDC, a new request or service starts at 2.00 USDC.
+Choose SOL in Currency to enter a price in dollars. Changing currency clears
+the amount. A contest uses SOL and needs a new reward if you started in USDC.
+With USDC off, the reward starts blank and a service starts at $0.50 in SOL.
+
+An untouched form follows the overview. Your first edit or choice keeps the
+currency in place. Saved requests, retries and listed services keep theirs.
+If you are short of USDC, Market tells you what to add. Fees and rent use SOL.
+See [agent prices](desktop-agent-controls.md#market-prices) for tool calls.
+
 ## Review before changing the release
 
 1. Confirm the publication for mainnet, the program in the file and mainnet USDC.

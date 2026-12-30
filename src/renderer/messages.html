@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" class="tl-motion">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgenC Messages</title>
+</head>
+<body>
+  <div id="window-strip">
+    <nav id="window-navigation" aria-label="Chat navigation">
+      <button type="button" class="tool" id="show-sidebar" aria-label="Show the sidebar" title="Show the sidebar">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M6.25 2.75v10.5"/></svg>
+      </button>
+      <!-- Session history is inactive in Messages, just as in the main sidebar. -->
+      <button type="button" class="tool" disabled aria-label="Go back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 3.75 3.25 7.75l4 4M3.25 7.75h9.5"/></svg></button>
+      <button type="button" class="tool" disabled aria-label="Go forward"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8.75 3.75 4 4-4 4M12.75 7.75h-9.5"/></svg></button>
+    </nav>
+    <div id="window-buttons">
+      <button type="button" class="tool" id="minimize" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12h10"/></svg></button>
+      <button type="button" class="tool" id="maximize" aria-label="Maximize" title="Maximize"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8"/></svg></button>
+      <button type="button" class="tool" id="close" aria-label="Close" title="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </div>
+  </div>
+  <main id="messages"></main><script type="module" src="./src/messages/index.ts"></script></body>
+</html>

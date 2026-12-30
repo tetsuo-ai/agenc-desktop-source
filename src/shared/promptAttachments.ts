@@ -192,6 +192,14 @@ export function nativeImageCapability(
   return modelSwitchInFlight ? null : (modelSeesImages ?? null);
 }
 
+/**
+ * Whether a message carries anything the person attached. Only pictures and an outside agent's text files travel beside
+ * the message; every other file, folder, sound or film is one line of it, as formatComposerContent (audioNotes.ts) writes it.
+ */
+export function hasAttachment(content: string): boolean {
+  return /^(?:Attached (?:file|folder): \S|!\[(?:attachment|voice note;[^\]]*)\]\()/m.test(content);
+}
+
 /** Replace transport-oriented image Markdown with an honest path fallback. */
 export function imagePathFallbackPromptText(
   content: string,

@@ -31,6 +31,7 @@
  * one line that the conversation went on there (Claude Code).
  */
 
+import { approvedWords, IN_PLAN, type MarketChat } from "../../market/marketChat.js";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { keepPicture } from "../../chatPictures.js";
@@ -46,7 +47,7 @@ import {
   NO_OUTSIDE_MODES, type OutsideChatModes, type OutsideCommand, listedCommand, outsideCommands, sameOutsideCommands,
   outsidePermissionChoices,
 } from "../../../shared/outsideAgents.js";
-import { isRecord, safeCliName, OutsideAuthRequired, type OutsideAgentEngine, type OutsideAgentEvent, type OutsideAgentUsage, type OutsideRewindStart } from "./engine.js";
+import { isRecord, safeCliName, OutsideAuthRequired, type ShareAllowed, type ExitForMessages, type OutsideAgentEngine, type OutsideAgentEvent, type OutsideAgentUsage, type OutsideRewindStart } from "./engine.js";
 import type { ChatContextUsage, PlanWindow } from "../../../shared/chatUsage.js";
 import { chatUsage, countUsage, emptyLedger, newTurnCalls, recordTurn, seedLedger, validLedger, type TurnCalls, type UsageLedger } from "./usageLedger.js";
 import type { OutsideInput } from "./attachments.js";
@@ -102,6 +103,7 @@ function writeTarget(cwd: string, input: unknown): Pick<PendingPermission, "exis
 }
 
 interface StoredChat {
+  walletMark?: Entry;
   planWindows?: readonly PlanWindow[];
   /** What the CLI reported for each turn, summed for Session context (absent in chats saved before it). */
   ledger?: UsageLedger;
@@ -200,6 +202,7 @@ function resetDshSession(stored: StoredChat): void {
 }
 
 interface LiveTurn {
+  readonly composer?: ComposerRequest;
   readonly operationId: string;
   readonly clientMessageId: string;
   readonly turnId: string;
@@ -224,10 +227,14 @@ interface LiveTurn {
   ending?: boolean;
 }
 
+type Continuation = { content: string; allowed: ShareAllowed };
+
 interface LiveChat {
   readingWindows?: Promise<void>;
   readonly stored: StoredChat;
   engine: OutsideAgentEngine | null;
+  limited?: boolean;
+  retiring?: Promise<ExitForMessages>;
   turn: LiveTurn | null;
   /** askId -> pendingId */
   readonly asks: Map<string, string>;
@@ -241,6 +248,7 @@ interface LiveChat {
 
 /** Opens a chat's conversation in the CLI's own full screen, in a terminal tab. */
 export type OpenInCli = (request: {
+  readonly chat: string;
   readonly harness: OutsideAgentId;
   readonly cwd: string;
   readonly windowId: number;
@@ -253,6 +261,7 @@ export interface OutsideChatHostOptions {
   readonly push: (event: IpcEvent) => void;
   /** Makes the engine for a chat. Called on its first message. */
   readonly engine: (chat: {
+    readonly review: ChatReview;
     /** Desktop's id for the chat (a Hermes Agent chat's home is named by it). */
     readonly sessionId: string;
     readonly harness: OutsideAgentId; readonly cwd: string; readonly agentSessionId: string | null;
@@ -299,16 +308,84 @@ export function isOutsidePendingId(value: unknown): value is string {
   return typeof value === "string" && value.startsWith(PENDING_PREFIX);
 }
 
+import { restartFailed, sendOnce } from "../claudeMessages.js";
+import type { ChatReview } from "../launcher.js";
+import { chatWallet, LOST, NO_COMMANDS, SEND_ONLY, type Entry } from "../../chatWallet.js";
+import { askOnly, requiresAsk, type MessageSessionControls } from "../../messageSessions.js";
+import { MessageChat, takeComposerRequest, type ComposerRequest } from "../../messageChat.js";
+
 export class OutsideChatHost {
+  readonly #messageChat = new MessageChat();
+  #messages?: MessageSessionControls;
+  setMessagesControls(controls: MessageSessionControls) { this.#messages = controls; }
+
+  messageInfo(id: string) {
+    const chat = this.#chats.get(id);
+    if (!chat || chat.cli || chat.switching) return;
+    const info = this.#sessionInfo(chat);
+    // Hermes and Gemini have no Desktop permission picker. Their normal
+    // chat mode is still bound to the same wall and the same turn.
+    return { ...info, permissionMode: info.permissionMode ?? "default" };
+  }
+
+  messageTurn(id: string) {
+    const chat = this.#chats.get(id);
+    if (!chat || chat.cli || chat.switching) return false;
+    if (!chat.turn) return;
+    if (chat.turn.stopRequested || chat.turn.operationId.startsWith("oa-agent-")) return false;
+    return chat.turn.operationId;
+  }
+
+  messageGoal(id: string): string | undefined {
+    const turn = this.#chats.get(id)?.turn;
+    if (turn && turn.phase !== "submitting" && !turn.ending && this.messageTurn(id)) return this.#messageChat.goal(turn.composer);
+  }
+
+  showMessageReply(id: string, text: string, idlePaused?: boolean): void {
+    if (this.#messages?.holds(id) && this.messageTurn(id) === undefined) this.#messageChat.show(id, text, idlePaused);
+  }
+
+  #disposed = false;
   readonly #chats = new Map<string, LiveChat>();
-  readonly #pending = new Map<string, { sessionId: string; askId: string; permission: PendingPermission; decision?: PermissionDecisionPayload }>();
+  readonly #pending = new Map<string, {
+    sessionId: string; askId: string; permission: PendingPermission; decision?: PermissionDecisionPayload;
+    /** A card from the Market server answers the waiting call directly. */
+    finish?: (yes: boolean) => void;
+    unwatch?: () => void;
+  }>();
   readonly #options: OutsideChatHostOptions;
   #saveTimer: NodeJS.Timeout | null = null;
   readonly #catalogs = new Map<string, { at: number; catalog: OutsideModelCatalog }>();
 
   constructor(options: OutsideChatHostOptions) {
     this.#options = options;
-    for (const stored of this.#load()) this.#chats.set(stored.sessionId, { stored, engine: null, turn: null, asks: new Map(), cli: null, switching: false, late: new Map() });
+    for (const stored of this.#load()) {
+      chatWallet.remember(stored.sessionId, stored.createdAt, stored.walletMark);
+      this.#chats.set(stored.sessionId, { stored, engine: null, turn: null, asks: new Map(), cli: null, switching: false, late: new Map() });
+    }
+    if (options.storePath !== null) {
+      chatWallet.saveRecords = (ids, mark) => {
+        const previous = new Map<StoredChat, Entry | undefined>();
+        for (const id of ids) {
+          const chat = this.#chats.get(id);
+          if (!chat) continue;
+          previous.set(chat.stored, chat.stored.walletMark);
+          chat.stored.walletMark = mark;
+        }
+        if (!previous.size || this.#flush(true)) return true;
+        for (const [stored, prior] of previous) stored.walletMark = prior;
+        return false;
+      };
+      let updated = false;
+      for (const { stored } of this.#chats.values()) {
+        const mark = chatWallet.state(stored.sessionId);
+        if ((mark === "messages" || mark === "wallet" || mark === "lost") && stored.walletMark !== mark) {
+          stored.walletMark = mark;
+          updated = true;
+        }
+      }
+      if (updated) this.#flush(true);
+    }
   }
 
   #now(): Date { return this.#options.now?.() ?? new Date(); }
@@ -347,6 +424,8 @@ export class OutsideChatHost {
 
   #sessionInfo(chat: LiveChat): SessionInfo {
     const { stored } = chat;
+    chatWallet.remember(stored.sessionId, stored.createdAt);
+    const limited = chatWallet.state(stored.sessionId) === "messages";
     return {
       sessionId: stored.sessionId,
       cwd: stored.cwd,
@@ -357,7 +436,7 @@ export class OutsideChatHost {
       // The agent's own title, as Core's is read: the renderer puts it over the one cut from the first message.
       ...(this.#options.timeline && typeof stored.title === "string" && stored.title.length > 0 ? { title: stored.title } : {}),
       outsideAgent: stored.harness,
-      ...(this.#options.timeline && hasChatMode(stored.harness) ? { permissionMode: validMode(stored.permissionMode) ? stored.permissionMode : "default" } : {}),
+      ...(this.#options.timeline && hasChatMode(stored.harness) ? { permissionMode: !limited && validMode(stored.permissionMode) ? stored.permissionMode : "default" } : {}),
       ...(stored.model !== null ? { model: stored.model } : {}),
       outsideChat: this.#state(chat),
     };
@@ -389,7 +468,7 @@ export class OutsideChatHost {
   /** The agent's own commands for this chat, as it last listed them (timeline switch on); null until it has. */
   commands(sessionId: string): readonly OutsideCommand[] | null {
     const chat = this.#chats.get(sessionId);
-    return this.#options.timeline && chat !== undefined ? chat.stored.commands ?? null : null;
+    return this.#options.timeline && chat !== undefined && chatWallet.state(sessionId) !== "messages" ? chat.stored.commands ?? null : null;
   }
 
   /** The first message the person sent in this chat (its first 4,000 characters), or null when there is none. */
@@ -568,6 +647,7 @@ export class OutsideChatHost {
   async openInCli(sessionId: string, windowId: number, signInTurn?: string): Promise<OutsideChatActionResult> {
     const chat = this.#chats.get(sessionId);
     if (chat === undefined) return { ok: false, message: "This chat is gone." };
+    if (chatWallet.refused(sessionId, "wallet")) return { ok:false, message:NO_COMMANDS };
     const signingIn = signInTurn !== undefined;
     if (signingIn) {
       const last = chat.stored.turns?.at(-1);
@@ -581,6 +661,7 @@ export class OutsideChatHost {
     if (chat.switching) return { ok: false, message: "One moment, the chat is still switching." };
     if (chat.turn !== null) return { ok: false, message: `${label} is still answering. Wait for it, or stop it first.` };
     const agentSessionId = chat.stored.agentSessionId;
+    this.#messages?.close(chat.stored.sessionId);
     chat.switching = true;
     try {
       let target: { login: TerminalLogin } | { agentSessionId: string; choice: OutsideModelChoice | null };
@@ -618,7 +699,7 @@ export class OutsideChatHost {
       };
       chat.cli = { close: () => opened?.close(), knownTurns, signingIn };
       try {
-        opened = await open({ harness: chat.stored.harness, cwd: chat.stored.cwd, ...target, windowId, onEnd });
+        opened = await open({ chat: sessionId, harness: chat.stored.harness, cwd: chat.stored.cwd, ...target, windowId, onEnd });
       } catch (error) {
         chat.cli = null;
         ended = true;
@@ -668,6 +749,7 @@ export class OutsideChatHost {
     const cli = chat.cli;
     if (cli === null) return;
     const label = agentLabel(chat.stored.harness);
+    this.#messages?.close(chat.stored.sessionId);
     chat.switching = true;
     try {
       // Login opens no conversation. Retry starts a fresh process and lets the CLI check its own credentials.
@@ -732,6 +814,9 @@ export class OutsideChatHost {
   }
 
   setPermissionMode({ sessionId, mode }: SetSessionPermissionRequest) {
+    if (chatWallet.state(sessionId) === "messages" && mode !== "default")
+      return { applied: false, summary: "This chat stays in Ask mode for Messages." };
+    if (requiresAsk(this.#messages, sessionId, mode)) return askOnly;
     const chat = this.#require(sessionId);
     if (!this.#options.timeline || !hasChatMode(chat.stored.harness)) return { applied: false, summary: "This chat uses your own agent's settings." };
     if (!validMode(mode)) return { applied: false, summary: "Unknown permission mode." };
@@ -775,7 +860,7 @@ export class OutsideChatHost {
   /** The agent's own modes for this chat (its plan mode, its session modes), asked of the agent. Switch on only. */
   async modes(sessionId: string): Promise<OutsideChatModes> {
     const chat = this.#require(sessionId);
-    if (!this.#options.timeline || chat.cli !== null || chat.switching) return NO_OUTSIDE_MODES;
+    if (!this.#options.timeline || chat.cli !== null || chat.switching || chatWallet.state(sessionId) === "messages") return NO_OUTSIDE_MODES;
     const engine = this.#engineFor(chat);
     return engine.modes ? await engine.modes() : NO_OUTSIDE_MODES;
   }
@@ -798,6 +883,7 @@ export class OutsideChatHost {
       const result = this.setPermissionMode({ sessionId, mode });
       return result.applied ? { ok: true } : { ok: false, message: result.summary };
     }
+    if (this.#messages?.holds(sessionId)) return { ok: false, message: askOnly.summary };
     chat.stored.mode = id;
     chat.engine?.setMode?.(id);
     this.#save();
@@ -856,17 +942,27 @@ export class OutsideChatHost {
   }
 
   async acceptsImages(sessionId: string): Promise<boolean> {
-    if (!this.#options.timeline) return false;
+    if (!this.#options.timeline || chatWallet.state(sessionId) === "messages") return false;
     const chat = this.#require(sessionId);
     if (chat.cli || chat.switching) return false;
     const engine = this.#engineFor(chat);
     return engine.acceptsImages ? engine.acceptsImages() : ["claude-code", "codex"].includes(engine.harness);
   }
 
-  async prompt(request: PromptRequest, input?: OutsideInput, context?: string): Promise<PromptAdmission> {
+  async prompt(request: PromptRequest, input?: OutsideInput, context?: string,
+      continuation?: Continuation): Promise<PromptAdmission> {
     const chat = this.#chats.get(request.sessionId);
     const base = { operationId: request.operationId, clientMessageId: request.clientMessageId };
     if (chat === undefined) return { accepted: false, ...base, code: "INVALID_REQUEST", message: "This chat is gone." };
+    chatWallet.remember(chat.stored.sessionId, chat.stored.createdAt);
+    const mark = chatWallet.state(request.sessionId);
+    const limited = mark === "messages";
+    if (mark === "lost" || mark === "unavailable" || this.#disposed || (continuation && !limited))
+      return { accepted: false, ...base, code: "INVALID_REQUEST", message: LOST };
+    if (limited && chat.stored.harness !== "claude-code")
+      return { accepted: false, ...base, code: "INVALID_REQUEST", message: sendOnce };
+    if (limited && (input || request.imageAttachments?.length || request.textAttachments?.length))
+      return { accepted: false, ...base, code: "INVALID_REQUEST", message: NO_COMMANDS };
     if (typeof request.content !== "string" || request.content.trim().length === 0) {
       return { accepted: false, ...base, code: "INVALID_REQUEST", message: "Write a message first." };
     }
@@ -876,6 +972,8 @@ export class OutsideChatHost {
     if (input && !await this.acceptsImages(request.sessionId)) {
       return { accepted: false, ...base, code: "INVALID_REQUEST", message: "This agent or model cannot accept pictures." };
     }
+    if (input && chatWallet.state(request.sessionId) !== mark)
+      return { accepted: false, ...base, code: "INVALID_REQUEST", message: NO_COMMANDS };
     if (this.#chats.get(request.sessionId) !== chat) {
       return { accepted: false, ...base, code: "INVALID_REQUEST", message: "This chat is gone." };
     }
@@ -888,11 +986,13 @@ export class OutsideChatHost {
     }
     const now = this.#now();
     const turn: LiveTurn = {
+      composer: takeComposerRequest(request),
       ...base, turnId: `oa-turn-${randomUUID()}`, startedAt: now.toISOString(), startedMs: now.getTime(),
       phase: "submitting", permissionIds: new Set(), messages: new Map(), usage: null, calls: newTurnCalls(), stopRequested: false,
       builder: null, answers: new Map(),
     };
     chat.turn = turn;
+    this.#messages?.starting?.(request.sessionId, !!turn.composer);
     if (typeof chat.stored.note === "string") { chat.stored.note = null; this.#pushSessions(); }
     this.#pushTurnState(chat);
     if (context && chat.stored.seed == null) chat.stored.seed = context;
@@ -903,9 +1003,9 @@ export class OutsideChatHost {
     // Pictures and files travel as the engine's own input; the seed still comes first.
     const text = input ? input.text : request.content;
     // One of the agent's own commands runs only as the whole message: the earlier conversation waits for the next one.
-    const seed = this.#options.timeline && listedCommand(chat.stored.commands, text) !== null ? null : chat.stored.seed ?? null;
+    const seed = !limited && this.#options.timeline && listedCommand(chat.stored.commands, text) !== null ? null : chat.stored.seed ?? null;
     // Outside agents take no verbosity setting, so nothing is added to the person's words.
-    const sent = [seed, text].filter(Boolean).join("\n\n");
+    const sent = continuation ? text + "\n" + continuation.content : [seed, text].filter(Boolean).join("\n\n");
     // The person's message is part of the conversation from now on.
     const userEntry: TranscriptEntry = { id: `user-${request.clientMessageId}`, role: "user", text: request.content,
       ...this.#identity(chat, `user-${request.clientMessageId}`), turnId: turn.turnId, clientMessageId: request.clientMessageId };
@@ -915,12 +1015,26 @@ export class OutsideChatHost {
       turnId: turn.turnId, clientMessageId: request.clientMessageId, messageId: userEntry.id });
     const fail = (error: unknown) => {
       if (chat.turn !== turn) return;
+      if (limited || (error instanceof Error && error.message === SEND_ONLY)) this.#messages?.close(chat.stored.sessionId);
+      if (continuation) error = new Error(restartFailed);
       this.#finishTurn(chat, "failed", error instanceof Error ? error.message : `${agentLabel(chat.stored.harness)} could not be started.`,
         error instanceof OutsideAuthRequired ? "auth" : undefined);
     };
     try {
+      // The model picker can have prestarted an unrestricted engine before
+      // a copy inherited its mark. Never write the copied seed to that pipe.
+      if (limited && chat.engine && !chat.limited) this.#retireForMessages(chat, chat.engine);
+      if (chat.retiring) {
+        const exit = await chat.retiring;
+        if (exit !== "unconfirmed") delete chat.retiring;
+        if (exit !== "stopped") throw new Error(restartFailed);
+      }
+      if (chat.turn !== turn || turn.stopRequested || this.#disposed) throw new Error(restartFailed);
       const engine = this.#engineFor(chat);
-      turn.sending = input ? engine.send(sent, input) : engine.send(sent);
+      const allowed: ShareAllowed = delivering => !this.#disposed && chat.turn === turn && !turn.stopRequested &&
+        chat.engine === engine && chatWallet.state(request.sessionId) === "messages" && (continuation?.allowed(delivering) ?? true);
+      turn.sending = limited && (continuation || seed) ? engine.send(sent, undefined, allowed)
+        : input ? engine.send(sent, input) : engine.send(sent);
       void turn.sending.then(() => {
         if (seed !== null && chat.stored.seed === seed) { chat.stored.seed = null; this.#save(); }
         if (chat.turn === turn && turn.phase === "submitting") { turn.phase = "streaming"; this.#pushTurnState(chat); }
@@ -1034,6 +1148,7 @@ export class OutsideChatHost {
 
   /** Ends the chat's process between turns; the next message starts the engine on the chat's current session. */
   async #retireEngine(chat: LiveChat): Promise<void> {
+    this.#messages?.close(chat.stored.sessionId);
     const engine = chat.engine;
     chat.engine = null;
     for (const askId of [...chat.asks.keys()]) chat.asks.delete(askId);
@@ -1046,6 +1161,7 @@ export class OutsideChatHost {
     if (chat?.turn == null) return { accepted: false, ...base, code: "NO_ACTIVE_TURN", message: "Nothing is running." };
     if (chat.turn.operationId !== request.operationId) return { accepted: false, ...base, code: "STALE_OPERATION", message: "That turn already ended." };
     const turn = chat.turn;
+    this.#messages?.close(request.sessionId);
     turn.stopRequested = true;
     turn.phase = "stopping";
     this.#pushTurnState(chat);
@@ -1056,6 +1172,29 @@ export class OutsideChatHost {
       await chat.engine?.stop();
     }
     return { accepted: true, ...base };
+  }
+
+  /** A direct tool call has no engine ask. Use the same turn and permission queue as an adapter card. */
+  marketChat(sessionId: string): MarketChat | undefined {
+    const chat = this.#chats.get(sessionId);
+    if (!chat) return;
+    const { turn, engine, stored } = chat;
+    const mode = this.#options.timeline && validMode(stored.permissionMode) ? stored.permissionMode : "default";
+    return {
+      mode: engine?.planning || (this.#options.timeline && stored.mode === "plan") ? "plan" : mode,
+      turn: turn && engine && !turn.stopRequested && !turn.ending ? turn : undefined,
+      ask: (tool, input, card, signal) => new Promise(resolve => {
+        if (!turn || !engine || chat.turn !== turn || signal.aborted) { resolve(false); return; }
+        const askId = randomUUID();
+        const abort = () => {
+          const id = chat.asks.get(askId);
+          if (id) this.#closePending(id);
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        this.#showPermission(chat, turn, { type: "permission", askId, toolName: `mcp.agenc_market.${tool}`, input, ...card },
+          yes => { signal.removeEventListener("abort", abort); resolve(yes); });
+      }),
+    };
   }
 
   /** Send the scope supported by this request to the agent that opened it. */
@@ -1084,7 +1223,15 @@ export class OutsideChatHost {
       if (pending.permission.toolName === "ExitPlanMode") pending.decision = decision;
     }
     if (answer === "allow" && chat !== undefined && pending.permission.toolName === "ExitPlanMode" && chat.engine !== null) this.#leavePlan(chat);
+    if (pending.finish) {
+      this.#closePending(pendingId, answer === "allow" ? { behavior: "allow", scope: "once" } : { behavior: "deny" });
+      return true;
+    }
     const answered = chat?.engine?.answer(pending.askId, sessionApproval ? "allow-session" : answer, feedback, answers) ?? false;
+    const tool = pending.permission.onceOnly && pending.permission.toolName?.split(".").at(-1);
+    if (answered && answer === "allow" && tool && chat?.turn && chat.stored.harness !== "pi") {
+      approvedWords(chat.turn, tool, pending.permission.input);
+    }
     if (!answered) {
       // The agent went or withdrew the ask first: nobody heard this answer, so the turn keeps none.
       chat?.turn?.answers.delete(pending.askId);
@@ -1094,6 +1241,7 @@ export class OutsideChatHost {
   }
 
   async terminate(sessionId: string): Promise<void> {
+    this.#messages?.close(sessionId);
     const chat = this.#chats.get(sessionId);
     if (chat === undefined) return;
     if (chat.cli !== null) { try { chat.cli.close(); } catch { /* the tab is gone already */ } }
@@ -1118,6 +1266,9 @@ export class OutsideChatHost {
 
   /** The app is quitting: end every CLI, keep the chats. */
   async dispose(): Promise<void> {
+    this.#disposed = true;
+    for (const [id, chat] of this.#chats) if (chat.turn) this.#messages?.close(id);
+    this.#messages?.disconnect();
     for (const chat of this.#chats.values()) {
       if (chat.cli !== null) { try { chat.cli.close(); } catch { /* the tab is gone already */ } }
     }
@@ -1131,17 +1282,79 @@ export class OutsideChatHost {
     return chat;
   }
 
+  #retireForMessages(chat: LiveChat, engine: OutsideAgentEngine) {
+    chat.engine = null; // No more events, permission answers or background turns from this engine.
+    chat.stored.permissionMode = "default";
+    delete chat.stored.commands;
+    delete chat.stored.mode;
+    chat.retiring = engine.stopForMessages?.().catch(() => "unconfirmed" as const) ?? Promise.resolve("unconfirmed");
+    return chat.retiring;
+  }
+
+  #limitClaude(chat: LiveChat, engine: OutsideAgentEngine) {
+    const id = chat.stored.sessionId, turn = chat.turn;
+    if (!turn || chat.engine !== engine || !this.messageTurn(id) || chatWallet.state(id) !== "messages") throw new Error(restartFailed);
+    const session = engine.agentSessionId;
+    const exited = this.#retireForMessages(chat, engine);
+    const current = () => !this.#disposed && this.#chats.get(id) === chat && chat.turn === turn && !turn.stopRequested &&
+      !!session && session === chat.stored.agentSessionId && chatWallet.state(id) === "messages";
+    let next: Continuation | undefined;
+    return {
+      current,
+      resume(content: string, allowed: ShareAllowed) { next = { content, allowed }; },
+      finish: () => {
+        void exited.then(exit => {
+          if (chat.turn !== turn || this.#disposed) return;
+          if (exit !== "unconfirmed") delete chat.retiring;
+          if (exit !== "stopped" || !current() || !next?.allowed(false)) {
+            this.#messages?.close(id);
+            this.#finishTurn(chat, "failed", restartFailed);
+            return;
+          }
+          this.#finishTurn(chat, "completed");
+          const failed = () => {
+            this.#messages?.close(id);
+            chat.stored.note = restartFailed;
+            this.#pushSessions();
+          };
+          void this.prompt({ sessionId: id, operationId: randomUUID(), clientMessageId: randomUUID(),
+            content: "Continue the Messages conversation." }, undefined, undefined, next)
+            .then(result => { if (!result.accepted) failed(); }, failed);
+        });
+      },
+    };
+  }
+
   #engineFor(chat: LiveChat): OutsideAgentEngine {
+    const limited = chatWallet.state(chat.stored.sessionId) === "messages";
+    if (limited && chat.stored.harness !== "claude-code") throw new Error(sendOnce);
+    if (this.#disposed || chat.retiring || (limited && chat.engine && !chat.limited)) throw new Error(restartFailed);
     if (chat.engine !== null) return chat.engine;
-    const engine = this.#options.engine({ sessionId: chat.stored.sessionId, harness: chat.stored.harness, cwd: chat.stored.cwd,
+    chat.limited = limited;
+    const engine: OutsideAgentEngine = this.#options.engine({ sessionId: chat.stored.sessionId, harness: chat.stored.harness, cwd: chat.stored.cwd,
       agentSessionId: chat.stored.agentSessionId,
+      review: {
+        notice: text => {
+          // A failed active turn has its own error. The model picker
+          // can start the process before there is a turn to report it.
+          if (chat.engine !== engine || (chat.limited && chat.turn)) return;
+          chat.stored.note = text;
+          this.#pushSessions();
+        },
+        limitClaude: () => this.#limitClaude(chat, engine),
+      },
       ...(chat.stored.rewind != null ? { rewind: chat.stored.rewind } : {}) });
     engine.onEvent(event => this.#onEngineEvent(chat, engine, event));
-    engine.setChoice(chat.stored.pick ?? null);
+    // The usual model can come from settings that a restricted launch
+    // must ignore. Carry the prior selection across that boundary.
+    const { pick, pickPending, model, effort } = chat.stored;
+    engine.setChoice(limited && !pickPending
+      ? {model: pick?.model ?? model, effort: pick?.effort ?? effort ?? null}
+      : pick ?? null);
     if (this.#options.timeline && hasChatMode(chat.stored.harness)) {
-      engine.setPermissionMode?.(validMode(chat.stored.permissionMode) ? chat.stored.permissionMode : "default");
+      engine.setPermissionMode?.(!limited && validMode(chat.stored.permissionMode) ? chat.stored.permissionMode : "default");
     }
-    if (this.#options.timeline && chat.stored.mode !== undefined) engine.setMode?.(chat.stored.mode);
+    if (!limited && this.#options.timeline && chat.stored.mode !== undefined) engine.setMode?.(chat.stored.mode);
     chat.engine = engine;
     return engine;
   }
@@ -1297,31 +1510,11 @@ export class OutsideChatHost {
       }
       case "permission": {
         if (turn === null) { engine.answer(event.askId, "deny"); return; }
-        const pendingId = `${PENDING_PREFIX}${randomUUID()}`;
-        const claudeFile = this.#options.timeline && chat.stored.harness === "claude-code" && (event.toolName === "Write" || event.toolName === "Edit");
-        const target = claudeFile ? writeTarget(chat.stored.cwd, event.input) : {};
-        const knownTarget = target.existingWriteTarget || target.fileWritePreview?.kind === "missing";
-        const permission: PendingPermission = {
-          pendingId, sessionId: chat.stored.sessionId, requestId: event.callId ?? event.askId,
-          ...(event.callId !== undefined ? { callId: event.callId } : {}),
-          operationId: turn.operationId, clientMessageId: turn.clientMessageId, turnId: turn.turnId,
-          toolName: event.toolName, permissions: [],
-          ...(this.#options.timeline && event.allowsChatScope && (!claudeFile || knownTarget) ? { allowsChatScope: true } : {}),
-          ...(event.onceOnly ? { onceOnly: true } : {}),
-          ...(event.cannotAllow ? { cannotAllow: true } : {}),
-          ...(event.toolName === "Write" ? target : {}),
-          ...(event.input !== undefined ? { input: event.input } : {}),
-          // A plan to approve (Claude Code's ExitPlanMode): the sheet shows it and approves exactly it.
-          ...(event.toolName === "ExitPlanMode" && isPlanInput(event.input) ? { planContent: event.input.plan } : {}),
-          ...(event.reason !== undefined ? { reason: event.reason } : {}),
-        };
-        chat.asks.set(event.askId, pendingId);
-        turn.builder?.ask(event.askId, event.toolName, event.callId);
-        this.#pending.set(pendingId, { sessionId: chat.stored.sessionId, askId: event.askId, permission });
-        turn.permissionIds.add(pendingId);
-        turn.phase = "awaiting_user";
-        this.#pushTurnState(chat);
-        this.#options.push({ kind: "permission-request", permission });
+        if (event.onceOnly && this.marketChat(chat.stored.sessionId)?.mode === "plan") {
+          engine.answer(event.askId, "deny", IN_PLAN);
+          return;
+        }
+        this.#showPermission(chat, turn, event);
         return;
       }
       case "permission_closed": {
@@ -1361,6 +1554,7 @@ export class OutsideChatHost {
         this.#finishTurn(chat, event.status, event.error, event.authRequired ? "auth" : undefined);
         return;
       case "exited": {
+        if (chat.limited) this.#messages?.close(chat.stored.sessionId);
         chat.engine = null;
         const live = chat.turn;
         const stopped = `${agentLabel(chat.stored.harness)} stopped.`;
@@ -1420,10 +1614,51 @@ export class OutsideChatHost {
     return `${chat.turn?.turnId ?? "turn"}:${engineMessageId}`.slice(0, 200);
   }
 
+  #showPermission(chat: LiveChat, turn: LiveTurn, event: Extract<OutsideAgentEvent, { type: "permission" }>,
+    finish?: (yes: boolean) => void): void {
+    const pendingId = `${PENDING_PREFIX}${randomUUID()}`;
+    const claudeFile = this.#options.timeline && chat.stored.harness === "claude-code" && (event.toolName === "Write" || event.toolName === "Edit");
+    const target = claudeFile ? writeTarget(chat.stored.cwd, event.input) : {};
+    const knownTarget = target.existingWriteTarget || target.fileWritePreview?.kind === "missing";
+    const permission: PendingPermission = {
+      pendingId, sessionId: chat.stored.sessionId, requestId: event.callId ?? event.askId,
+      ...(event.callId !== undefined ? { callId: event.callId } : {}),
+      operationId: turn.operationId, clientMessageId: turn.clientMessageId, turnId: turn.turnId,
+      toolName: event.toolName, permissions: [],
+      ...(this.#options.timeline && event.allowsChatScope && (!claudeFile || knownTarget) ? { allowsChatScope: true } : {}),
+      ...(event.onceOnly ? { onceOnly: true } : {}),
+      ...(event.cannotAllow ? { cannotAllow: true } : {}),
+      ...(event.toolName === "Write" ? target : {}),
+      ...(event.input !== undefined ? { input: event.input } : {}),
+      // A plan to approve (Claude Code's ExitPlanMode): the sheet shows it and approves exactly it.
+      ...(event.toolName === "ExitPlanMode" && isPlanInput(event.input) ? { planContent: event.input.plan } : {}),
+      ...(event.reason !== undefined ? { reason: event.reason } : {}),
+    };
+    chat.asks.set(event.askId, pendingId);
+    turn.builder?.ask(event.askId, event.toolName, event.callId);
+    this.#pending.set(pendingId, { sessionId: chat.stored.sessionId, askId: event.askId, permission, finish });
+    turn.permissionIds.add(pendingId);
+    turn.phase = "awaiting_user";
+    this.#pushTurnState(chat);
+    if (event.onceOnly && !finish) {
+      const signal = chatWallet.card(permission.sessionId);
+      const cancel = () => {
+        this.respondPermission(pendingId, { behavior: "deny" });
+        this.#closePending(pendingId);
+      };
+      if (signal.aborted) return cancel();
+      signal.addEventListener("abort", cancel, { once: true });
+      this.#pending.get(pendingId)!.unwatch = () => signal.removeEventListener("abort", cancel);
+    }
+    this.#options.push({ kind: "permission-request", permission });
+  }
+
   #closePending(pendingId: string, decision: PermissionDecisionPayload = { behavior: "deny" }): void {
     const pending = this.#pending.get(pendingId);
     if (pending === undefined) return;
     this.#pending.delete(pendingId);
+    pending.unwatch?.();
+    pending.finish?.(decision.behavior === "allow");
     const chat = this.#chats.get(pending.sessionId);
     if (chat !== undefined) {
       chat.asks.delete(pending.askId);
@@ -1606,6 +1841,7 @@ export class OutsideChatHost {
     const oldest = [...this.#chats.values()].filter(chat => chat.turn === null && chat.engine === null)
       .sort((a, b) => a.stored.lastActiveAt.localeCompare(b.stored.lastActiveAt));
     for (const chat of oldest.slice(0, this.#chats.size - MAX_CHATS)) {
+      this.#messages?.close(chat.stored.sessionId);
       this.#catalogs.delete(chat.stored.sessionId);
       this.#chats.delete(chat.stored.sessionId);
     }
@@ -1649,17 +1885,19 @@ export class OutsideChatHost {
     this.#saveTimer.unref?.();
   }
 
-  #flush(): void {
+  #flush(durable = false): boolean {
     const path = this.#options.storePath;
-    if (path === null) return;
+    if (path === null) return true;
     if (this.#saveTimer !== null) { clearTimeout(this.#saveTimer); this.#saveTimer = null; }
     try {
       const temp = `${path}.${process.pid}.tmp`;
-      writeFileSync(temp, JSON.stringify({ version: 1, chats: [...this.#chats.values()].map(chat => chat.stored) }), { mode: 0o600 });
+      writeFileSync(temp, JSON.stringify({ version: 1, chats: [...this.#chats.values()].map(chat => chat.stored) }), { mode: 0o600, flush: durable });
       chmodSync(temp, 0o600);
       renameSync(temp, path);
+      return true;
     } catch (error) {
       this.#options.log?.(`outside chat: could not save the chats: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
   }
 }

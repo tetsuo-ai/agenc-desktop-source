@@ -2,6 +2,7 @@
 import { LAUNCH_SNAPSHOT } from "./launchSnapshot.js";
 // Then what only Market may read, before anything can start a program.
 import "./marketRpcVariable.js";
+import { openChatWallet } from "./chatWallet.js";
 import { macLock } from "./macEarlyLock.js";
 import { startTimes } from "./startTimes.js";
 import { guardConsole, redactForLog } from "./logRedaction.js";
@@ -42,6 +43,10 @@ import { MEDIA_SCHEME, mediaHandler } from "./mediaProtocol.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { keepPageToItsFolder } from "./shellFiles.js";
 import { DaemonBridge } from "./daemon.js";
+import { idleAvailable, idleEngine } from "./idleEngine.js";
+import { messageSessions } from "./messageSessions.js";
+import { messagesQuit, registerMessages } from "./messages/window.js";
+declare const __ARC_PINS__: import("./messages/process.js").Pins | null;
 import { registerIpc } from "./ipc.js";
 import { registerLegalNoticesIpc } from "./legalNotices.js";
 import { clearPreviousHolds } from "./market/updateHandover.js";
@@ -214,9 +219,13 @@ const customAgents = outsideAgents !== null && process.env.AGENC_DESKTOP_TIMELIN
 // The Agent list's sign-in markers and its Sign in: only with both switches on.
 const pickSignIn = outsideAgents !== null && process.env.AGENC_DESKTOP_TIMELINE === "1"
   ? createPickSignIn(outsideAgents, { ended: harness => { void outsideChats?.afterSignIn(harness); } }) : null;
+// The connected chats restore their own permission marks as they load.
+const gotLock = macLock ?? app.requestSingleInstanceLock();
+if (gotLock) openChatWallet(desktopUserDataPath, bridge.snapshot.agencHome);
 const outsideChats = outsideAgents !== null ? createOutsideChatHost(outsideAgents, pickSignIn,
   // Read when a Pi chat starts a turn, after marketConnections below exists.
   () => marketConnections?.isConnected("pi") === true) : null;
+browserMcp.setMarketChats(session => outsideChats?.marketChat(session) ?? bridge.marketChat(session));
 // "Connect your agent": the person's own Claude Code or Codex, in its own app, uses Market through this Desktop.
 const marketConnections = (outsideAgents !== null || (process.platform === "win32" && process.env.AGENC_DESKTOP_OUTSIDE_AGENTS === "1")) ? createMarketConnections({ browserMcp, marketHost }) : null;
 if (process.platform !== "win32") {
@@ -252,6 +261,7 @@ let paidJobQuit: PaidJobQuit | null = null;
 function stayOpenAfterAll(): boolean {
   if (paidJobQuit?.stayOpen() !== true) return false;
   desktopQuitting = false;
+  messagesQuit(false);
   return true;
 }
 
@@ -508,7 +518,6 @@ function buildMenu(shortcuts?: MenuShortcuts): Menu {
   );
 }
 
-const gotLock = macLock ?? app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
@@ -543,6 +552,34 @@ if (!gotLock) {
     }
     configureSystemHostResolver(app, process.platform);
     keepPageToItsFolder(session.defaultSession, shellUrl);
+    if (typeof __ARC_PINS__ !== "undefined" && __ARC_PINS__) {
+      const policy = messageSessions({
+        info: id => bridge.messageInfo(id), turn: id => bridge.messageTurn(id),
+        ...(process.platform === "linux" || process.platform === "darwin" ? {
+          limitCore: (id, signal, callId) => bridge.limitCore(id, signal, callId), coreReady: id => bridge.coreReady(id),
+          handingOver: id => bridge.handingOver(id),
+          revokeCore: id => bridge.revokeMessageTools(id),
+        } : {}),
+      }, outsideChats ? {
+        info: id => outsideChats.messageInfo(id), turn: id => outsideChats.messageTurn(id),
+        goal: id => outsideChats.messageGoal(id),
+        display: (id, text, paused) => outsideChats.showMessageReply(id, text, paused),
+      } : undefined, idleEngine, idleAvailable, (sessionId, text) =>
+        sendToMainWindow("agenc:event", { kind: "message-reply", sessionId, text, idlePaused: true }));
+      const host = registerMessages(__ARC_PINS__, () => mainWindow, bridge.whisper, desktopControl, policy, marketHost);
+      if (host) {
+        policy.bind(id => host.close(id), (id, owner) => host.starting(id, owner));
+        bridge.setMessagesControls(policy.core);
+        if (process.platform !== "win32") bridge.setMessageToolConfig((sessionId, cwd) => {
+          const owner = mainWindow;
+          if (!owner || owner.isDestroyed()) throw new Error("Messages are unavailable.");
+          return browserMcp.messageConfig({ sessionId, cwd, windowId: owner.id }, dispatch =>
+            !desktopQuitting && mainWindow === owner && !owner.isDestroyed() && bridge.messageToolsActive(sessionId, dispatch));
+        }, id => browserMcp.revokeMessages(id), () => host.enabled?.() === true);
+        outsideChats?.setMessagesControls(policy.outside);
+      }
+      browserMcp.setMessageHost(host);
+    }
     protocol.handle(MEDIA_SCHEME.scheme, mediaHandler(mediaKey, mediaFiles, resolvePluginLogo));
     // BrowserWindow's `icon` is ignored on macOS. Keep the running Dock icon
     // legible in both native appearances and cover electron-vite development,
@@ -786,6 +823,7 @@ if (!gotLock) {
   const quitting = createPaidJobQuit({
     hideWindows: () => {
       for (const window of BrowserWindow.getAllWindows()) window.hide();
+      messagesQuit(true);
     },
     finishPaidJobs: (waiting, cancelled) => marketHost.finishPaidJobs(waiting, cancelled),
     notify: (onClick) => electronMarketNoticePort()?.show(EARNING_WORDS.quitTitle, EARNING_WORDS.quitBody, onClick),
@@ -793,6 +831,7 @@ if (!gotLock) {
     resume: () => marketHost.resumeAfterQuit(),
     show: () => {
       desktopQuitting = false;
+      messagesQuit(false);
       if (mainWindow === null || mainWindow.isDestroyed()) {
         void createWindow();
         return;

@@ -20,6 +20,8 @@
   border-bottom: 1px solid var(--border);
 }
 .market-post-list .market-service-main { flex: 1 1 220px; }
+.market-post-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.market-post-title .market-warn { font-size: 12px; font-weight: 500; }
 .market-post-list .market-details p { white-space: pre-wrap; }
 .market-post-list .market-actions, .market-post .market-actions { flex-wrap: wrap; }
 .market-post-list > button { justify-self: start; white-space: normal; max-width: 100%; }

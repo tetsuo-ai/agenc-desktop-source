@@ -1,5 +1,7 @@
 import type { SessionMcpServerConfig } from "../vendor/agenc-sdk/protocol.js";
 import { routineRunIsActive } from "../shared/routines.js";
+import { cleanFailureLine, redactForLog } from "./logRedaction.js";
+import { MESSAGE_SERVER } from "./messageToolNames.js";
 
 export type DesktopToolConfigProvider = (sessionId: string, cwd: string,
   routineRun?: { readonly routineId: string; readonly runId: string }) => SessionMcpServerConfig | Promise<SessionMcpServerConfig>;
@@ -8,7 +10,7 @@ const REATTACH_AFTER_MS = 60 * 60 * 1000;
 /**
  * Carries the Core failure as `cause` so the prompt path can tell a cold session
  * from a broken endpoint. The message stays fixed: attachment failures can quote
- * the private endpoint credential and must never reach the user or the log.
+ * a credential. Only the redacted reason belongs in the log.
  */
 export class DesktopToolAttachError extends Error {
   constructor(message: string, override readonly cause: unknown) { super(message); this.name = "DesktopToolAttachError"; }
@@ -88,6 +90,14 @@ export class DesktopToolBindings {
     }
     this.#scheduleExpiry();
   }
+  forget(sessionId: string, liveId: string) {
+    const key = JSON.stringify([sessionId, liveId, undefined]);
+    this.#bound.delete(key);
+    this.#pending.delete(key);
+    this.#attachedServers.delete(liveId);
+    this.#attachedServers.delete(sessionId);
+    this.#attachedLive.delete(liveId);
+  }
   /**
    * The name of the server this app attached to a live chat (not a routine
    * run) on the current daemon connection, or undefined when it attached none.
@@ -105,7 +115,7 @@ export class DesktopToolBindings {
   }
   async attach(sessionId: string, liveId: string, cwd: string | null,
     attach: (config: SessionMcpServerConfig) => Promise<unknown>,
-    routineRun?: { readonly routineId: string; readonly runId: string }): Promise<void> {
+    routineRun?: { readonly routineId: string; readonly runId: string }, messageCount = 5): Promise<void> {
     if (!this.#provider) return;
     const key = JSON.stringify([sessionId, liveId, routineRun]);
     this.#scheduleExpiry();
@@ -118,28 +128,36 @@ export class DesktopToolBindings {
     const provider = this.#provider;
     const routineBinding = routineRun ? { sessionId, routineId: routineRun.routineId, runId: routineRun.runId } : undefined;
     if (routineBinding) this.#routineBindings.set(key, routineBinding);
-    const pending = (async () => {
-      let serverName = "";
+    const current = (): boolean => generation === this.#generation && this.#pending.get(key) === pending;
+    const pending: Promise<void> = (async () => {
+      let config: SessionMcpServerConfig | undefined;
       try {
-        const config = await (routineRun ? provider(sessionId, cwd, routineRun) : provider(sessionId, cwd));
-        if (generation !== this.#generation) throw new Error("Desktop window changed during setup.");
+        config = await (routineRun ? provider(sessionId, cwd, routineRun) : provider(sessionId, cwd));
+        if (!current()) throw new Error("Desktop window changed during setup.");
         if (routineBinding && this.#routineBindings.get(key) !== routineBinding) throw new Error("Routine run ended during setup.");
-        const result = await attach(config) as { success?: unknown; sessionId?: unknown; serverName?: unknown; toolCount?: unknown } | null;
+        const result = await attach(config) as { success?: unknown; sessionId?: unknown; serverName?: unknown; toolCount?: unknown; error?: unknown } | null;
         if (!result || result.success !== true || result.sessionId !== liveId || result.serverName !== config.name ||
-          typeof result.toolCount !== "number" || result.toolCount < 1) throw new Error("Attachment was not acknowledged.");
-        serverName = config.name;
+          typeof result.toolCount !== "number" || result.toolCount < 1 ||
+          (config.name === MESSAGE_SERVER && result.toolCount !== messageCount))
+          throw new Error(typeof result?.error === "string" && result.error ? result.error : "Attachment was not acknowledged.");
       }
       catch (cause) {
         if (routineBinding && this.#routineBindings.get(key) === routineBinding) this.#routineBindings.delete(key);
+        let detail = cause instanceof Error ? cause.message : String(cause);
+        for (const value of Object.values(config?.headers ?? {})) {
+          const secret = value.replace(/^Bearer\s+/i, "");
+          if (secret) detail = detail.replaceAll(secret, "[redacted]");
+        }
+        console.warn(cleanFailureLine(redactForLog(`[desktop-tools] Could not attach ${config?.name ?? "tools"}. ${detail}`)));
         throw new DesktopToolAttachError("Desktop tools could not connect to this session. This feature requires Core with authenticated session-local MCP support. No message was sent.", cause);
       }
-      if (generation !== this.#generation) throw new Error("Desktop tool connection changed during setup. No message was sent.");
+      if (!current()) throw new Error("Desktop tool connection changed during setup. No message was sent.");
       if (routineBinding && this.#routineBindings.get(key) !== routineBinding) throw new Error("Routine run ended during setup. No message was sent.");
       this.#bound.set(key, Date.now());
       if (!routineRun) {
         // Core's permission requests name the chat by its durable session id,
         // not the live id the attachment answered for: keep the server under both.
-        this.#attachedServers.set(liveId, serverName); this.#attachedServers.set(sessionId, serverName);
+        this.#attachedServers.set(liveId, config.name); this.#attachedServers.set(sessionId, config.name);
         // A renewal (REATTACH_AFTER_MS) of a live session attached on this connection finds the same runtime.
         if (!this.#attachedLive.has(liveId)) this.#reloads.set(sessionId, ++this.#attachments);
         this.#attachedLive.add(liveId);

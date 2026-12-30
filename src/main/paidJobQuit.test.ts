@@ -3,6 +3,10 @@
  * windows go at once, the teardown (which shuts down Core's daemon) waits for
  * the job, one notification says so, and opening the app again keeps it open.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import { createPaidJobQuit, endWithSystem } from "./paidJobQuit.js";
@@ -223,4 +227,74 @@ describe("quitting while an agent may be doing a paid job", () => {
     await settle();
     expect(seen).toEqual(["daemon stopped, app exits"]);
   });
+});
+
+it("rests Messages from the quit until the app opens again, by its notice or in any other way", async () => {
+  const index = readFileSync(join(import.meta.dirname, "index.ts"), "utf8");
+  const part = (start: string, end: string): string => {
+    const at = index.indexOf(start);
+    expect(at, start).toBeGreaterThan(-1);
+    return index.slice(at, index.indexOf(end, at) + end.length);
+  };
+  // The app's own lines, run with parts that only write down what they are told.
+  const { code } = transformSync(
+    `(createPaidJobQuit, BrowserWindow, mainWindow, marketHost, messagesQuit, electronMarketNoticePort, tearDown) => {
+      const EARNING_WORDS = {}, createWindow = () => { throw Error("a second window"); };
+      let desktopQuitting = false, paidJobQuit = null;
+      ${part("function stayOpenAfterAll()", "\n}\n")}
+      ${part("const quitting = createPaidJobQuit({", "\n  });\n")}
+      paidJobQuit = quitting;
+      return { quit: quitting.quit, stayOpenAfterAll };
+    }`,
+    { loader: "ts" },
+  );
+  const seen: string[] = [];
+  let click = (): void => undefined;
+  let jobDone = (): void => undefined;
+  const window = {
+    hide: () => seen.push("hidden"),
+    show: () => seen.push("shown"),
+    focus: () => undefined,
+    isDestroyed: () => false,
+  };
+  const app = (0, eval)(code)(
+    createPaidJobQuit,
+    { getAllWindows: () => [window] },
+    window,
+    {
+      finishPaidJobs: (waiting: () => void) => {
+        waiting();
+        return new Promise<void>((resolve) => {
+          jobDone = resolve;
+        });
+      },
+      resumeAfterQuit: () => undefined,
+    },
+    (on: boolean) => seen.push(on ? "Messages rests" : "Messages wakes"),
+    () => ({
+      show: (_title: string, _body: string, onClick: () => void) => {
+        click = onClick;
+      },
+    }),
+    () => seen.push("app exits"),
+  ) as { quit: () => void; stayOpenAfterAll: () => boolean };
+  // The app is opened while no quit waits.
+  expect(app.stayOpenAfterAll()).toBe(false);
+  expect(seen).toEqual([]);
+  app.quit();
+  await settle();
+  expect(seen.splice(0)).toEqual(["hidden", "Messages rests"]);
+  click();
+  expect(seen.splice(0)).toEqual(["Messages wakes", "shown"]);
+  app.quit();
+  await settle();
+  expect(seen.splice(0)).toEqual(["hidden", "Messages rests"]);
+  expect(app.stayOpenAfterAll()).toBe(true);
+  expect(seen.splice(0)).toEqual(["Messages wakes"]);
+  // Nobody comes back: it rests until the app goes.
+  app.quit();
+  await settle();
+  jobDone();
+  await settle();
+  expect(seen).toEqual(["hidden", "Messages rests", "app exits"]);
 });

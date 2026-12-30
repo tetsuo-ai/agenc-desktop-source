@@ -212,3 +212,13 @@ describe("a chat's Desktop tools after the app relaunches", () => {
     expect(sent().at(-1)).toBe(`Desktop tools this chat has loaded: ${find}, ${post}.\n\nAnd now?`);
   });
 });
+
+it("omits both remembered Messages tools after relaunch with agent access off", async () => {
+  await bridge.createSession(options);
+  await promptLoading("Find a translation", [
+    { toolName: "system.searchTools", input: { select: [find, "desktop_messages_*"] } },
+  ]);
+  await relaunch();
+  await prompt("Continue");
+  expect(sent()).toEqual([`Desktop tools this chat has loaded: ${find}.\n\nContinue`]);
+});

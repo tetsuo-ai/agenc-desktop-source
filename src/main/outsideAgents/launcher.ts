@@ -16,6 +16,9 @@
  * CLI exiting or the app quitting revokes the bearer and removes the folder.
  */
 
+import { chatWallet, LOST, NO_COMMANDS, SEND_ONLY } from "../chatWallet.js";
+import { messagesProcess, restrictedArgs, restrictedEnv, sendOnce } from "./claudeMessages.js";
+import type { MessageCaller } from "../messages/agentTools.js";
 import { OPENCODE_CONFIG_CONTENT_ENV, dshPermissionPatch, opencodePermissionEnv, piPermissionLaunch } from "./agentPermissions.js";
 import {stageWindowsBridge,windowsBridge,windowsCommand} from "./windowsHarness.js";
 import { codexMarketToolApprovals } from "./chat/marketToolAsk.js";
@@ -23,6 +26,7 @@ import { readCliPlanWindows, type PlanCommandAgent } from "./cliPlanWindows.js";
 import { privateHermesEnv, type PrivateHermes } from "./privateHermes.js";
 import { readSignInState, type CheckedAgent, type SignInState } from "./signInState.js";
 import { spawnPiped } from "./pipedProcess.js";
+import { withoutWalletKeys } from "./walletKeys.js";
 export { spawnPiped } from "./pipedProcess.js";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, sep } from "node:path";
@@ -33,7 +37,7 @@ import type { ClaudeProjectSettings } from "./projectSettings.js";
 import type { TerminalLogin } from "./signIn.js";
 import type { TerminalInfo, TerminalProgram } from "../terminal.js";
 import {
-  acpMcpServers, BRIDGE_SOCKET_ENV, BRIDGE_TOKEN_ENV, buildHarnessLaunch, chatArgs, chatServerNames, type ChatServerNames, HARNESSES, isAcpHarness, PERMISSION_TOKEN_ENV, resumeArgs,
+  acpMcpServers, BRIDGE_SOCKET_ENV, BRIDGE_TOKEN_ENV, buildHarnessLaunch, chatArgs, chatServerNames, type ChatServerNames, HARNESSES, isAcpHarness, messagesWall, PERMISSION_TOKEN_ENV, resumeArgs,
   type BridgeCommand, type HarnessDetection, type HarnessId,
 } from "./harnesses.js";
 import { antigravityKeyEnv, antigravityUnavailable, type GeminiKeySource } from "./antigravityKey.js";
@@ -42,8 +46,10 @@ import {
   ownChatFolder, seatbeltCommand, type ConfinementPlan,
 } from "./confinement.js";
 
+export type ChatReview = Pick<MessageCaller, "limitClaude" | "notice">;
+
 export interface OutsideAgentLauncherDeps {
-  readonly marketOnlyBinding: (options: { label: string; market: MarketToolHost; chatSession?: string }) => MarketOnlyBindingHandle;
+  readonly marketOnlyBinding: (options: ChatReview & { messagesOnly?: { stop: () => void }; label: string; market: MarketToolHost; chatSession?: string; nativeChat?: string; canShare?: () => boolean }) => MarketOnlyBindingHandle;
   /** Claude Code chats only: the binding for its permission prompt tool. */
   readonly permissionBinding?: (options: { label: string; ask: PermissionPromptHandler }) => MarketOnlyBindingHandle;
   /** Starts a chat's CLI with pipes (no terminal). Default: node's spawn. Tests replace it. */
@@ -176,16 +182,16 @@ export class OutsideAgentLauncher {
    * CLI's documented resume options. `onEnd` runs once, when the tab ends.
    */
   async openConversation(request: {
-    harness: HarnessId; windowId: number; cwd: string; onEnd: () => void;
+    harness: HarnessId; windowId: number; cwd: string; onEnd: () => void; chat?: string;
   } & ({ agentSessionId: string; model?: string | null; effort?: string | null } | { login: TerminalLogin })): Promise<OutsideAgentLaunch & { readonly close: () => void }> {
     const target = "login" in request ? { login: request.login } : { extraArgs: resumeArgs(request.harness, {
       agentSessionId: request.agentSessionId, model: request.model ?? null, effort: request.effort ?? null, walled: this.#walled() }) };
-    const launched = await this.launch({ harness: request.harness, windowId: request.windowId, cwd: request.cwd, ...target, onEnd: request.onEnd });
+    const launched = await this.launch({ harness: request.harness, windowId: request.windowId, cwd: request.cwd, chat: request.chat, ...target, onEnd: request.onEnd });
     const kill = this.deps.killProgram;
     return { ...launched, close: () => { if (kill !== undefined) kill(launched.terminal.id); else throw new Error("This tab cannot be closed from here."); } };
   }
 
-  async launch(request: { harness: HarnessId; windowId: number; cwd: string; extraArgs?: readonly string[]; login?: TerminalLogin; onEnd?: () => void }): Promise<OutsideAgentLaunch> {
+  async launch(request: { chat?: string; harness: HarnessId; windowId: number; cwd: string; extraArgs?: readonly string[]; login?: TerminalLogin; onEnd?: () => void }): Promise<OutsideAgentLaunch> {
     const platform = this.deps.platform ?? process.platform;
     const spec = HARNESSES[request.harness];
     if (spec === undefined) throw new Error("Unknown agent.");
@@ -196,6 +202,8 @@ export class OutsideAgentLauncher {
     const confine = this.deps.unconfinedForTests === true ? null
       : (this.deps.confinementToolForTests ?? confinementAvailable)(platform);
     if (confine !== null && !confine.ok) throw new Error(confine.reason);
+    // An interactive CLI can never enforce the five-tool limit.
+    if (request.chat && chatWallet.refused(request.chat, "wallet")) throw new Error(NO_COMMANDS);
     if (request.harness === "dsh") throw new Error("Open DeepSeek Harness from the Agent menu in a chat.");
     // Its own login (setup) runs no chat. Its conversation screen would run in the person's own gateway: a chat's home
     // and gateway are Desktop's, and open in the chat only.
@@ -206,7 +214,7 @@ export class OutsideAgentLauncher {
     const geminiEnv = request.harness === "antigravity" ? antigravityKeyEnv(this.deps.geminiKey) : {};
 
     const login = request.login;
-    const binding = login ? null : this.deps.marketOnlyBinding({ label: spec.id, market: { agentConnection: this.deps.harnessConnection(request.harness, "terminal", cwd) } });
+    const binding = login ? null : this.deps.marketOnlyBinding({ label: spec.id, nativeChat: request.chat, market: { agentConnection: this.deps.harnessConnection(request.harness, "terminal", cwd) } });
     let proxy: Awaited<ReturnType<typeof windowsBridge>> | undefined;
     let configDir: string | null = null;
     try {
@@ -242,7 +250,9 @@ export class OutsideAgentLauncher {
       }
       for (const file of files) writePrivate(join(configDir, file.name), file.content);
       if (platform === "win32" && binding) proxy = await windowsBridge(cwd,spec.id,binding,[]);
-      const env = { ...outsideAgentEnv(this.deps.baseEnv(), request.harness), ...geminiEnv, ...login?.env, ...ownTerminalServers(configDir),
+      const agentEnv: Record<string, string> = { ...outsideAgentEnv(this.deps.baseEnv(), request.harness), ...geminiEnv, ...login?.env };
+      withoutWalletKeys(agentEnv, request.chat);
+      const env = { ...agentEnv, ...ownTerminalServers(configDir),
         ...(binding ? { [BRIDGE_SOCKET_ENV]: proxy?.socketPath ?? binding.socketPath, [BRIDGE_TOKEN_ENV]: binding.token } : {}) };
       const onEnd = request.onEnd;
       const live: Live = { binding, extra: [], configDir, ended: false, stops: proxy ? [proxy.stop] : [] };
@@ -273,10 +283,11 @@ export class OutsideAgentLauncher {
   /**
    * Starts the CLI as a chat's agent: the same confinement, bridge and
    * private folder as a terminal launch, with pipes instead of a terminal.
-   * Claude Code also gets Desktop's permission prompt tool, answered by
+   * Ordinary Claude Code also gets Desktop's permission prompt tool, answered by
    * `permission`. The bindings and the folder go when the process ends.
    */
   async spawnChat(request: {
+    review?: ChatReview;
     harness: HarnessId; cwd: string; chatPlan?: boolean; resume?: string | null; permission?: PermissionPromptHandler;
     /** Claude Code, rollback: resume only up to this message, as a new session. */
     resumeAt?: string | null;
@@ -304,13 +315,32 @@ export class OutsideAgentLauncher {
     const confine = this.deps.unconfinedForTests === true ? null
       : (this.deps.confinementToolForTests ?? confinementAvailable)(platform);
     if (confine !== null && !confine.ok) throw new Error(confine.reason);
+    const protectedNow = () => messagesWall(request.harness, platform, this.deps.userDataPath);
+    const mark = request.chat ? chatWallet.state(request.chat) : undefined;
+    if (mark === "lost" || mark === "unavailable") throw new Error(LOST);
+    const limited = mark === "messages";
+    if (limited && request.harness !== "claude-code") throw new Error(sendOnce);
+    const eligible = request.harness === "claude-code" && !!request.chat && !!confine && protectedNow();
+    if (limited && !eligible) throw new Error(SEND_ONLY);
     const hermes = request.harness === "hermes" ? this.#hermesRun(request.chat) : null;
     const geminiEnv = request.harness === "antigravity" ? antigravityKeyEnv(this.deps.geminiKey) : {};
-    const wantsPermission = request.harness === "claude-code" && request.permission !== undefined;
+    const wantsPermission = !limited && request.harness === "claude-code" && request.permission !== undefined;
     if (wantsPermission && this.deps.permissionBinding === undefined) throw new Error("Desktop cannot ask for Claude Code's permissions here.");
 
+    // A binding exists before spawn. Only this process, after the wall
+    // was applied and until teardown, can receive another person's words.
+    let guard: ReturnType<typeof messagesProcess> | undefined;
+    let active = false;
+    const valid = () => active && protectedNow();
+    const baseEnv = this.deps.baseEnv(request.harness);
+    const agentEnv = { ...outsideAgentEnv(baseEnv, request.harness), ...geminiEnv };
+    const keyless = withoutWalletKeys(agentEnv, request.chat);
+    const limitClaude = keyless ? request.review?.limitClaude : undefined;
     // The chat's own id: each Market card this agent's calls raise is drawn in that chat (chatCards.ts).
     const binding = this.deps.marketOnlyBinding({ label: spec.id, market: { agentConnection: this.deps.harnessConnection(request.harness, "chat", cwd) },
+      canShare: () => guard?.ready() === true,
+      ...(limited ? { messagesOnly: { stop: () => guard?.fail() } } : {}), notice: request.review?.notice,
+      ...(!limited && eligible && limitClaude ? { limitClaude } : {}),
       ...(typeof request.chat === "string" && request.chat.length > 0 ? { chatSession: request.chat } : {}) });
     const extra: MarketOnlyBindingHandle[] = [];
     let proxy: Awaited<ReturnType<typeof windowsBridge>> | undefined;
@@ -320,11 +350,10 @@ export class OutsideAgentLauncher {
       if (permissionHandle !== null) extra.push(permissionHandle);
       configDir = mkdtempSync(join(this.deps.tmpRoot, "agenc-oa-"));
       chmodSync(configDir, 0o700);
-      const baseEnv = this.deps.baseEnv(request.harness);
       const dshHome = dshHomePath(this.deps.home, baseEnv.DSH_HOME);
       // Claude Code's wall leaves writes open because Claude Code asks before it runs a command. In its bypass mode it
       // asks no one, so that run keeps its writes in the project, its own folders and the temporary folders, as Codex's.
-      const asksNoOne = request.harness === "claude-code" && request.permissionMode === "bypassPermissions";
+      const asksNoOne = !limited && request.harness === "claude-code" && request.permissionMode === "bypassPermissions";
       const plan: ConfinementPlan = {
         harness: request.harness, home: this.deps.home, cwd, userDataPath: this.deps.userDataPath,
         dshHome, controlSocketDir: dirname(binding.socketPath), walletSocketDir: this.deps.walletSocketDir, configDir,
@@ -341,7 +370,7 @@ export class OutsideAgentLauncher {
       // Use its normal home, never a Desktop profile. Only dsh opens the credential store.
       if (request.harness === "dsh" && platform === "linux") mkdirSync(dshHome, { recursive: true, mode: 0o700 });
       const bridge = platform === "win32" ? stageWindowsBridge(configDir,this.deps.bridge()) : this.deps.bridge();
-      const project = request.harness === "claude-code" ? this.deps.projectSettings?.read(cwd) : undefined;
+      const project = !limited && request.harness === "claude-code" ? this.deps.projectSettings?.read(cwd) : undefined;
       const withoutProject = project === undefined || !project.own || project.trusted ? null : project.servers ? "servers" as const : "settings" as const;
       // A Claude Code chat answers its Market tools' asks by server name: new names for every launch (harnesses.ts).
       const serverNames = request.harness === "claude-code" ? (this.deps.chatServerNames ?? chatServerNames)() : undefined;
@@ -352,7 +381,7 @@ export class OutsideAgentLauncher {
         // A Codex chat: the Market card is the one approval for its Market tools (marketToolAsk.ts).
         ...(request.harness === "codex" ? { marketToolApprovals: codexMarketToolApprovals() } : {}) });
       let program: { file: string; args: readonly string[] } = { file: launch.file,
-        args: [...launch.args, ...chatArgs(request.harness, { ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), resume: request.resume ?? null, resumeAt: request.resumeAt ?? null, model: request.model ?? null, effort: request.effort ?? null, ...(request.fast === true ? { fast: true } : {}), version: detection.version,
+        args: limited ? restrictedArgs(request, join(configDir, launch.files[0]!.name)) : [...launch.args, ...chatArgs(request.harness, { ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), resume: request.resume ?? null, resumeAt: request.resumeAt ?? null, model: request.model ?? null, effort: request.effort ?? null, ...(request.fast === true ? { fast: true } : {}), version: detection.version,
           walled: confine !== null && confine.ok,
           ...(withoutProject !== null ? { withoutProject } : {}) })] };
       // Pi asks through Desktop's own extension for every choice but Full access (agentPermissions.ts).
@@ -375,9 +404,8 @@ export class OutsideAgentLauncher {
       }
       for (const file of files) writePrivate(join(configDir, file.name), file.content);
       if (platform === "win32") proxy = await windowsBridge(cwd,spec.id,binding,extra);
-      const agentEnv = { ...outsideAgentEnv(baseEnv, request.harness), ...geminiEnv };
       const env = {
-        ...(hermes !== null ? privateHermesEnv(agentEnv, hermes.home, hermes.wall.runtime, hermes.keyEnv) : agentEnv),
+        ...(limited ? restrictedEnv({ ...agentEnv, HOME: this.deps.home }) : hermes !== null ? privateHermesEnv(agentEnv, hermes.home, hermes.wall.runtime, hermes.keyEnv) : agentEnv),
         // The dsh bridge receives its private connection only in ACP's mcpServers.
         ...(request.harness === "dsh" ? { DSH_HOME: dshHome } : {
           ...ownTerminalServers(configDir),
@@ -389,15 +417,17 @@ export class OutsideAgentLauncher {
         ...(request.harness === "opencode" && request.permissionMode !== undefined
           ? opencodePermissionEnv(request.permissionMode, agentEnv[OPENCODE_CONFIG_CONTENT_ENV]) : {}),
       };
-      const live: Live = { binding, extra, configDir, ended: false, stops: proxy ? [proxy.stop] : [] };
+      const live: Live = { binding, extra, configDir, ended: false, stops: [() => { active = false; }] };
+      if (proxy) live.stops.push(proxy.stop);
       this.#live.add(live);
       let child: AgentProcess;
       try {
         // Hermes Agent's viewer reaches the gateway of its home: Desktop starts that one first, in the same wall.
         if (hermes !== null) {
           const gateway = { file: "/bin/sh", args: ["-c", HERMES_GATEWAY_SCRIPT, detection.path] };
-          const confinedGateway = confine !== null && confine.ok && platform === "darwin"
-            ? seatbeltCommand(plan, gateway, join(configDir, "agenc-outside-agent.sb")) : gateway;
+          const confinedGateway = !confine ? gateway : platform === "darwin"
+            ? seatbeltCommand(plan, gateway, join(configDir, "agenc-outside-agent.sb"))
+            : bubblewrapCommand(plan, gateway, { bwrap: confine.tool });
           await this.#startHermesGateway(live, request.chat!, hermes.home,
             () => (this.deps.spawnPiped ?? spawnPiped)(confinedGateway.file, confinedGateway.args, { cwd, env }));
         }
@@ -408,7 +438,13 @@ export class OutsideAgentLauncher {
         for (const stop of live.stops) stop();
         throw error;
       }
+      active = eligible && keyless && !live.ended && (confinement === "bubblewrap" || confinement === "sandbox-exec");
       child.onExit(() => this.#end(live));
+      if (limited) {
+        guard = messagesProcess(child, serverNames!.market, cwd, request.resumeAt ? null : request.resume ?? null,
+          () => valid() && chatWallet.state(request.chat!) === "messages", request.review?.notice);
+        child = guard.process;
+      }
       this.deps.log?.(`outside agent: chat started ${spec.id} (${confinement})`);
       return { process: child, confinement, ...(serverNames !== undefined ? { marketServerName: serverNames.market } : {}),
         ...(withoutProject !== null ? { projectSettingsOff: true as const } : {}),
@@ -472,8 +508,11 @@ export class OutsideAgentLauncher {
       this.#hermesRuns.delete(chat);
       if (run.removeHome) this.forgetChat(chat);
       ended();
+      // The viewer alone cannot vouch for a replacement gateway.
+      this.#end(live);
     });
     live.stops.push(() => {
+      if (exited) return;
       gateway.closeInput();
       gateway.kill("SIGTERM");
       const force = setTimeout(() => gateway.kill("SIGKILL"), 5_000);
@@ -482,7 +521,7 @@ export class OutsideAgentLauncher {
       host.endRun(home);
     });
     const deadline = Date.now() + (this.deps.hermesGatewayTimeoutMs ?? 60_000);
-    while (!host.gatewayReady(home)) {
+    while (exited || !host.gatewayReady(home)) {
       if (exited || Date.now() > deadline) {
         this.deps.log?.(`outside agent: the Hermes gateway did not start: ${gateway.stderrTail().slice(-400)}`);
         throw new Error("Hermes Agent's service could not start. Try again, or run hermes doctor in your terminal.");

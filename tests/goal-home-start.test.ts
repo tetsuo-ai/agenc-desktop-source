@@ -4,6 +4,7 @@ import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import { composerModesAfterSend, stripModePrefixes } from "../src/renderer/src/components/composerModes.js";
 import { goalStartErrorNotice, goalStartModel, sendGoalStart } from "../src/renderer/src/goalStart.js";
+import { NO_AUTOMATION } from "../src/shared/chatRefusals.js";
 
 // Run App's actual callbacks with in-memory state and IPC. No browser or
 // Electron is needed to exercise asynchronous failure and the next send.
@@ -159,6 +160,7 @@ function goalLifecycleHarness(light: { readonly defaultLightMode?: boolean } = {
   let sessionModes: Readonly<Record<string, readonly string[]>> = { chat: modes };
   const goalRunRef: { current: { runId: string; terminal: boolean } | null } = { current: null };
   const goalStartPendingRef = { current: false };
+  const stateRef: { current: { snapshot: null | { sessions: { sessionId: string; walletOff?: boolean }[] } } } = { current: { snapshot: null } };
   const goalContext = vi.fn(async () => ({ root: "/repo", checks: ["npm test"], blocked: false }));
   const goalStart = vi.fn(async () => ({ runId: "run-1" }));
   const setSessionNotice = vi.fn();
@@ -169,7 +171,7 @@ function goalLifecycleHarness(light: { readonly defaultLightMode?: boolean } = {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText + "\n({ startGoalRun, divertToGoal });";
   const handlers = runInNewContext(code, {
-    settings, settingsRef: { current: settings }, stateRef: { current: { snapshot: null } },
+    settings, settingsRef: { current: settings }, stateRef, NO_AUTOMATION,
     persistedSessionMetaRef: { current: {} }, sessionMetaRef: { current: {} },
     goalNoticeGenerationRef: { current: 0 }, goalStartPendingRef, goalRunRef,
     goalSessionRef: { current: null }, goalCwdRef: { current: null },
@@ -188,7 +190,7 @@ function goalLifecycleHarness(light: { readonly defaultLightMode?: boolean } = {
     window: { localStorage, agenc: { goalContext, goalStart } },
   }) as { divertToGoal: (text: string, cwd: string, inSession?: string) => boolean | undefined };
   return {
-    ...handlers, goalContext, goalStart, goalRunRef, goalStartPendingRef,
+    ...handlers, goalContext, goalStart, goalRunRef, goalStartPendingRef, stateRef,
     setSessionNotice, clearComposer, localStorage,
     modes: () => modes, armGoal: () => { modes = ["goal"]; },
   };
@@ -216,6 +218,20 @@ it("refuses a second Goal during setup and while a run is live, without routing 
   h.goalRunRef.current = { runId: "run-1", terminal: true };
   expect(h.divertToGoal("Explicit new Goal", "/repo", "chat")).toBe(true);
   await vi.waitFor(() => expect(h.goalStart).toHaveBeenCalledTimes(2));
+});
+
+it("refuses a Goal in a chat that talks with other people before it touches the project's folder", async () => {
+  const h = goalLifecycleHarness();
+  h.stateRef.current.snapshot = { sessions: [{ sessionId: "chat", walletOff: true }, { sessionId: "other-chat" }] };
+  expect(h.divertToGoal("Fix the bug", "/repo", "chat")).toBe(false);
+  expect(h.setSessionNotice).toHaveBeenCalledExactlyOnceWith({ tone: "error", text: NO_AUTOMATION });
+  expect(h.goalContext).not.toHaveBeenCalled();
+  expect(h.goalStart).not.toHaveBeenCalled();
+  expect(h.clearComposer).not.toHaveBeenCalled();
+  // The Goal tag stays, so the same words can go to another chat.
+  expect(h.modes()).toEqual(["goal"]);
+  expect(h.divertToGoal("Fix the bug", "/repo", "other-chat")).toBe(true);
+  await vi.waitFor(() => expect(h.goalStart).toHaveBeenCalledTimes(1));
 });
 
 it.each(["context", "dispatch"])("releases Goal admission after %s failure and preserves the draft and selection", async (failure) => {

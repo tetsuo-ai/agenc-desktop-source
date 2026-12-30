@@ -7,6 +7,7 @@
 import type { PaymentOutcome, TransferQuote, TransferRequest } from "../../../../vendor/agenc-wallet/money-operations.js";
 import type { Money, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { BotFailure, type Amount } from "../contract.js";
+import { MESSAGES_WARNING } from "../money-policy.js";
 import { amountOf, refusedWords, sum, words } from "../money.js";
 import { addresses } from "./address.js";
 import { afterChange } from "./bar.js";
@@ -133,11 +134,14 @@ function leaving(app: Pick<App, "config">, quotes: readonly TransferQuote[]): st
     `${sum(parts.filter((part) => part.from === from).flatMap(({ amounts }) => amounts)).map(words).join(" and ")} from ${nameOf(app.config, from)}`).join(", and ");
 }
 
+const restricted = (quote: TransferQuote) => "messages" in quote && quote.messages === true;
+
 /** Everything about one move, from the wallet service's own quote. */
 export function transferLines(app: Pick<App, "config">, quote: TransferQuote): Line[] {
   const name = (address: string) => nameOf(app.config, address);
   const row = (label: string, value: string, tone: Line["tone"] = "plain"): Line => ({ text: `${label.padEnd(10)} ${value}`, hang: 11, tone });
   return [
+    ...(restricted(quote) ? [{ text: MESSAGES_WARNING + " Approving here lifts the bot’s 24-hour limits for this transfer only.", tone: "alarm" as const }] : []),
     row("From", name(quote.payer)),
     // An address gets a row of its own, so that it stands in one piece also on an upright phone.
     ...(name(quote.recipient) === quote.recipient ? [row("To", "this address:"), { text: quote.recipient, tone: "strong" as const }] : [row("To", name(quote.recipient), "strong")]),
@@ -220,7 +224,7 @@ async function transfer(app: App, request: TransferRequest): Promise<string | nu
 async function sendOnce(app: App, secret: string, quote: TransferQuote): Promise<"sent" | "late" | "lost"> {
   if (quote.expiresAt <= app.now()) return "late";
   try {
-    await app.talk.order("owner.run", { secret, method: "wallet.confirmTransfer", params: { id: quote.id } });
+    await app.talk.order("owner.run", { secret, method: "wallet.confirmTransfer", params: { id: quote.id }, ...(restricted(quote) && { liftMessagesLimit: true as const }) });
     return "sent";
   } catch (error) {
     if (error instanceof LostAnswer) return "lost";
@@ -250,6 +254,10 @@ export async function bringBack(app: App, before: Body): Promise<void> {
       }
     } catch (error) {
       trouble = why(app, error);
+    }
+    if (quotes.some(restricted)) {
+      await ui.read({ title, body: [MESSAGES_WARNING, "Use Money to bring each currency back separately and review its fees."], idleMs: null });
+      return;
     }
     const said: Body = [...(trouble === null ? [] : [{ text: trouble, tone: "alarm" as const }, ""]), ...before];
     trouble = null;

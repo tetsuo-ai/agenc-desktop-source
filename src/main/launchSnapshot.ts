@@ -24,6 +24,10 @@ export interface LaunchSnapshot {
  */
 const ELECTRON_OWN_ENVIRONMENT = new Set(["ORIGINAL_XDG_CURRENT_DESKTOP"]);
 
+declare const __ARC_PINS__: object | null;
+declare const __MESSAGES_RELEASE__: boolean;
+const privateMessages = typeof __ARC_PINS__ !== "undefined" && !!__ARC_PINS__ &&
+  !(typeof __MESSAGES_RELEASE__ !== "undefined" && __MESSAGES_RELEASE__);
 declare const __AGENC_TEST_CDP__: boolean;
 const testCdp = typeof __AGENC_TEST_CDP__ !== "undefined" && __AGENC_TEST_CDP__;
 
@@ -43,11 +47,20 @@ const REFUSED_SWITCHES = ["remote-debugging-port", "remote-debugging-pipe",
 /** V8's own settings change what the program does. More memory is the one a person may ask for. */
 const memoryOnly = (arg: string): boolean => /^--?js-flags=\s*(?:--?max[-_](?:old|semi)[-_]space[-_]size=\d+\s*)+$/i.test(arg);
 
-/** The start switch an installed app refuses, without its dashes, or null. A CDP test build takes them all. */
+/** Apply the installed restrictions to a private Messages pilot even before packaging. */
 export function refusedSwitch(packaged: boolean, args: readonly string[], hasSwitch: (name: string) => boolean): string | null {
-  if (!packaged || testCdp) return null;
-  const given = args.find(arg => isDebugSwitch(arg) || (/^(?:--?|\/)js-flags(?:=|$)/i.test(arg) && !memoryOnly(arg)));
-  return given?.replace(/^(?:--?|\/)|=.*$/gs, "") ?? REFUSED_SWITCHES.find(hasSwitch) ?? null;
+  if (!privateMessages && (!packaged || testCdp)) return null;
+  if (privateMessages) {
+    for (const name of ["no-sandbox", "disable-web-security"]) {
+      if (hasSwitch(name) || args.some(arg => arg.replace(/^(?:--?|\/)|=.*$/gs, "").toLowerCase() === name)) return name;
+    }
+  }
+  // A Messages test copy needs Chromium's CDP transport only. Keep the
+  // other installed restrictions even when the owner drives that copy.
+  const cdp = (name: string) => testCdp && /^remote-debugging-(port|pipe|address)$/i.test(name);
+  const given = args.find(arg => (isDebugSwitch(arg) && !cdp(arg.replace(/^(?:--?|\/)|=.*$/gs, ""))) ||
+    (/^(?:--?|\/)js-flags(?:=|$)/i.test(arg) && !memoryOnly(arg)));
+  return given?.replace(/^(?:--?|\/)|=.*$/gs, "") ?? REFUSED_SWITCHES.find(name => !cdp(name) && hasSwitch(name)) ?? null;
 }
 
 export function rejectsDebugLaunch(packaged: boolean, args: readonly string[], hasSwitch: (name: string) => boolean): boolean {

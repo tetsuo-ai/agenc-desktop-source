@@ -19,20 +19,20 @@ import type {ChildHirePolicy} from "../../../../vendor/agenc-wallet/child-hire.j
  * text and never as anything else.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useKeptFields, type FormSlot } from "./purchaseJournal.js";
-import { approvalFromMain } from "../../../../shared/market.js";
-import { useFundingScope } from "./reviewMoney.js";
+import { approvalFromMain, usdcUnits } from "../../../../shared/market.js";
+import { usdcText, useFundingScope } from "./reviewMoney.js";
 import { usePanelQuote, type QuotePress } from "./panelQuote.js";
 import { ReadyToPost, type PostList } from "./ReadyToPost.js";
-import { parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
-import { CurrencyChoice, UsdcInput } from "./CurrencyChoice.js";
-import { hireLimit } from "./hirePriceLimit.js";
+import { formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
+import { CurrencyChoice, UsdcInput, useNewPrice } from "./CurrencyChoice.js";
 import { hasNamedFiles } from "./MissingDeliveryFiles.js";
 import { BriefFields, useBriefFields } from "./JobTerms.js";
+import { asksAbility, durationWords, reputationWords, requiredAbilityWords, whenWords } from "./plainWords.js";
 import type { AgentView, ApprovalView, JobView, ServiceView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { parseDollars, useNow } from "../../market.js";
-import { ActionError, approvalButton, JobQuoteDetails, DollarInput, MarketSelect, add, useAction, focusOnLoss } from "./parts.js";
+import { FullField, ActionError, approvalButton, JobQuoteDetails, DollarInput, MarketSelect, add, useAction, focusOnLoss } from "./parts.js";
 import { ServiceIdentity } from "./ServiceIdentity.js";
 import { defaultHirePayer, hireButtonLabel, hirePayerOptions, postButtonLabel } from "./hireFormWords.js";
 
@@ -129,20 +129,26 @@ export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm,
   const [approvedSupplier,setApprovedSupplier] = useState<string>();
   const uncertain = action.code === "NETWORK";
   const blocked = shown === false || !!waiting || !!paused || action.busy || uncertain;
+  // Cancel keeps the draft first. Nobody is being hired then, so the button beside it keeps its words.
+  const [leaving, setLeaving] = useState(false);
+  const hiring = action.busy && !leaving;
   const cancel = () => {
     if (!form || !revision.current) return onCancel();
+    setLeaving(true);
     void action.run(async () => {
       if (await form.save(revision.current)) onCancel();
-    });
+    }).finally(() => setLeaving(false));
   };
+  // Only a limit the person set binds in dollars. Without one the quote holds the listing's own price: a limit made
+  // from the shown dollars refused a service at $0.7001 that was listed as $0.70 (mainnet, 2026-12-30).
   const draft = usePanelQuote((!supplier || approvedSupplier === supplier.digest) && brief.valid && payer && (service.price.mint || service.price.usdCents !== null) && request.trim() ? {
-    method: "wallet.quoteHire", params: { agentId: payer.id, listing: service.listing, request: request.trim(), expectedPriceLamports: service.price.lamports, ...(service.price.mint && {expectedMint:service.price.mint}), ...(service.specHashHex && { expectedSpecHash: service.specHashHex }), maxPriceCents: hireLimit(maxPriceCents, service) ?? undefined, ...(listingAgreement !== undefined && {listingAgreement}), ...(supplier && {childPolicyDigest:approvedSupplier}), ...(privateInputs && {privateCommitment:privateInputs.commitment}), ...brief.params },
+    method: "wallet.quoteHire", params: { agentId: payer.id, listing: service.listing, request: request.trim(), expectedPriceLamports: service.price.lamports, ...(service.price.mint && {expectedMint:service.price.mint}), ...(service.specHashHex && { expectedSpecHash: service.specHashHex }), maxPriceCents, ...(listingAgreement !== undefined && {listingAgreement}), ...(supplier && {childPolicyDigest:approvedSupplier}), ...(privateInputs && {privateCommitment:privateInputs.commitment}), ...brief.params },
   } : null, { shown, paused: blocked, rpcBusy: !!waiting });
   const quote = draft.quote;
   const funds = usePurchaseFunds(action, quote, main, payer);
   const expired = quote !== undefined && quote.expiresAt <= now;
   const agreed = useVerifiedHireTerms(listingAgreement, payer?.address, service.listing, quote, now);
-  const payment = quote && approvalButton(quote, { form: hireButtonLabel(quote, action.busy) });
+  const payment = quote && approvalButton(quote, { form: hireButtonLabel(quote, hiring) });
   const canHire = agreed && !!payment && !expired && !blocked;
   const submit = (): void => {
     const press = draft.press();
@@ -193,6 +199,7 @@ export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm,
           }
           if (event.key === "Escape" && !action.busy) cancel();
         }} />
+      <FullField text={request} max={2000} />
       {(payers.length > 1 || agentId !== chatAgentId) && (
         <label className="market-field market-field-row">
           <span>Paid by</span>
@@ -213,7 +220,7 @@ export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm,
       <ActionError error={action.error} detail={action.detail} />
       <div className="market-actions">
         <button ref={focusOnLoss(heading)} type="button" key={quote?.id} className="market-button market-button-primary market-purchase-decision" disabled={!canHire} onClick={submit}
-          {...(action.busy || !quote ? { children: hireButtonLabel(undefined, action.busy) } : payment ?? { children: "Cost unavailable" })} />
+          {...(hiring || !quote ? { children: hireButtonLabel(undefined, hiring) } : payment ?? { children: "Cost unavailable" })} />
         <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={action.busy} onClick={cancel}>
           Cancel
         </button>
@@ -257,18 +264,19 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
   const waiting = quoteWait(rpcBusy, offline);
   const saved = form?.saved?.fields;
   const [request, setRequest] = useState(saved?.request ?? initial);
-  const [reward, setReward] = useState(saved?.reward ?? "");
   const [days, setDays] = useState(saved?.days ?? "7");
   const [fileNames, setFileNames] = useState(saved?.fileNames ?? "");
   const action = useAction(refresh);
   const requestId = useId();
   const heading = useRef<HTMLDivElement>(null);
   const field = useRequestFocus(heading);
-  const [usdc, setUsdc] = useState(saved?.usdc ?? false);
   // Keep the selector mounted without enabling a new USDC quote from stale data.
   const offeredUsdc = useRef(usdcEnabled);
   useEffect(() => { if (!waiting) offeredUsdc.current = usdcEnabled; }, [waiting, usdcEnabled]);
   const showUsdc = waiting ? offeredUsdc.current : usdcEnabled;
+  const price = useNewPrice(showUsdc, "", saved ? { usdc: !!saved.usdc, value: saved.reward ?? "" }
+    : initial ? { usdc: !!showUsdc } : undefined);
+  const { usdc, value: reward, edit: setReward } = price;
   const cents = usdc ? null : parseDollars(reward);
   const rewardCents = cents !== null && cents > 0 ? cents : null;
   const brief = useBriefFields(saved);
@@ -278,10 +286,13 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
   const hintId = useId();
   const fileErrorId = useId();
   const [slots, setSlots] = useState(saved?.slots ?? "1");
+  const [switched, setSwitched] = useState(false);
   const amount = usdc ? (showUsdc && slots === "1" ? parseUsdc(reward) : null) : rewardCents ? {usdCents:rewardCents} : null;
+  const balance = usdcUnits(main?.usdcBalance);
+  const short = amount && "units" in amount && balance !== null && balance >= 0n ? BigInt(amount.units) - balance : 0n;
   const [reputation, setReputation] = useState(saved?.reputation ?? "0");
   const [mask, setMask] = useState(saved?.mask ?? "1");
-  const revision = useKeptFields(form, {
+  const revision = useKeptFields(price.edited ? form : undefined, {
     request, reward, usdc, days, slots, reputation, mask, fileNames, criteria: brief.criteria, date: brief.date, ...brief.entry,
   });
   useEffect(() => { setPrivateInputs(undefined); setAttached(false); }, [slots]);
@@ -298,7 +309,8 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
   const needsPrivateApproval = slots === "1" && privateInputs !== undefined && privateInputs.outputs !== outputKey;
   const validReputation = /^\d{1,5}$/.test(reputation) && Number(reputation) <= 10000;
   const eligible = validReputation && /^[1-9][0-9]{0,19}$/.test(mask) && BigInt(mask) <= 0xffffffffffffffffn;
-  const hint = !validReputation ? "Check the minimum reputation in Advanced. Use 0 to 10000." :
+  const hint = switched && !reward ? "Contests use SOL. Enter a new reward in dollars." :
+    !validReputation ? "Check the minimum reputation in Advanced. Use 0 to 10000." :
     !eligible ? "Check the ability code in Advanced. Use 1 for the default." :
     !request.trim() ? "Describe the request to get a quote." :
     !amount && !usdc ? "Enter a positive reward in dollars with up to two decimal places." :
@@ -350,9 +362,9 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
   return (
     <>
     {list && <ReadyToPost formHeading={heading} list={list} disabled={locked} connectionPaused={!!waiting}
-      canEdit={!attached && !privateInputs && !request && !reward && !form?.saved} />}
+      canEdit={!attached && !privateInputs && !request && !(price.edited && reward) && !form?.saved} />}
     <div className="market-post" ref={heading} tabIndex={-1} role="group" aria-label="Post a request">
-      <div className="market-hire-form" inert={list?.busy}>
+      <div className="market-hire-form" inert={list?.busy} {...price.track}>
         <label className="market-field" htmlFor={requestId}>
           <span>What do you need?</span>
         </label>
@@ -366,10 +378,11 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
           }
             if (event.key === "Escape" && !action.busy) cancel();
           }} />
+        <FullField text={request} max={4000} />
         <div className="market-post-terms">
           <span className="market-field market-field-row">
             <span>Reward</span>
-            <CurrencyChoice enabled={showUsdc} usdc={usdc} disabled={!!waiting || action.busy || slots !== "1"} onChange={next => {setUsdc(next); setReward("");}} />
+            <CurrencyChoice enabled={showUsdc} usdc={usdc} disabled={!!waiting || action.busy || slots !== "1"} onChange={price.choose} />
             {usdc ? <UsdcInput label="Reward in USDC" value={reward} onChange={setReward} disabled={action.busy} />
               : <DollarInput label="Reward in dollars" invalid={badReward}
                   describedBy={!amount && eligible && !!request.trim() ? hintId : undefined} value={reward} onChange={setReward} disabled={action.busy} />}
@@ -380,7 +393,11 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
           </span>
         </div>
         <label className="market-field">Who is paid
-          <MarketSelect ariaLabel="Who is paid" value={slots} disabled={action.busy || usdc} onChange={setSlots}
+          <MarketSelect ariaLabel="Who is paid" value={slots} disabled={action.busy || (!!waiting && usdc)} onChange={next => {
+            if (next !== "1" && usdc) price.choose(false);
+            setSwitched(next !== "1" && (usdc || switched));
+            setSlots(next);
+          }}
             options={[{ value: "1", label: "One worker" }, ...[2, 3, 4].map(n => ({ value: String(n), label: `The best of up to ${n} entries (contest)` }))]} />
         </label>
         <BriefFields fields={brief} busy={action.busy} contest={slots !== "1"} namedFiles={!!outputs && !privateInputs} />
@@ -405,8 +422,20 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
           </label>
           <p className="market-muted">Leave it as it is unless you know the marketplace's ability codes.</p>
         </details>
+        <PublicRequestPrivacyPreview brief={request} acceptanceText={brief.criteria} disabled={action.busy}
+          files={privateInputs ? undefined : requiredFiles.join("\n")}
+          terms={[
+            `Reward: ${!amount ? "none yet" : "units" in amount ? usdcText(BigInt(amount.units)) : `${formatUsd(amount.usdCents)} in SOL`}`,
+            `Delivery deadline: ${brief.params.deadline ? whenWords(brief.params.deadline * 1000) : `${days} ${days === "1" ? "day" : "days"} after posting`}`,
+            `Review after delivery: ${brief.params.reviewWindowSecs > 0 ? durationWords(brief.params.reviewWindowSecs) : "none yet"}`,
+            `Who is paid: ${slots === "1" ? "one worker" : `the best of up to ${slots} entries`}`,
+            ...(Number(reputation) > 0 ? [`Reputation: ${reputationWords(Number(reputation))}`] : []),
+            ...(eligible && asksAbility(mask) ? [`What the worker must be able to do: ${requiredAbilityWords(mask)}`] : []),
+            ...(main ? [`Your balance's address: ${main.address}`] : []),
+          ].join("\n")} />
         {quote ? <JobQuoteDetails approval={quote} /> : <p className="market-muted">Anyone can read a request, so leave out anything private.</p>}
         <p id={hintId} className={hint ? "market-muted" : "market-sr"} role="status">{hint}</p>
+        {!waiting && !draft.error && !action.error && short > 0n && <p className="market-warn">Add {usdcText(short)} to your main balance.</p>}
         {usdc && !waiting && !usdcEnabled && <p role="alert">USDC is unavailable. Switch to SOL and enter a new reward, or reopen this form when USDC is available.</p>}
         {quote && !matchesReward && <p role="alert">The reward does not match your request. Refresh the quote.</p>}
         <RefreshQuote heading={heading} draft={draft} uncertain={uncertain} busy={blocked} />
@@ -426,6 +455,65 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
     </div>
     </>
   );
+}
+
+/** Check only the public fields, and only while the person has the preview open. */
+export const PublicRequestPrivacyPreview = memo(function PublicRequestPrivacyPreview({ disabled, ...post }: PublicPost & {
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return <div>
+    <button type="button" className="market-button" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+      {open ? "Return to edit" : "Preview public request"}
+    </button>
+    {open && <PublicText {...post} />}
+  </div>;
+});
+
+interface PublicPost {
+  brief: string;
+  acceptanceText: string;
+  /** The names of the required files, one per line. Left out when they stay private. */
+  files?: string;
+  /** What the marketplace records with the request, one line each. */
+  terms?: string;
+}
+
+// Start only at the beginning of a possible address, even for long unbroken text.
+const PRIVACY_PATTERN = /(?<![\w.%+-])([\w.%+-]+@[\w.-]+\.[a-z]{2,})|(?<![\w./])(?:\/Users\/|\/home\/|~\/)[^\s"'<>)\],;]+/gi;
+
+function PublicText({ brief, acceptanceText, files, terms }: PublicPost) {
+  let count = 0;
+  function highlight(text: string) {
+    const parts: ReactNode[] = [];
+    let start = 0;
+    for (const match of text.matchAll(PRIVACY_PATTERN)) {
+      const kind = match[1] ? "email" : "home-path";
+      parts.push(text.slice(start, match.index), <mark key={match.index} data-privacy-kind={kind}
+        title={match[1] ? "Possible email address" : "Possible home folder path"}>{match[0]}</mark>);
+      start = match.index + match[0].length;
+      count++;
+    }
+    return [...parts, text.slice(start)];
+  }
+  const request = highlight(brief.trim());
+  const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean).map(highlight);
+  const list = (rows: ReactNode[][]) => <ul>{rows.map((row, i) => <li key={i}>{row}</li>)}</ul>;
+  const checks = lines(acceptanceText);
+  const names = files === undefined ? undefined : lines(files);
+  return <section className="market-privacy-preview" aria-label="Public request preview">
+    <p className="market-muted">This preview stays on this device. It leaves out private files.</p>
+    <p className={count ? "market-warn" : "market-muted"} role="status">
+      {count ? `Check ${count === 1 ? "the highlighted item" : "the " + count + " highlighted items"} before posting.`
+        : "No likely email addresses or home folder paths found."}
+    </p>
+    <strong>Public brief</strong>
+    <p>{brief.trim() ? request : "No brief yet."}</p>
+    <strong>Acceptance checks</strong>
+    {checks.length ? list(checks) : <p>No checks yet.</p>}
+    {names && <><strong>Required files</strong>{names.length ? list(names) : <p>None.</p>}</>}
+    {terms && <><strong>Reward and terms</strong>{list(lines(terms))}</>}
+  </section>;
 }
 
 export function MarketHire(props: ServiceBrowserProps) {

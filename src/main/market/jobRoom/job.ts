@@ -75,6 +75,7 @@ import { builtPins, type RoomPins } from "./pins.js";
 import { checkRoomOutput, validProtectedDelivery } from "./jobExchange.js";
 import { privateSessionTools, readProcessing, roomProcessingText, type RoomProcessing } from "./processing.js";
 import { PROVIDER_ID } from "./jobKeysClient.js";
+import { selfTestWords } from "../roomCheckWords.js";
 import { roomSelfTest, type RoomSelfTest } from "./probe.js";
 import {
   closeJobRoom,
@@ -924,14 +925,7 @@ export async function runJob(options: JobOptions): Promise<JobOutcome> {
   // No job is let in until the room has just been shown to hold on this computer.
   if (options.signal?.aborted) return { ok: false, reason: JOB_STOPPED };
   const selfTest = await roomSelfTest(host, assets, dirname(options.roomDir), ROOM_LIMITS, options.signal, !!options.roomAgent);
-  if (!selfTest.ok) {
-    const broken = selfTest.checks.filter((check) => !check.ok).map((check) => check.id);
-    return {
-      ok: false,
-      reason: `the room did not pass its self-test (${selfTest.failure ?? broken.join(", ")})`,
-      selfTest,
-    };
-  }
+  if (!selfTest.ok) return { ok: false, reason: selfTestWords(selfTest), selfTest };
   log(`room self-test passed in ${selfTest.ms} ms`);
   // Asked to stop while the room was tested: no agent is started at all.
   if (options.signal?.aborted) return { ok: false, reason: JOB_STOPPED };

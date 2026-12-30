@@ -1,3 +1,4 @@
+import { chatWallet } from "../chatWallet.js";
 /**
  * The three delegation tools a chat gets next to the seven market tools:
  * hand a job to another agent, check on it, cancel it. Behind
@@ -92,6 +93,8 @@ export function registerDelegateTools(server: McpServer, host: DelegationToolHos
     inputSchema: delegateToolShapes.market_delegate,
     annotations: { readOnlyHint: false, idempotentHint: false },
   }, async (args: { agent: DelegateAgent; job: string; max_price_usd: number; model?: string; wait?: boolean }, extra: ToolExtra) => {
+    const refusal = chatWallet.mark(owner.sessionId, "wallet");
+    if (refusal) return text({ok:false, message:refusal}, true);
     const toolUseId = extra._meta?.["agenccode/toolUseId"];
     const result = await host.delegate({
       parentSessionId: owner.sessionId, parentCwd: owner.cwd, agent: args.agent, text: args.job,
@@ -110,6 +113,8 @@ export function registerDelegateTools(server: McpServer, host: DelegationToolHos
     inputSchema: delegateToolShapes.market_delegate_status,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   }, async (args: { job_id?: string; wait?: boolean }, extra: ToolExtra) => {
+    const refusal = chatWallet.mark(owner.sessionId, "wallet");
+    if (refusal) return text({ok:false, message:refusal}, true);
     const mine = host.jobsOf(owner.sessionId);
     if (args.job_id === undefined) return text({ ok: true, jobs: mine.map(job => jobForAgent(job, mine)) });
     if (!mine.some(job => job.id === args.job_id)) return text({ ok: false, message: "This chat has no job with that id." }, true);
@@ -124,6 +129,8 @@ export function registerDelegateTools(server: McpServer, host: DelegationToolHos
     inputSchema: delegateToolShapes.market_delegate_cancel,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   }, async (args: { job_id: string }) => {
+    const refusal = chatWallet.mark(owner.sessionId, "wallet");
+    if (refusal) return text({ok:false, message:refusal}, true);
     const mine = host.jobsOf(owner.sessionId);
     if (!mine.some(job => job.id === args.job_id)) return text({ ok: false, message: "This chat has no job with that id." }, true);
     const job = await host.cancel(args.job_id);

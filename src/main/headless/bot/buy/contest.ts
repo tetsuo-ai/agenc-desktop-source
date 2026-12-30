@@ -11,6 +11,9 @@ import { BotFailure, type OwnerRun } from "../contract.js";
 import type { Desk } from "./desk.js";
 import { digestOf, type Order } from "./orders.js";
 
+export const FILE_OWNER = "The owner must check this file in Market before paying.";
+export const singleFile = (entry: ContestEntry): boolean => "file" in entry && !!entry.file;
+
 export const waits = ({ status }: ContestEntry): boolean => status === "submitted";
 /** Every delivery with the number it keeps. */
 export const deliveriesOf = (order: Order, job: JobView): (ContestEntry & { number: number })[] => (order.deliveries ?? []).flatMap((id, at) => {
@@ -25,7 +28,7 @@ export const deliveriesOf = (order: Order, job: JobView): (ContestEntry & { numb
 export function leftToDo(job: JobView, now: number): { action: ContestAction; entry: string } | null {
   if (job.contestClaims?.length) return { action: "reclaim", entry: job.contestClaims[0]!.claim };
   if (job.contestCleanup) return { action: "cleanup", entry: "" };
-  const share = job.contestReleaseOpen && job.contestEntries?.find(waits);
+  const share = job.contestReleaseOpen && job.contestEntries?.find(entry => waits(entry) && !singleFile(entry));
   if (share) return { action: "release", entry: share.id };
   return job.contestCancel && now > (job.marketplaceDeadline ?? Infinity) * 1_000 ? { action: "cancel", entry: "" } : null;
 }

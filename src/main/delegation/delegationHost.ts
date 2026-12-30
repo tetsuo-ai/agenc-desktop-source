@@ -1,3 +1,4 @@
+import { chatWallet } from "../chatWallet.js";
 /**
  * Work a chat hands to another agent, run as a Market job (behind
  * AGENC_DESKTOP_TIMELINE=1; see src/shared/delegation.ts for the record).
@@ -353,6 +354,7 @@ export class DelegationHost {
     this.#update(job, { worktree: worktree.path, branch: worktree.branch });
     if (job.cancelRequested) return;
     const child = await this.#options.runner.create(job.view.agent, worktree.path, job.model);
+    chatWallet.inherit(job.view.parentSessionId, child);
     this.#update(job, { childSessionId: child });
     if (job.cancelRequested) return;
     const turn = await this.#options.runner.prompt(child, jobPrompt(job.view, worktree.path));

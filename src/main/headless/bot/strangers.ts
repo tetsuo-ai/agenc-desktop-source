@@ -96,6 +96,45 @@ export class Strangers {
   /** Whether an address or a recovery code stands in what others wrote. */
   has(wanted: string): boolean { return stands((readPrivate(this.#file) ?? "") + this.#left, wanted); }
 
+  /** Retain candidate addresses from contacts for the same checks as a job.
+   * Keep ordinary words, safety numbers and our own lines out of this file. */
+  noteMessages(rows: readonly unknown[]): void {
+    if (import.meta.agencMarketOnly) return;
+    const addresses: string[] = [];
+    for (const raw of rows) {
+      const row = raw as { from?: unknown; text?: unknown } | null;
+      if (row?.from !== "contact" || typeof row.text !== "string") continue;
+      const body = row.text.normalize("NFKC");
+      for (const [candidate] of body.matchAll(/[1-9A-HJ-NP-Za-km-z]{16,}/gu)) addresses.push(candidate);
+      // Equal-width groups (even single signs) or mixed-case / alphanumeric
+      // fragments. Do not retain the surrounding sentence as a contact hint.
+      const fragment = (word: string) => /.[A-Z]|[a-zA-Z]\d|\d[a-zA-Z]/.test(word);
+      for (const [run] of body.matchAll(/[1-9A-HJ-NP-Za-km-z]+(?:[^\p{L}\p{N}]{1,4}[1-9A-HJ-NP-Za-km-z]+)+/gu)) {
+        const chunks = run.split(/[^\p{L}\p{N}]+/u);
+        for (let i = 0; i < chunks.length;) {
+          let first = i++;
+          while (i < chunks.length) {
+            const prev = chunks[i - 1]!, next = chunks[i]!;
+            if (next.length !== prev.length && !(fragment(prev) && fragment(next))) break;
+            i++;
+          }
+          if (i - first < 2) continue;
+          // A normal word may have the same width as the first or last group.
+          // An address has at most 44 signs.
+          let last = i, size = chunks.slice(first, last).join("").length;
+          const word = (s: string) => /^[A-Za-z][a-z]+$/.test(s);
+          while (size > 44 && word(chunks[first]!)) size -= chunks[first++]!.length;
+          while (size > 44 && word(chunks[last - 1]!)) size -= chunks[--last]!.length;
+          const joined = chunks.slice(first, last).join("");
+          if (joined.length >= 28 && /\d/.test(joined) && /[A-Z]/.test(joined)) addresses.push(joined);
+        }
+      }
+    }
+    if (!addresses.length) return;
+    this.note({ ok: true, text: "", data: { about: "Messages", addresses } });
+    if (this.#left) throw Error("The contact address check could not be saved.");
+  }
+
   /** Keeps the words of others in an answer, before a chat has it. */
   note(answer: ToolAnswer): void {
     if (this.#known.size > 10_000) this.#known.clear();

@@ -1,3 +1,4 @@
+import { calls, marketServer, modes } from "../../../tests/helpers/market-words.js";
 /**
  * The chat's permission choice for OpenCode and Pi (agentPermissions.ts): OpenCode's own settings per choice, and
  * Desktop's Pi extension, run here against a stand-in for Pi's extension API (docs/extensions.md: `pi.on("tool_call")`,
@@ -94,9 +95,8 @@ describe("Pi: Desktop's extension", () => {
   it("is left out on Full access, and loaded from the run's private folder otherwise", () => {
     expect(piPermissionExtension("bypassPermissions")).toBeNull();
     expect(piPermissionLaunch("bypassPermissions", "/cfg", (...parts) => parts.join("/"))).toEqual({ files: [], args: [] });
-    // No choice at all (the chat look off): Pi runs as it did before.
-    expect(piPermissionLaunch(undefined, "/cfg", (...parts) => parts.join("/"))).toEqual({ files: [], args: [] });
     const launch = piPermissionLaunch("default", "/cfg", (...parts) => parts.join("/"));
+    expect(piPermissionLaunch(undefined, "/cfg", (...parts) => parts.join("/"))).toEqual(launch);
     expect(launch.args).toEqual(["-e", `/cfg/${PI_PERMISSION_FILE}`]);
     expect(launch.files).toEqual([{ name: PI_PERMISSION_FILE, content: piPermissionExtension("default") }]);
     expect(outsidePermissionChoices("pi")).toEqual(["default", "acceptEdits", "bypassPermissions"]);
@@ -117,10 +117,10 @@ describe("Pi: Desktop's extension", () => {
     }
   });
 
-  it("never asks for a read or a Market tool, in any choice", async () => {
+  it("never asks for a read or a tool with its own card, in any choice", async () => {
     for (const mode of ["default", "acceptEdits"] as const) {
       const onCall = await hook(mode);
-      for (const toolName of ["read", "grep", "find", "ls", "mcp__agenc_market__market_find", "mcp__agenc_market__market_hire"]) {
+      for (const toolName of ["read", "grep", "find", "ls", "mcp__agenc_market__market_find", "mcp__agenc_market__market_hire", "mcp__agenc_market__desktop_messages_send"]) {
         const probe = context(false);
         expect(await onCall({ toolName, toolCallId: "c", input: {} }, probe.ctx)).toBeUndefined();
         expect(probe.asked).toEqual([]);
@@ -131,7 +131,7 @@ describe("Pi: Desktop's extension", () => {
   it("asks for a tool of any other MCP server, in any choice", async () => {
     for (const mode of ["default", "acceptEdits"] as const) {
       const onCall = await hook(mode);
-      for (const toolName of ["mcp__notes__delete", "mcp__agenc_market__delete", "mcp__agenc_market_2__market_find"]) {
+      for (const toolName of ["mcp__notes__delete", "mcp__agenc_market__delete", "mcp__agenc_market_2__market_find", "mcp__agenc_market_2__desktop_messages_send"]) {
         const probe = context(false);
         expect(await onCall({ toolName, toolCallId: "c", input: { id: 1 } }, probe.ctx)).toMatchObject({ block: true });
         expect(JSON.parse(probe.asked[0]!.message)).toEqual({ tool: toolName, callId: "c", input: { id: 1 } });
@@ -160,5 +160,27 @@ describe("Pi: Desktop's extension", () => {
     // Pi's RPC mode resolves a timed out or aborted confirm as false; anything but true is a no.
     const odd = { hasUI: true, ui: { confirm: async () => "yes" } };
     expect(await onCall({ toolName: "bash", toolCallId: "c", input: {} }, odd)).toMatchObject({ block: true });
+  });
+});
+
+describe("Pi through its own Market connection", () => {
+  it.each(modes)("%s counts cards and sends for history, send, ask and reply", async mode => {
+    const market = await marketServer(); // Pi's own mcp.json has no chat id.
+    const onCall = piPermissionExtension(mode) === null ? null : await hook(mode);
+    try {
+      for (const [tool, input] of calls) {
+        const { asked, ctx } = context(true);
+        const before = market.writes.length;
+        const read = input.action === "history";
+        const blocked = await onCall?.({ toolName: `mcp__agenc_market__${tool}`, toolCallId: "c", input }, ctx);
+        const ok = !blocked && (await market.call(tool, input)).ok;
+        expect(ok).toBe(read || mode !== "plan");
+        expect(market.writes.length - before).toBe(Number(!read && mode !== "plan"));
+        expect(asked).toHaveLength(Number(!read && ["default", "acceptEdits"].includes(mode)));
+        if (asked.length) expect(JSON.parse(asked[0]!.message).input).toEqual(input);
+      }
+    } finally { await market.close(); }
+    // A later run with the switch off must not inherit Full access.
+    if (mode === "bypassPermissions") expect(piPermissionLaunch(undefined, "/cfg", join).args).toContain("-e");
   });
 });

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "ship": true,
+  "grok": false,
+  "source": {
+    "repository": "tetsuo-ai/agenc-relay-sdk",
+    "commit": "959f8caa53267166f6779dbbc63e1514665e3ed3",
+    "serverCommit": "55b14554331cd1ef3e7f57f51cbdd84feb5a274f",
+    "cargoLockSha256": "bf99ab9531f0a51efea4c09f5b4bfe9a03076c21b55e8dc4cea1e2bd25838713",
+    "toolchainSha256": "b2d0e253d49bec1f6eaf386dc461c5929f03f02dd16b71e6fe7db96f0d15e9e1",
+    "licenseScriptSha256": "633f980282c664312e93ed5a6c0dd7485bbfc9fadd67669f3f0eaee1bf373561"
+  },
+  "targets": {
+    "darwin-arm64": "aarch64-apple-darwin",
+    "linux-x64": "x86_64-unknown-linux-gnu"
+  },
+  "unsigned": {
+    "darwin-arm64": {
+      "buildSha256": "ac258955c447d4f872dd11045b834568e978a237253415a9e8c200f6e32f2db5",
+      "descriptorSha256": "dbae9ae8b8fac410f64e31f867ecdaf9365a2fd22dae768d1c2ad818c9161e9e",
+      "noticesSha256": "b08d79731b1040d4fa38e7d34da0fc3bc0a4bac18d410f617a3f7ebce6b8b220"
+    },
+    "linux-x64": {
+      "buildSha256": "ccae38a8ff8e40092602e93c9a0b010f3ae6ee03643ffc4f5aacda728e48f996",
+      "descriptorSha256": "dbae9ae8b8fac410f64e31f867ecdaf9365a2fd22dae768d1c2ad818c9161e9e",
+      "noticesSha256": "d34497b88e81a601c75054172f50ccea6033c13544b3a392c79f1ab078525c26"
+    }
+  }
+}

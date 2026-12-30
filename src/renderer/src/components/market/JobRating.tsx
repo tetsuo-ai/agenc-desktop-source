@@ -1,5 +1,5 @@
 import { shownWords } from "../../../../shared/strangersWords.js";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { RatingQuote } from "../../../../vendor/agenc-wallet/money-operations.js";
 import { Dollars, SolDetails } from "./DollarsFirst.js";
 import { MarketSelect, focusOnLoss, useFocusBack } from "./parts.js";
@@ -27,6 +27,8 @@ export function reputationWords(reputation: { before: number; after: number }): 
 }
 
 export function JobRating({ quote, actualStars, reputation, onQuote, onRate, onReview, review, pending }: Props) {
+  const ratingAudience = useId();
+  const reviewAudience = useId();
   const [text, setText] = useState("");
   const [stars, setStars] = useState(5);
   const [score, setScore] = useState(5);
@@ -75,7 +77,8 @@ export function JobRating({ quote, actualStars, reputation, onQuote, onRate, onR
         <p>Payer <code style={{ overflowWrap: "anywhere" }}>{approved.payer}</code></p>
       </SolDetails>
       <p>Quote expires {new Date(approved.expiresAt).toLocaleString()}.</p>
-      <button type="button" className="market-button market-button-primary" ref={focusOnLoss(heading)} disabled={loading || Date.now() >= approved.expiresAt} onClick={() => onRate(approved.id, approved.score)}>Confirm rating</button>
+      <p className="market-muted" id={ratingAudience}>Your rating is public.</p>
+      <button type="button" className="market-button market-button-primary" aria-describedby={ratingAudience} ref={focusOnLoss(heading)} disabled={loading || Date.now() >= approved.expiresAt} onClick={() => onRate(approved.id, approved.score)}>Confirm rating</button>
     </>}
     {review ? <p>Verified creator review by {review.creator}: {review.stars} of 5. {shownWords(review.text)}</p> : onReview && (!writing
       ? <button type="button" className="market-button" onClick={() => setWriting(true)}>Leave a review</button>
@@ -83,9 +86,9 @@ export function JobRating({ quote, actualStars, reputation, onQuote, onRate, onR
         <label className="market-field market-field-row">Review stars <MarketSelect ariaLabel="Review stars" value={String(stars)}
           options={STAR_CHOICES} onChange={value => setStars(Number(value))} /></label>
         <label className="market-field">Public review <textarea className="market-textarea" maxLength={2000} value={text} onChange={e => setText(e.target.value)}/></label>
-        <p className="market-muted">{PUBLIC_REVIEW_LINE}</p>
+        <p className="market-muted" id={reviewAudience}>{PUBLIC_REVIEW_LINE}</p>
         <div className="market-actions">
-          <button type="submit" ref={focusOnLoss(heading)} className="market-button market-button-primary" disabled={!text.trim()}>Sign and publish creator review</button>
+          <button type="submit" aria-describedby={reviewAudience} ref={focusOnLoss(heading)} className="market-button market-button-primary" disabled={!text.trim()}>Sign and publish creator review</button>
           <button type="button" className="market-button" onClick={() => setWriting(false)}>Cancel</button>
         </div>
       </form>)}

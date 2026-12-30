@@ -6,6 +6,7 @@
  * mistakes that an in-place app-directory smoke cannot see.
  */
 
+import { verifyMessagesHelper } from "./stage-messages-helper.mjs";
 import { assertReleaseAppSwitches, checkPackedPlanSwitch } from "./plan-paid-jobs.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -98,6 +99,7 @@ try {
   }
   const sourceApp = join(mountPath, applications[0].name);
   const resources = join(sourceApp, "Contents", "Resources");
+  verifyMessagesHelper({ resourcesDirectory: resources, target: `darwin-${process.arch}` });
   if (basename(dmgPath).endsWith("-test.dmg")) {
     if (process.env.AGENC_ALLOW_NON_MAIN_BUILD !== "1") fail("Choose a release installer.");
     checkPackedPlanSwitch(resources);

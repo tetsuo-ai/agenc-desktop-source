@@ -79,6 +79,27 @@ export function secretPath(userDataPath: string): string {
   return join(userDataPath, "wallet", "unlock.json");
 }
 
+// These Mac launches can use the login Keychain. They may only see
+// contact text if the unlock secret itself stays in a sealed file. Check
+// a pending replacement too. Never open Keychain or repair a file here.
+export function sealedForMessages(userDataPath: string): boolean {
+  const path = secretPath(userDataPath);
+  try {
+    for (const file of [path, path + ".new"]) {
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat) {
+        if (file === path && walletMade(userDataPath)) return false;
+        continue;
+      }
+      if (!stat.isFile() || stat.size > 65536) return false;
+      const { sealed } = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof sealed !== "string" || inKeychain(sealed) || !sealed ||
+          Buffer.from(sealed, "base64").toString("base64") !== sealed) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
 function keychainService(userDataPath: string): string {
   const profile = createHash("sha256").update(resolve(userDataPath)).digest("hex").slice(0, 32);
   return `${KEYCHAIN_SERVICE_PREFIX}.${profile}`;
@@ -109,7 +130,7 @@ export function writePrivate(path: string, body: string): void {
 }
 
 /** The wallet program's own file. It opens only with the secret kept here. */
-function walletPath(userDataPath: string): string {
+export function walletPath(userDataPath: string): string {
   return join(userDataPath, "wallet", "mainnet", "vault.json");
 }
 

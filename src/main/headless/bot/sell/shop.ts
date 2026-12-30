@@ -6,6 +6,7 @@
  * that. It is on offer only while a bot waits for work, and 20 seconds after that it goes. The wallet service holds each
  * word from here for a few seconds only and then takes the services off by itself, also when this process is gone.
  */
+import { messagesRestricted } from "../money-policy.js";
 import type { Amount, BotContext, LimitsInput, LimitsView } from "../contract.js";
 import { withOrders } from "../owner/limits.js";
 import { moneyComesIn } from "../words.js";
@@ -78,10 +79,13 @@ export function openShop(ctx: BotContext): Shop {
     return ago >= 0 && ago < GRACE_MS;
   };
   const say = async (seconds: number, offers: string[] = []) => {
+    // A grant can arrive after look() began or before wake() closes a previous lease.
+    if (messagesRestricted(ctx.paths)) { told = null; return; }
     told = seconds ? { offers: offers.join(" "), until: ctx.now() + seconds * 1000 } : null;
     await ofBot(ctx.wallet, "earn.attend", { seconds, ...(seconds && { offers }) });
   };
   async function look(): Promise<void> {
+    if (messagesRestricted(ctx.paths)) { told = null; return; }
     if (!here()) return void (told && await say(0));
     const fading = told !== null && told.until - ctx.now() <= AGAIN_MS;
     if (told && !fading && !changed) return;

@@ -22,11 +22,17 @@ export function serviceFile(): string | null {
  * the installed version that was in use when this program started can be replaced, and later its folder may be gone. While
  * a change still runs, and with a damaged link, nobody knows that, so the answer is no.
  */
-export function replaced(): () => boolean {
+export function replaced(): () => boolean | "removed" {
   const here = dirname(programFile()), programs = dirname(here), own = basename(here);
   const inUse = () => { try { return currentVersion({ programs, current: join(programs, "current") }); } catch { return null; } };
   if (inUse() !== own) return () => false;
-  return () => { const now = inUse(); return now !== null && now !== own && !existsSync(join(programs, CHANGE_NOTE)); };
+  return () => {
+    if (existsSync(join(programs, CHANGE_NOTE))) return false;
+    const now = inUse();
+    if (now !== null) return now !== own;
+    // A damaged link on its own does not indicate a completed removal.
+    return !existsSync(here) && !existsSync(join(programs, "current")) ? "removed" : false;
+  };
 }
 
 /** Starts one of these files. They hold keys, so no signal opens the debugger of Node.js in them. */

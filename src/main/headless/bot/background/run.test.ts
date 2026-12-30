@@ -12,6 +12,7 @@ import { releasePage } from "../package/package.fixture.js";
 import { botPaths, prepareFolders } from "../paths.js";
 import { base58 } from "../testing/keys.js";
 import { makeKey, makeOwnerKey } from "../store/key.js";
+import { withMoneyLock } from "../money-policy.js";
 import { status } from "../status/module.js";
 import { WITH_BUYER } from "../words.js";
 import { writeWhole } from "../store/lines.js";
@@ -67,6 +68,11 @@ function fakeWallet() {
         case "activity.list": return { activity: state.activity };
         case "jobs.get": return { job: state.jobs[params.jobId] };
         case "wallet.moneyHistory": return { rows: [] };
+        case "wallet.pendingTransfers": return [];
+        case "business.status": return null;
+        case "jobs.list": return { jobs: Object.values(state.jobs) };
+        case "wallet.transferQuote": return { id: "sample", asset: "SOL", expiresAt: now + 60_000,
+          credit: { lamports: "50000000" }, fee: { lamports: "5000" }, maximumDebit: { lamports: "50005000" } };
         case "chain.finality": return { rows: (params.signatures as string[]).map(signature => ({ signature, ...state.finality[signature] ?? { state: "pending" } })) };
         default: throw new Error(method);
       }
@@ -145,7 +151,7 @@ async function start(modules: BotModule[] = [], more: Partial<BackgroundDeps> = 
   return background;
 }
 const ask = <T = never>(method: string, params: object = {}) => background!.handle(caller, method as never, params as never) as Promise<T>;
-const tool = (name: string, args = {}) => ask<ToolAnswer>("tool.call", { name, args, call: "c1", session: "s1" });
+const tool = (name: string, args = {}) => ask<ToolAnswer>("tool.call", { name, args, call: "c1", session: "1111111111111111" });
 async function setUp(modules: BotModule[] = [], more: Partial<BackgroundDeps> = {}) {
   const running = await start(modules, more);
   await ask("owner.enroll", { secret: SECRET });
@@ -181,7 +187,7 @@ it("tells the person once that a key was about to go out, with the job it had th
   now += 120_000;
   // It is offered again only until the chat has it, and for another job there is another one.
   expect(await said("hello", "you")).toHaveLength(2);
-  await ask("notice.shown", { ids: ["key:job-00000001", `key:s1:${Math.floor(now / 86_400_000)}`] });
+  await ask("notice.shown", { ids: ["key:job-00000001", `key:1111111111111111:${Math.floor(now / 86_400_000)}`] });
   now += 120_000;
   expect(await said("market_work")).toBeUndefined();
   inHand("Sort a list", "job-00000002");
@@ -610,7 +616,7 @@ describe("requests to the owner", () => {
     instead: async (at, old, choice, words) => at.asks.open({ kind: "hire", subject: old.subject, title: `Hire for ${words}`, reason: "", by: "owner", data: {}, fingerprint: choice }),
   };
   const buying: BotModule = { ...hello, asks: [handler as never], start: async at => { ctx = at; } };
-  const opened = () => ctx.asks.open({ kind: "hire", subject: "job-1", title: "Hire a writer", reason: "above the limits", by: "s1", data: {} }).id;
+  const opened = () => ctx.asks.open({ kind: "hire", subject: "job-1", title: "Hire a writer", reason: "above the limits", by: "1111111111111111", data: {} }).id;
   beforeEach(async () => { figures = "a"; await setUp([buying]); });
 
   it("sends exactly the quote that was shown, and nothing with a wrong passphrase", async () => {
@@ -693,5 +699,51 @@ describe("requests to the owner", () => {
     expect(ctx.asks.get(id)!.state).toBe("open");
     expect(await ask("asks.decline", { id })).toMatchObject({ ask: { state: "declined" } });
     expect(() => opened()).toThrow(BotFailure);
+  });
+});
+
+describe("permanent Messages policy", () => {
+  function mark() {
+    mkdirSync(join(paths.home, "messages"), { recursive: true });
+    writeWhole(join(paths.home, "messages", "restricted"), "");
+  }
+
+  it("does not create an initial wallet through chat", async () => {
+    mark();
+    await start([hello]);
+    expect(await tool("hello", { who: "test" })).toMatchObject({ ok: false, error: "failed" });
+    expect(wallet.state.opened).toBe(0);
+    expect(existsSync(paths.config)).toBe(false);
+  });
+
+  it("changes the running background across all sessions and requires a separate owner transfer decision", async () => {
+    let current!: BotContext;
+    const running = await setUp([{ name: "test", tools: [], async start(ctx) { current = ctx; } }]);
+    const connector: Caller = { ...caller, role: "connector" };
+    await ask("limits.set", { secret: SECRET, limits: { buy: { payAlone: true } } });
+    expect((await current.limits()).state).toBe("on");
+    await withMoneyLock(paths, async () => {
+      await expect(running.handle(connector, "money.ready", {})).rejects.toThrow(/backup/);
+      writeWhole(join(paths.backups, "last.json"), JSON.stringify({
+        v: 1, owner: OWNER, file: "sample", mark: "TEST", madeAt: now, services: [], confirmedAt: now,
+      }));
+      expect(await running.handle(connector, "money.ready", {})).toEqual({ ready: true });
+      mark();
+    });
+    expect(await current.limits()).toMatchObject({ state: "off", limits: null });
+    await expect(ask("limits.set", { secret: SECRET, limits: {} })).rejects.toMatchObject({ error: "off" });
+    await expect(current.wallet.call("jobs.refund", { jobId: "order" })).rejects.toMatchObject({ error: "off" });
+    await expect(current.reader.call("jobs.approve", {} as never)).rejects.toMatchObject({ error: "off" });
+    const data = { secret: SECRET, method: "wallet.confirmTransfer", params: { id: "sample" }, liftMessagesLimit: true };
+    await expect(ask("owner.run", data)).rejects.toMatchObject({ error: "off" });
+    expect(await ask("owner.read", { method: "wallet.transferQuote", params: {} })).toMatchObject({ messages: true });
+    await expect(running.handle(connector, "owner.run", data)).rejects.toMatchObject({ error: "off" });
+    await expect(ask("owner.run", { ...data, liftMessagesLimit: false })).rejects.toMatchObject({ error: "off" });
+    expect(wallet.state.sent).toHaveLength(0);
+    await ask("owner.run", data);
+    await expect(ask("owner.run", data)).rejects.toMatchObject({ error: "off" });
+    expect(wallet.state.sent).toEqual([["wallet.confirmTransfer", { id: "sample" }]]);
+    expect(JSON.parse(readFileSync(join(paths.home, "money-reservations.json"), "utf8")).entries)
+      .toMatchObject([{ costs: [{ asset: "SOL", units: "50005000" }] }]);
   });
 });

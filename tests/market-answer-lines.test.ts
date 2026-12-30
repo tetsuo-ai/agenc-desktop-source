@@ -165,6 +165,21 @@ describe("a setup's and an offer's figures are the card's open lines", () => {
     expect(figures.lines).toEqual([{ label: card.priceLabel, amount: card.price! }, ...asCard(card.lines)]);
     expect(figures.words).toContain("Price per hire $0.20");
   });
+
+  it("an offer with somebody else's share: said by the card and by the agent, in SOL and in USDC", () => {
+    const terms = { category: "writing", tags: [], inputs: [], outputs: [], maxOpenJobs: 1, deliverySecs: 3600, operator: "Operator1111111111111111111111111111111111", operatorFeeBps: 1250 };
+    const sol = { ...SETUP, sellerTerms: terms, proceeds: { operatorFee: usd(2.5), sellerNet: null } } as EarnFundingQuote;
+    const units = (amount: string) => ({ lamports: amount, units: amount, decimals: 6, usdCents: null, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" });
+    const usdc = { ...sol, offerPrice: units("4000000"), sellerFunding: { ...SETUP.sellerFunding!, price: units("4000000"), usdcDeposits: units("400000"), usdcAvailable: units("400000") },
+      proceeds: { operatorFee: units("500000"), sellerNet: null } } as EarnFundingQuote;
+    for (const [quote, amount] of [[sol, "$0.03"], [usdc, "0.50 USDC"]] as const) {
+      const ask = { kind: "terms", name: "Sea haiku", agentName: "My assistant", quote, priceCents: 20, deliverySecs: 3600, funding: null, charged: false, cost: null } as unknown as MarketOfferAsk;
+      const card = shortOfferCard(ask), figures = offerFigures(quote)!;
+      expect(card.lines[0]).toEqual({ label: "12.5% of each hire goes to another address", amount });
+      expect(figures.lines).toEqual([{ label: card.priceLabel, amount: card.price! }, ...asCard(card.lines)]);
+      expect(figures.words).toContain(`12.5% of each hire goes to another address ${amount}`);
+    }
+  });
 });
 
 const WORKER = "WorkerAddr1111111111111111111111111111111111";

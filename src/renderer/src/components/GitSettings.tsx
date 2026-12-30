@@ -18,6 +18,8 @@ import {
   type GitIdentity,
 } from "../settingsData.js";
 
+const MISSING_IDENTITY = "Enter both a name and an email. Saving does not remove Git identity values.";
+
 function GitRow({ title, description, children }: {
   readonly title: string;
   readonly description: string;
@@ -49,6 +51,7 @@ export function GitSettings({ onSignIn, projectCwd }: { readonly onSignIn: () =>
   /** The visit's background read, with no busy state. Refresh joins it; Save waits for it. */
   const quietRead = useRef<Promise<void> | null>(null);
   const id = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
 
   const acceptIdentity = (actual: GitIdentity, replaceDraft = false): void => {
     if (!mounted.current) return;
@@ -110,7 +113,7 @@ export function GitSettings({ onSignIn, projectCwd }: { readonly onSignIn: () =>
     const requested = { name: draft.name.trim(), email: draft.email.trim() };
     setSaved(false);
     if (requested.name.length === 0 || requested.email.length === 0) {
-      setIdentityError("Enter both a name and an email. Saving does not remove Git identity values.");
+      setIdentityError(MISSING_IDENTITY);
       return;
     }
     operation.current = "save";
@@ -152,6 +155,13 @@ export function GitSettings({ onSignIn, projectCwd }: { readonly onSignIn: () =>
     setDraft((current) => ({ name: current?.name ?? "", email: current?.email ?? "", [key]: value }));
     setSaved(false);
   };
+  /** Back to what Git last reported. A failed save or read stays reported. */
+  const discard = (): void => {
+    setDraft(identity);
+    setIdentityError((current) => current === MISSING_IDENTITY ? null : current);
+    // This button goes away with the edits.
+    nameInput.current?.focus();
+  };
 
   return <section className="git-settings" aria-labelledby={`${id}-heading`}>
     <h1 id={`${id}-heading`} className="settings-heading">Git</h1>
@@ -180,7 +190,7 @@ export function GitSettings({ onSignIn, projectCwd }: { readonly onSignIn: () =>
     <form className="settings-group git-identity-card" {...settingAttrs(GIT_ROWS.identity)} onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <div className="git-identity-fields">
         <label htmlFor={`${id}-name`}><span className="setting-title">Name</span>
-          <span className="setting-control"><input id={`${id}-name`} aria-label="Git name" type="text" value={draft?.name ?? ""}
+          <span className="setting-control"><input ref={nameInput} id={`${id}-name`} aria-label="Git name" type="text" value={draft?.name ?? ""}
             placeholder={identity === null && refreshing ? "Loading…" : "Not set"}
             disabled={saving || identity === null} onChange={(event) => change("name", event.target.value)} /></span>
         </label>
@@ -193,6 +203,8 @@ export function GitSettings({ onSignIn, projectCwd }: { readonly onSignIn: () =>
       {identityError !== null && <div className="git-card-feedback" role="alert"><span className="setting-desc">{identityError}</span></div>}
       <div className="git-card-footer">
         <span className="setting-desc" role={saved ? "status" : undefined}>{saved ? "Identity saved and verified." : "Applies to Git outside AgenC too. A project can override it."}</span>
+        {identity !== null && dirty && <button className="btn-secondary" type="button"
+          disabled={refreshing || saving} onClick={discard}>Discard edits</button>}
         <button className="btn-primary" type="submit" disabled={identity === null || !dirty || refreshing || saving}>
           {saving ? "Saving…" : saved ? "Saved" : "Save"}
         </button>

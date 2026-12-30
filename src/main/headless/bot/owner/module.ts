@@ -7,12 +7,13 @@
  * `top_up`: data is an Amount, subject its currency ("USDC" or "SOL").
  * `limits`: data is a LimitsInput, subject "limits".
  */
+import { transferCosts } from "../money-policy.js";
 import { createHash } from "node:crypto";
-import type { PaymentOutcome, TransferQuote, TransferRequest } from "../../../../vendor/agenc-wallet/money-operations.js";
+import type { PaymentOutcome, TransferRequest } from "../../../../vendor/agenc-wallet/money-operations.js";
 import { nothingSent } from "../background/asks.js";
 import type { Amount, Ask, AskEnd, AskHandler, BotContext, BotModule, LimitsInput, Quote } from "../contract.js";
 import { BotFailure } from "../contract.js";
-import { amountOf, refusedWords, sum, sumWords, words } from "../money.js";
+import { amountOf, refusedWords, sumWords, words } from "../money.js";
 import { inChat, when } from "../words.js";
 import { answer, chatAsks, wallet } from "./chat.js";
 import { gather } from "./gather.js";
@@ -28,9 +29,6 @@ const request = (ctx: BotContext, { asset, units }: Amount): TransferRequest => 
   : { kind: "fund", agentId: ctx.agentId, asset, amount: { lamports: units } };
 
 /** What leaves the owner's wallet at most. */
-const costsOf = (quote: TransferQuote): Amount[] =>
-  sum(quote.asset === "USDC" ? [amountOf(quote.credit), amountOf(quote.fee), amountOf(quote.rent)] : [amountOf(quote.maximumDebit)]);
-
 /** What became of a payment, by the wallet service's own record. */
 function endOf(outcome: PaymentOutcome | null, amount: Amount): AskEnd {
   if (outcome === null) return { state: "failed", outcome: "Nothing was sent." };
@@ -43,7 +41,7 @@ const topUp: AskHandler<Amount> = {
   kind: "top_up",
   async quote(ctx, ask): Promise<Quote> {
     const quote = await ctx.reader.call("wallet.transferQuote", request(ctx, ask.data));
-    const costs = costsOf(quote);
+    const costs = transferCosts(ctx.paths, quote);
     const rent = quote.asset === "USDC" && BigInt(quote.rent.lamports) > 0n ? amountOf(quote.rent) : null;
     return {
       quoteId: quote.id, expiresAt: quote.expiresAt, heading: `Send ${words(ask.data)} to your bot`,

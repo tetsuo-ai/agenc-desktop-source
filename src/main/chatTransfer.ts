@@ -1,3 +1,4 @@
+import { chatWallet, SEND_ONLY } from "./chatWallet.js";
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -29,12 +30,21 @@ export class ChatTransfers {
     throw new Error("Earlier messages could not be loaded.");
   }
 
-  async copy(target: string, segment: ChatSegment): Promise<void> {
+  async copy(target: string, segment: ChatSegment, wall?: { source: boolean; target: boolean }): Promise<void> {
     const snapshot = segment.snapshot;
     if (snapshot.sessionId === target || snapshot.truncated || snapshot.activeTurn) {
       throw new Error("The full, idle conversation is needed to switch agents.");
     }
     if (snapshot.entries.some(entry => entry.textPreview)) throw new Error("A message could not be loaded. Reopen the chat and try again.");
+    // A switch copies the earlier transcript. Do not feed peer text to
+    // an unprotected engine, or grant access on a history it could read.
+    const prior = chatWallet.state(snapshot.sessionId);
+    if (wall && prior === "messages" && !wall.target) throw new Error(SEND_ONLY);
+    chatWallet.inherit(snapshot.sessionId, target);
+    if (wall && !wall.source && !prior) {
+      const refusal = chatWallet.mark(target, "wallet");
+      if (refusal) throw new Error(refusal);
+    }
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const temp = join(this.directory, randomUUID() + ".tmp");
     try {

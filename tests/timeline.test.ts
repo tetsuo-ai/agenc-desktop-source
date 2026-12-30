@@ -145,6 +145,12 @@ describe("timeline plan", () => {
     expect(stepSummary([write, { ...write, id: "w2", requestId: "w2", isError: true }], activityVerb)).toBe("Wrote 1 file");
     expect(stepSummary([{ ...write, isError: true }], activityVerb)).toBe("");
     expect(stepSummary([tools[0]!, { ...tools[0]!, id: "c2", isError: true }], activityVerb)).toBe("Ran 2 commands");
+    // A tool the chat does not have never ran, whatever its name.
+    const absent = { ...tools[0]!, id: "c3", isError: true, output: "<tool_use_error>Error: No such tool available: Bash</tool_use_error>" };
+    const kept = { ...absent, id: "c4", toolName: "spawn_agent", output: JSON.stringify({ tool_use_id: "call_1", is_error: true, content: absent.output }) };
+    expect(stepSummary([tools[0]!, absent, kept], activityVerb)).toBe("Ran 1 command");
+    expect(stepSummary([absent], activityVerb)).toBe("");
+    expect(stepSummary([{ ...absent, output: "sh: No such tool available" }], activityVerb)).toBe("Ran 1 command");
     expect(workedLabel(72_400, (ms) => `${Math.floor(ms / 1000)}s`)).toBe("Worked for 72s");
     expect(workedLabel(undefined, String)).toBe("Worked");
   });

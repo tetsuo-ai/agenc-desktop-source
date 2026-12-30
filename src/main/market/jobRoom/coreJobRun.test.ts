@@ -9,6 +9,9 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { roomClaim } from "../../../../tests/fixtures/room-agent/claim.js";
 import { roomLaunch } from "../../../../tests/fixtures/roomLaunch.js";
 import { CHOOSE_MODEL_AGAIN } from "../../../shared/paidAgent.js";
+import { readRoomCheckFailure } from "../jobFailure.js";
+import { paidRoomScope } from "../paidAgent.js";
+import { roomCheckWords } from "../roomCheckWords.js";
 import { serveJobKeys } from "../jobKeys.js";
 import { PAID_MODELS_FILE, savePaidCoreEffort } from "../paidModelChoice.js";
 import { monotonicMs } from "./claimClock.js";
@@ -17,7 +20,12 @@ const STAND_INS: Readonly<Record<string, string>> = {
   "./job.js": `export * from "./job.ts";
     export const runJob = async o => ({ ok: true, commands: 0, files: 0, pictures: 0, answer: JSON.stringify({ seconds: o.seconds, model: o.model }) });`,
   "./room.js": `export * from "./room.ts"; export const readyRoomHost = async () => ({}); export const roomArch = () => "x64"; export const loadRoomAssets = async () => ({});`,
-  "./probe.js": `export const roomSelfTest = async () => ({ ok: true, checks: [], failure: null, ms: 1 });`,
+  "./probe.js": `import { existsSync } from "node:fs";
+    export const roomSelfTest = async (_, assets, rooms) => existsSync(rooms + "/unknown")
+      ? { ok: false, checks: [], failure: "New probe error /Users/alex/state csk-sample1234567890abcd", ms: 1 }
+      : existsSync(rooms + "/fail")
+      ? { ok: false, checks: [], failure: "the machine stopped without a result (/Users/alex sk-sample Write a poem)", ms: 1 }
+      : ({ ok: true, checks: [], failure: null, ms: 1 });`,
 };
 const standIns: Plugin = { name: "stand-ins", setup(make) {
   make.onResolve({ filter: /^\.\/(?:job|room|probe)\.js$/ }, ({ path, importer }) => importer.endsWith("main.ts") ? { path, namespace: "stand-in" } : undefined);
@@ -36,11 +44,11 @@ describe.skipIf(process.platform === "win32")("a paid job that AgenC does itself
   beforeEach(() => { folder = mkdtempSync(join(tmpdir(), "cj-")); rooms = join(folder, "rooms"); });
 
   /** Runs the program with Claude Opus 5.6 behind the key door. `told`: what it printed. */
-  async function run(...args: string[]): Promise<{ code: number | null; told: Record<string, unknown>; said: string }> {
+  async function runWith(env: NodeJS.ProcessEnv, ...args: string[]): Promise<{ code: number | null; told: Record<string, unknown>; said: string }> {
     const door = await serveJobKeys({ folder: rooms, readLaunch: async () => roomLaunch(), sessionEnv: () => ({ ANTHROPIC_API_KEY: "test-key" }),
       jobModel: () => ({ provider: "anthropic", model: "claude-opus-5-6" }) });
     try {
-      const child = spawn(process.execPath, [program, ...args], { cwd: base, env: { HOME: base, TMPDIR: base, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [program, ...args], { cwd: base, env: { ...env, HOME: base, TMPDIR: base, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
       let out = "", said = "";
       child.stdout.setEncoding("utf8").on("data", (text: string) => { out += text; });
       child.stderr.setEncoding("utf8").on("data", (text: string) => { said += text; });
@@ -48,12 +56,38 @@ describe.skipIf(process.platform === "win32")("a paid job that AgenC does itself
       return { code, told: JSON.parse(out || "{}") as Record<string, unknown>, said };
     } finally { await door.close(); }
   }
+  const run = (...args: string[]) => runWith({}, ...args);
   /** The argument slots as the wallet fills them, two hours for the work, and the claim that a job has. */
   const job = (claim?: ReturnType<typeof roomClaim>, pay = 1500) => run("job", join(rooms, "agent_1"), process.execPath, "7200", base, "", "", String(pay),
     `boot:${Math.floor(monotonicMs() + 122 * 60_000)}`, "external", ...(claim ? [JSON.stringify({ task: claim.task, receipt: claim.receipt, claimRound: claim.round, pin: null, executor: "core" })] : []), "Review this");
   const check = (...who: string[]) => { const assets = join(folder, "assets"); mkdirSync(assets, { recursive: true }); return run("self-test", assets, rooms, process.execPath, ...who); };
   /** What the wallet writes into a claim that it takes while an effort is chosen, in Desktop's own words from the file. */
   const taken = (claim: ReturnType<typeof roomClaim>, kept: object | string) => writeFileSync(join(claim.round, "..", "model"), typeof kept === "string" ? kept : JSON.stringify(kept));
+
+  it("keeps the same safe reason for the wallet log, the service and Settings", async () => {
+    mkdirSync(rooms, { mode: 0o700 });
+    writeFileSync(join(rooms, "fail"), "");
+    const result = await check("admit", "external", "public");
+    const why = "The job room stopped without a result.";
+    expect(result).toMatchObject({ code: 1, told: { ok: false, failure: why, said: why } });
+    expect(JSON.stringify(result)).not.toMatch(/alex|sk-sample|Write a poem/);
+    expect(roomCheckWords(readRoomCheckFailure(rooms, paidRoomScope(rooms))!)).toBe(why);
+  });
+
+  it("only sends the cleaned unknown reason to the app that started the check", async () => {
+    mkdirSync(rooms, { mode: 0o700 });
+    writeFileSync(join(rooms, "unknown"), "");
+    const fixed = "The job room failed its self-test. The app log has the reason.";
+    const wallet = await check("admit", "external", "public");
+    expect(wallet).toMatchObject({ code: 1, told: { failure: fixed, said: fixed }, said: "" });
+    expect(readRoomCheckFailure(rooms, paidRoomScope(rooms))).toBe(fixed);
+    for (const args of [[], ["admit", "external", "public"]]) {
+      const result = await runWith({ AGENC_ROOM_CHECK_LOG_PID: String(process.pid) }, "self-test", join(folder, "assets"), rooms, process.execPath, ...args);
+      expect(result.told).toMatchObject({ failure: fixed });
+      expect(JSON.stringify(result.told)).not.toContain("New probe error");
+      expect(result.said.trim()).toBe("New probe error ~/state [redacted]");
+    }
+  });
 
   it("gets the effort the seller chose, with the time the wallet gives it, and none where none is chosen", async () => {
     expect((await job()).told).toEqual({ seconds: 7200, model: { provider: "anthropic", model: "claude-opus-5-6", output: 128_000 } });

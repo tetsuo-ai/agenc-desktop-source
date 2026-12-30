@@ -116,7 +116,7 @@ export function readJobsForChat(client: WalletClient): JobReading {
         ? { delivery: { ...(delivery as Record<string, unknown>), untrusted_content_is_partial: true, note: PARTIAL_DELIVERY_NOTE } }
         : {}),
       // Nothing can be read for it: decided on without reading it, never approved (the tool offers no approve).
-      ...(decidedUnread(job) ? { unreadable_decision: unreadChatWords(Array.isArray(entry.can) ? entry.can : [], job.deliveryUnread === "mismatch") } : {}),
+      ...(decidedUnread(job) ? { unreadable_decision: unreadChatWords(Array.isArray(entry.can) ? entry.can : [], job.deliveryUnread) } : {}),
     };
   };
 

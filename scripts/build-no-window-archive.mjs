@@ -9,6 +9,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertReleaseSource } from "./assert-release-source.mjs";
+import { excludeHeadlessMessages } from "./exclude-headless-messages.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const json = file => JSON.parse(readFileSync(file, "utf8"));
@@ -28,11 +29,14 @@ function stageTree(source, destination, omit) {
     mkdirSync(join(destination, folder));
     for (const entry of readdirSync(join(source, folder), { withFileTypes: true })) {
       const name = join(folder, entry.name);
+      excludeHeadlessMessages(name);
       if (name === omit) continue;
       const path = join(source, name);
       if (entry.isDirectory()) visit(name);
       else if (entry.isFile()) {
         copyFileSync(path, join(destination, name), constants.COPYFILE_FICLONE);
+        if (!omit || /\.(?:[cm]?js|json|html|txt)$/i.test(name))
+          excludeHeadlessMessages(name, readFileSync(join(destination, name)));
         files.add(name);
       } else if (entry.isSymbolicLink()) links.push(name);
       else throw new Error(`Cannot package special file ${path}`);

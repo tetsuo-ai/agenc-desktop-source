@@ -40,10 +40,10 @@ case "${1-}" in
     fi
     unset AGENC_MARKET_CHANGE ;;
 esac
-# These two hold the keys and read the passphrase. They load nothing that the caller's settings name, and a crash leaves no
-# picture of their memory on the disk.
+# The connector (no arguments), owner and background processes all use
+# only the program beside this launcher, with no Node preloads or core dumps.
 case "${1-}" in
-  owner|run)
+  ''|owner|run)
     unset NODE_OPTIONS NODE_PATH NODE_DEBUG NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_TLS_REJECT_UNAUTHORIZED OPENSSL_CONF AGENC_MARKET_PROGRAM AGENC_MARKET_SERVICE
     ulimit -c 0 2>/dev/null || : ;;
 esac

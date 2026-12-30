@@ -143,12 +143,16 @@ it("passes continuation through the actual bridge with fresh in-memory credentia
   const request = vi.fn(async () => ({ runId: "wf-new" }));
   const client = { negotiatedProtocolVersion: "1.25.0", serverCapabilities: capabilities, request };
   const code = ts.transpileModule(`class Bridge { #nonterminalGoalRuns = new Set(); #requireClient() { return client; } ${method} } new Bridge();`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-  const bridge = runInNewContext(code, { client, assertCorePermission, supportsGoalContinuation, supportsGoalLightMode, supportsCredentialEnvironment: () => true,
+  const requireOrdinaryChat = vi.fn((id?: string) => { if (id === "talks-with-others") throw new Error("no goal in this chat"); });
+  const inherit = vi.fn();
+  const bridge = runInNewContext(code, { client, requireOrdinaryChat, chatWallet: { inherit }, assertCorePermission, supportsGoalContinuation, supportsGoalLightMode, supportsCredentialEnvironment: () => true,
     goalProviderEnvOverrides: () => ({ TEST_CREDENTIAL: "test-only" }), providerAuthEnvOverrides: () => ({}), process: { env: {}, platform: "win32" }, decryptProviderKeys: () => ({}), listProviderKeys: () => [], DAEMON_METHOD: { runStart: "run.start" } }) as { runStart: (request: unknown) => Promise<unknown> };
   const pending = prepareGoalContinuation({ target, sessionId: "chat", draft, requestId: "request-1", now: Date.now(), model: { provider: "deepseek" }, verification: [] });
   await expect(bridge.runStart({ ...pending.request, permissionMode: "bypassPermissions" })).rejects.toThrow("Windows commands require isolation");
+  await expect(bridge.runStart({ ...pending.request, chatSessionId: "talks-with-others" })).rejects.toThrow("no goal in this chat");
   expect(request).not.toHaveBeenCalled();
   await bridge.runStart(pending.request);
+  expect(inherit.mock.calls).toEqual([[pending.request.chatSessionId, "wf-new"], [pending.request.continuation!.sourceRunId, "wf-new"]]);
   expect(request).toHaveBeenCalledWith("run.start", expect.objectContaining({ continuation: pending.request.continuation, maxCostUsd: 2.5, deadlineAt: pending.request.deadlineAt, envOverrides: { TEST_CREDENTIAL: "test-only" }, requiredVerification: [] }));
   client.serverCapabilities = {} as typeof capabilities;
   await expect(bridge.runStart(pending.request)).rejects.toThrow("updated AgenC Core");

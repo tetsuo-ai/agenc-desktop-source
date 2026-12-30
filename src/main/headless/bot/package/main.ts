@@ -1,4 +1,5 @@
 /** The installer's own commands: `agenc-market --check`, `update` and `remove`, and what the installer itself calls. */
+import { requireMarketProfile } from "./profile.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -56,6 +57,7 @@ async function run(args: string[]): Promise<number> {
   if (is("--version")) { print(__AGENC_MARKET_VERSION__); return 0; }
   if (is("--help") || is("help")) { print(HELP); return 0; }
   const setup = setupOf(placesIn(homedir()));
+  if (import.meta.agencMarketOnly) requireMarketProfile(setup.places.state);
   if (is("--check") || is("--check", "--json")) {
     const findings = await checkComputer(thisComputer(setup.places, windowSystem()));
     if (rest.length > 0) print(JSON.stringify({ version: __AGENC_MARKET_VERSION__, works: findings.every(f => f.works), findings }));

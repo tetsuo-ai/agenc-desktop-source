@@ -58,7 +58,7 @@ export const MAX_LIMITS_MS = 31 * 86_400_000;
 // ----------------------------------------------------------------- asks
 
 export const ASK_KINDS = [
-  "hire", "post", "pay", "changes", "turn_down", "choose", "rate", // buy
+  "hire", "post", "pay", "changes", "turn_down", "choose", "rate", "cancel", // buy
   "claim", "deliver", "give_back", "register", "dispute", "accept_turn_down", // work
   "offer", "offer_change", "retire_service", // sell
   "top_up", "limits", // owner
@@ -102,6 +102,13 @@ export interface Ask<D = unknown> {
 
 /** The exact figures of one decision. Made fresh when the owner opens the ask, and again right before a yes is sent. */
 export interface Quote {
+  /** The question included the Messages warning and exact costs. Older questions cannot authorize it. */
+  messages?: true;
+  question?: string;
+  /** Principal already held on-chain. Only jobs.approve may release it. */
+  fundedJob?: string;
+  /** Only the completed job shown can receive this public review or service rating. */
+  reviewJob?: string;
   /** The wallet service's own id where it has one. A yes sends exactly this. */
   quoteId: string;
   expiresAt: number;
@@ -222,6 +229,8 @@ export interface EventStore {
 
 // -------------------------------------------------------------- notices
 
+/** A status answer can also carry one extra reminder about a full wallet. */
+export const MAX_NOTICE_IDS = 20;
 export type NoticeKind = "paid" | "spent" | "answered" | "turned_down" | "limits_ended" | "attention";
 /** Said once in the chat, then only in the history. */
 export interface Notice { id: string; kind: NoticeKind; at: number; text: string }
@@ -339,6 +348,8 @@ export const MAX_TEXT = 900;
 // ------------------------------------------------------- what is going on
 
 export interface BotStatus {
+  messageAllowance?: import("./allowance.js").Allowance | null;
+  messages?: true;
   /** Of the program that answers. */
   version: string;
   /** The release key signed a newer one than that. It comes only when the person asks for it. */
@@ -516,6 +527,8 @@ export interface BotModule {
 export type ClientRole = "connector" | "owner" | "cli";
 /** What a connector, the owner's screen or the command line may ask the background part. */
 export interface ChannelMethods {
+  /** Connector only. Check for wallet-managed activity under the grant lock. */
+  "money.ready": { params: Record<string, never>; result: { ready: true; seller?: true } };
   status: { params: Record<string, never>; result: BotStatus };
   /** Only the connector sets what stands beside `args`. A model has no way to it. `standing`: questions of which it still shows a card. */
   "tool.call": { params: { name: string; args: Record<string, unknown>; call: string; session: string; standing?: string[] } & Pick<ToolCall, "seen" | "cards" | "tap" | "told">; result: ToolAnswer };
@@ -529,7 +542,7 @@ export interface ChannelMethods {
   /** `secret` everywhere: base64 of the 32 bytes made from the passphrase (owner/secret.ts). There is no unlocked state. */
   "owner.change": { params: { secret: string; next: string }; result: OwnerState };
   /** One owner method of the wallet service: top up, send out, backup. */
-  "owner.run": { params: { secret: string; method: WalletMethod; params: unknown }; result: unknown };
+  "owner.run": { params: { secret: string; method: WalletMethod; params: unknown; liftMessagesLimit?: true }; result: unknown };
   /** Any read of the wallet service's free list, for the screen. */
   "owner.read": { params: { method: WalletMethod; params: unknown }; result: unknown };
   /** The Solana connection: AgenC's own, or one of the owner's. Its address can hold a key, so only the host is ever told. */
@@ -539,7 +552,7 @@ export interface ChannelMethods {
   "asks.list": { params: Record<string, never>; result: { asks: Ask[] } };
   "asks.quote": { params: { id: string }; result: { ask: Ask; quote: Quote | null; changed: boolean } };
   /** One yes. Several are sent one after the other, each with the secret. `changed`: nothing was sent, look at `quote` again. */
-  "asks.approve": { params: { id: string; quoteId: string; secret: string }; result: { ask: Ask; quote: Quote | null; changed: boolean } };
+  "asks.approve": { params: { id: string; quoteId: string; secret: string; question?: string }; result: { ask: Ask; quote: Quote | null; changed: boolean } };
   "asks.decline": { params: { id: string }; result: { ask: Ask } };
   /** After a no: open what the owner chose in its place. It sends nothing, the new request has a quote and a yes of its own. */
   "asks.instead": { params: { id: string; choice: string; words: string }; result: Ask };

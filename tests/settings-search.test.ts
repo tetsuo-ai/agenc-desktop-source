@@ -177,3 +177,14 @@ describe("typing into the settings search", () => {
     expect(box.did).toEqual(["caret 5-5"]);
   });
 });
+
+it("places Messages below Market and finds only the enabled section's settings", () => {
+  const market = SECTIONS.findIndex(item => item.id === "market");
+  expect(market).toBeGreaterThanOrEqual(0);
+  expect(SECTIONS[market + 1].id).toBe("messages");
+  expect(find("unread badge")).toContain("messages.badge");
+  expect(find("blocked people")).toContain("messages.account");
+  expect(find("messages notifications")).toContain("messages.notifications");
+  const without = settingsSearchEntries(SECTIONS.filter(item => item.id !== "messages"));
+  expect(without.some(entry => entry.section === "messages")).toBe(false);
+});

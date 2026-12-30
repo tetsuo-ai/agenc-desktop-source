@@ -250,7 +250,12 @@ describe("the check before a paid job is claimed", () => {
     );
     const run = runAsWallet(readiness, ["AGENC_HOME", "LD_LIBRARY_PATH"]);
     expect(run.status, run.stderr).toBe(hostProblem === null ? 78 : 1);
-    expect(JSON.parse(run.stdout)).toMatchObject({ ok: false, failure: hostProblem ?? `no system files in ${assetsDir}` });
+    const report = JSON.parse(run.stdout);
+    expect(report.ok).toBe(false);
+    expect(report.failure).not.toContain(base);
+    if (hostProblem === null) expect(report.failure).toBe("The job room files are missing or could not be verified.");
+    else if (hostProblem.includes("hardware virtualization")) expect(report.failure).toBe("The job room cannot use hardware virtualization.");
+    else expect(roomCheckWords(report.failure)).toBe(report.failure);
   }, 60_000);
 
   it.skipIf(node === null || process.platform === "win32")("keeps what a check before a claim found wrong beside the rooms, for Desktop", () => {

@@ -19,15 +19,17 @@
  * - the request asks for nothing else (exactly `tool.use` and
  *   `mcp_no_fs_writes`: no sandbox escape, no safety check);
  * - the reason is Core's own attestation text for that tool and server;
- * - it is not a sub-agent's, a routine's, or a Plan mode chat's request;
+ * - it is neither a sub-agent's nor a routine's request. In Plan only Market reads qualify;
  * - it sends none of the agent's words to other people, for which no Market
  *   card comes (marketWordsOut.ts), unless the person chose that nothing asks.
  * Anything else, including every file, shell and network request, still
  * reaches the person as before.
  */
 
+import { marketRead } from "./marketChat.js";
 import { isDefaultPermissionReason } from "../../shared/toolNames.js";
 import type { PermissionMode } from "../../shared/types.js";
+import { MESSAGE_TOOL_NAMES } from "../messageToolNames.js";
 import { MARKET_TOOL_NAMES } from "./marketTools.js";
 import { canSendWords, marketWordsOut, type MarketWords } from "./marketWordsOut.js";
 
@@ -62,7 +64,8 @@ export interface MarketAttestationContext {
   readonly routine: boolean;
 }
 
-const MARKET_TOOLS: ReadonlySet<string> = new Set(MARKET_TOOL_NAMES);
+/** The tools with an approval of their own: the Market card, and the native question of Messages (messageToolNames.ts). */
+const MARKET_TOOLS: ReadonlySet<string> = new Set([...MARKET_TOOL_NAMES, ...MESSAGE_TOOL_NAMES]);
 /** The permission modes in which Desktop may answer the attestation: every known one but Plan. */
 const ANSWERED_MODES: ReadonlySet<PermissionMode | undefined> = new Set<PermissionMode>(["default", "acceptEdits", "bypassPermissions"]);
 
@@ -78,7 +81,7 @@ export function isDesktopMarketAttestation(
   if (server === undefined || server.length === 0) return false;
   if (context.subAgent || context.routine) return false;
   // Only a mode Core reported, and not Plan: a mode not read yet (or cleared while it changes) may be Plan.
-  if (!ANSWERED_MODES.has(context.permissionMode)) return false;
+  if (context.permissionMode !== "plan" && !ANSWERED_MODES.has(context.permissionMode)) return false;
   if (request.kind !== undefined) return false;
   if (request.planContent !== undefined || request.planFilePath !== undefined || request.fileWritePreview !== undefined) return false;
   const permissions = Array.isArray(request.permissions) ? request.permissions : [];
@@ -88,6 +91,7 @@ export function isDesktopMarketAttestation(
   if (!toolName.startsWith(prefix)) return false;
   const tool = toolName.slice(prefix.length);
   if (!MARKET_TOOLS.has(tool)) return false;
+  if (context.permissionMode === "plan" && !marketRead(tool, (request.input as { action?: unknown })?.action)) return false;
   if (context.permissionMode !== "bypassPermissions" && marketWordsOut(tool, request.input) !== null) return false;
   return request.reason === coreNoFsWriteReason(server, tool);
 }

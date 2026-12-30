@@ -33,7 +33,7 @@ import { SentText } from "./SentText.js";
 import { settingsCache } from "../settingsData.js";
 import { useBrowserSuspension } from "../useBrowserSuspension.js";
 
-import type { TranscriptItem } from "../store.js";
+import type { RendererState, TranscriptItem } from "../store.js";
 import type { CompactSessionResult } from "../../../shared/types.js";
 import { compactCanHelp, compactThenRetry } from "../compactChat.js";
 import { formatCount } from "../store.js";
@@ -1901,6 +1901,7 @@ function SessionOpening({ sessionKey }: { readonly sessionKey?: string }): React
 
 export function Transcript({
   items: rawItems,
+  messageReplies,
   textOnly = false,
   opening = false,
   announcedError,
@@ -1933,6 +1934,7 @@ export function Transcript({
   unanswered,
 }: {
   readonly items: readonly TranscriptItem[];
+  readonly messageReplies?: RendererState["messageReplies"];
   /** A browser has no local media protocol, native file handler or browser pane. */
   readonly textOnly?: boolean;
   /** Timeline: controls under a person's message (the turn's restore). Absent: nothing is drawn. */
@@ -2636,7 +2638,7 @@ export function Transcript({
       else container.scrollTop = container.scrollHeight;
     }
     setOverflowing(container.scrollHeight - container.clientHeight > 8);
-  }, [items, askLayoutKey]);
+  }, [items, askLayoutKey, messageReplies]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -3163,6 +3165,16 @@ export function Transcript({
           <NoAnswerLine retry={endActions(unansweredTurn).retry} changeModel={endActions(unansweredTurn).changeModel} />
         </div>
       )}
+      {messageReplies?.filter(r => r.sessionId === sessionKey).map(({ text, idlePaused, blockNotice }, index) => (
+        <div className="msg-assistant" key={`reply-${index}`}>
+          {idlePaused || blockNotice ? <p role="status">{text}</p> : <>
+            <small>Sent in Messages</small>
+            <div dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</div>
+          </>}
+          {!blockNotice && sessionKey && window.agenc?.blockMessagesContact && <button type="button" className="btn-secondary"
+            onClick={() => void window.agenc.blockMessagesContact?.(sessionKey)}>Block</button>}
+        </div>
+      ))}
       {/* Short chat: the band flows right under the last message, exactly
           where the eye is. It moves to the pinned overlay when content
           overflows and starts scrolling behind it. */}

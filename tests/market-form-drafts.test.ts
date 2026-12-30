@@ -81,6 +81,12 @@ async function browser() {
     if (!post()) await click(buttonNamed(dom, "Post a request")!);
     return post()!;
   };
+  const openSolPost = async () => {
+    const group = await openPost();
+    const currency = group.querySelector('[aria-label="Currency"]')!;
+    if (currency.value !== "SOL") await enter(currency, "SOL");
+    return group;
+  };
   const hire = async (index: number) => {
     const row = dom.document.querySelectorAll(".market-service")[index]!;
     if (!row.querySelector(".market-hire-form")) await click(row.querySelector(".market-button-primary")!);
@@ -89,12 +95,71 @@ async function browser() {
   const quotes = () => call.mock.calls.filter(([name]) => name.startsWith("wallet.quote"));
   const decisions = () => call.mock.calls.filter(([name]) => name === "approvals.decide");
   await open();
-  return { dom, open, showTab, leave, openPost, post, hire, onHired, quotes, decisions, call };
+  return { dom, open, showTab, leave, openPost, openSolPost, post, hire, onHired, quotes, decisions, call };
 }
+
+it("puts a service back where it stood when its form is cancelled", async () => {
+  const f = await browser();
+  const panel = f.dom.document.body;
+  panel.setAttribute("class", "market-workspace-panel");
+  // A row is 100 high, and 1500 more with its form.
+  const rows = f.dom.document.querySelectorAll(".market-service");
+  const top = (index: number) => index * 100 - panel.scrollTop
+    + 1500 * rows.slice(0, index).filter(row => row.querySelector(".market-hire-form")).length;
+  rows.forEach((row, index) => Object.assign(row, { getBoundingClientRect: () => ({ top: top(index) }) }));
+  const press = (index: number, name: string) => click(rows[index]!.querySelectorAll("button").find(node => node.textContent.trim() === name)!);
+  panel.scrollTop = 40;
+  await f.hire(1);
+  panel.scrollTop = 1400;
+  await press(1, "Cancel");
+  expect(rows[1]!.querySelector(".market-hire-form")).toBeNull();
+  expect([top(1), panel.scrollTop]).toEqual([60, 40]);
+  // Opened below another open form, which closes: the row stands at the same height again.
+  await f.hire(0);
+  panel.scrollTop = 1500;
+  expect(top(1)).toBe(100);
+  await f.hire(1);
+  panel.scrollTop = 1450;
+  await press(1, "Cancel");
+  expect([top(1), panel.scrollTop]).toEqual([100, 0]);
+  // "Close" stands in the row itself, so nothing moves.
+  await f.hire(1);
+  panel.scrollTop = 90;
+  await press(1, "Close");
+  expect(panel.scrollTop).toBe(90);
+});
+
+it("shows everything that becomes public with a request in its preview", async () => {
+  const f = await browser();
+  const post = await f.openPost();
+  const field = (selector: string, value: string) => enter(post.querySelector(selector)!, value);
+  await field("textarea", "Merge two small files.");
+  await field('[aria-label="Reward in USDC"]', "1");
+  await field('[aria-label="Required files"]', "merged.csv\nnotes.txt");
+  await click(buttonNamed(f.dom, "Preview public request")!);
+  const rows = () => post.querySelector(".market-privacy-preview")!.querySelectorAll("li").map(row => row.textContent);
+  expect(rows()).toEqual(["merged.csv", "notes.txt", "Reward: 1.00 USDC", "Delivery deadline: 7 days after posting",
+    "Review after delivery: 24 hours", "Who is paid: one worker", "Your balance's address: buyer"]);
+  await field('[aria-label="Required files"]', "");
+  await field('[aria-label="Who is paid"]', "3");
+  await enter(post.querySelector(".market-dollar")!.querySelector("input")!, "2.50");
+  await field('[aria-label="Done within"]', "1");
+  await field('[max="10000"]', "3000");
+  await field('[maxlength="20"]', "2");
+  expect(rows().slice(0, 4)).toEqual(["Reward: $2.50 in SOL", "Delivery deadline: 1 day after posting",
+    "Review after delivery: 24 hours", "Who is paid: the best of up to 3 entries"]);
+  expect(rows().slice(4).join()).toMatch(/^Reputation: 3000 or more.*,What the worker must be able to do: \S.*,Your balance's address: buyer$/);
+  // A code that is not one yet is said under its field and breaks nothing here.
+  await field('[maxlength="20"]', "x");
+  expect(rows()).toHaveLength(6);
+  await field('[step="1"]', inADay());
+  expect(rows()[1]).toMatch(/^Delivery deadline: [A-Z][a-z]{2} \d/);
+  expect(f.decisions()).toEqual([]);
+});
 
 it("restores every public post field, including the review unit, with a new price and no decision", async () => {
   const f = await browser();
-  const post = await f.openPost();
+  const post = await f.openSolPost();
   const fields = (post: MiniElement) => [
     post.querySelector("textarea")!, post.querySelector(".market-dollar")!.querySelector("input")!,
     post.querySelector('[aria-label="Done within"]')!, post.querySelector('[aria-label="Who is paid"]')!,
@@ -127,7 +192,7 @@ it("restores every public post field, including the review unit, with a new pric
 it("keeps a USDC amount as typed and clears it on Cancel and Escape", async () => {
   const f = await browser();
   const group = await f.openPost();
-  await enter(group.querySelector('[aria-label="Currency"]')!, "USDC");
+  expect(group.querySelector('[aria-label="Currency"]')!.value).toBe("USDC");
   await enter(group.querySelector('[aria-label="Reward in USDC"]')!, "1.023400");
   await f.leave();
   await f.open();
@@ -136,11 +201,27 @@ it("keeps a USDC amount as typed and clears it on Cancel and Escape", async () =
   await f.leave();
   await f.open();
   const area = (await f.openPost()).querySelector("textarea")!;
-  expect(f.post()!.querySelector('[aria-label="Reward in USDC"]')).toBeNull();
+  expect(f.post()!.querySelector('[aria-label="Reward in USDC"]')?.value).toBe("2.00");
   await enter(area, "Please discard");
   await act(async () => { area.dispatchEvent(new MiniEvent("keydown", { key: "Escape" })); });
   expect(f.post()).toBeNull();
   expect((await f.openPost()).querySelector("textarea")!.value).toBe("");
+});
+
+it("never says that it hires while Cancel keeps the draft", async () => {
+  const f = await browser();
+  const { flushSync } = await import("react-dom");
+  const form = await f.hire(0);
+  await enter(form.querySelector("textarea")!, "Check one file");
+  await tick();
+  const words = () => form.querySelector(".market-purchase-decision")!.textContent;
+  const before = words();
+  // Cancel first keeps what was typed. The button beside it must not change in that moment.
+  flushSync(() => { form.querySelectorAll("button").find(node => node.textContent.trim() === "Cancel")!.dispatchEvent(new MiniEvent("click")); });
+  expect(words()).toBe(before);
+  await act(async () => {});
+  expect(f.dom.document.querySelector(".market-hire-form")).toBeNull();
+  expect(f.decisions()).toHaveLength(0);
 });
 
 it("keeps the post and each listing separate and consumes only the successful hire", async () => {
@@ -179,7 +260,7 @@ it("keeps the post and each listing separate and consumes only the successful hi
 it("discards a successful post before another mount and never saves approvals or private files", async () => {
   const f = await browser();
   Object.assign(f.dom.window.agenc as object, { marketPrivateProcessing: async () => "Local" });
-  const post = await f.openPost();
+  const post = await f.openSolPost();
   await enter(post.querySelector("textarea")!, "Only the public brief");
   await enter(post.querySelector(".market-dollar")!.querySelector("input")!, "4");
   const picker = post.querySelector('[aria-label="Add private files"]')!;
@@ -196,7 +277,7 @@ it("discards a successful post before another mount and never saves approvals or
   await f.open();
   const fresh = await f.openPost();
   expect(fresh.querySelector("textarea")!.value).toBe("");
-  expect(fresh.querySelector(".market-dollar")!.querySelector("input")!.value).toBe("");
+  expect(fresh.querySelector('[aria-label="Reward in USDC"]')?.value).toBe("2.00");
   await tick();
   expect(f.quotes()).toHaveLength(1);
 });
@@ -299,7 +380,7 @@ it("limits age and rejects unknown fields, malformed amounts and options without
 
 it("waits for recovery after a lost wallet answer, even across a remount and another expiry", async () => {
   const f = await browser();
-  const post = await f.openPost();
+  const post = await f.openSolPost();
   await enter(post.querySelector("textarea")!, "Only one job");
   await enter(post.querySelector(".market-dollar")!.querySelector("input")!, "4");
   await tick();
@@ -336,7 +417,7 @@ it("waits for recovery after a lost wallet answer, even across a remount and ano
 
 it.each(["expired", "swapped"])("does not approve a recovered quote that was %s", async fault => {
   const f = await browser();
-  const post = await f.openPost();
+  const post = await f.openSolPost();
   await enter(post.querySelector("textarea")!, "Check the last approval");
   await enter(post.querySelector(".market-dollar")!.querySelector("input")!, "4");
   await tick();
@@ -364,7 +445,7 @@ it.each(["expired", "swapped"])("does not approve a recovered quote that was %s"
 
 it("keeps a definite refusal visible and shows just one price line for a changed debit", async () => {
   const f = await browser();
-  const post = await f.openPost();
+  const post = await f.openSolPost();
   await enter(post.querySelector("textarea")!, "Quote a report");
   await enter(post.querySelector(".market-dollar")!.querySelector("input")!, "4");
   await tick();
@@ -394,7 +475,7 @@ it("keeps a definite refusal visible and shows just one price line for a changed
 it.each([["post", 500], ["hire", 80]] as const)("requires a fresh press after a %s price changes under the pointer", async (kind, total) => {
   const f = await browser();
   const post = kind === "post";
-  const panel = post ? await f.openPost() : await f.hire(0);
+  const panel = post ? await f.openSolPost() : await f.hire(0);
   const send = f.call.getMockImplementation()!;
   const ids: string[] = [];
   f.call.mockImplementation(async (method, params) => {
@@ -426,7 +507,7 @@ it.each([["post", 500], ["hire", 80]] as const)("requires a fresh press after a 
 
 it("refuses a second price attached to the old post ID", async () => {
   const f = await browser();
-  const panel = await f.openPost();
+  const panel = await f.openSolPost();
   const send = f.call.getMockImplementation()!;
   await enter(panel.querySelector("textarea")!, "Only one price per approval");
   await enter(panel.querySelector(".market-dollar")!.querySelector("input")!, "4");
@@ -471,7 +552,7 @@ it("rejects a renewed hire for a different payer even when the seller and amount
 
 it("does not turn a held shortcut into a new post after renewal", async () => {
   const f = await browser();
-  const panel = await f.openPost();
+  const panel = await f.openSolPost();
   const brief = panel.querySelector("textarea")!;
   await enter(brief, "Only once");
   await enter(panel.querySelector(".market-dollar")!.querySelector("input")!, "4");
@@ -542,7 +623,7 @@ it("stops a single hire after leaving and returning to Hire during the listing c
 
 it("stops a single post after leaving and returning to Hire during the purchase commit", async () => {
   const f = await browser();
-  const panel = await f.openPost();
+  const panel = await f.openSolPost();
   await enter(panel.querySelector("textarea")!, "Check before posting");
   await enter(panel.querySelector(".market-dollar")!.querySelector("input")!, "4");
   await tick();
@@ -564,7 +645,7 @@ it("stops a single post after leaving and returning to Hire during the purchase 
 
 it.each(["needs_approval", "declined"])("keeps a single post in recovery when its decision returns %s", async status => {
   const f = await browser();
-  const panel = await f.openPost();
+  const panel = await f.openSolPost();
   const request = "Keep this draft until the result is checked";
   await enter(panel.querySelector("textarea")!, request);
   await enter(panel.querySelector(".market-dollar")!.querySelector("input")!, "4");
@@ -604,7 +685,7 @@ it("rejects a renewed USDC reward even one unit away from the restored input", a
   const f = await browser();
   const post = await f.openPost();
   await enter(post.querySelector("textarea")!, "Review the exact amount");
-  await enter(post.querySelector('[aria-label="Currency"]')!, "USDC");
+  expect(post.querySelector('[aria-label="Currency"]')!.value).toBe("USDC");
   await enter(post.querySelector('[aria-label="Reward in USDC"]')!, "1.023400");
   await f.leave();
   const send = f.call.getMockImplementation()!;
@@ -635,7 +716,7 @@ it("rejects a renewed USDC reward even one unit away from the restored input", a
 
 it("rechecks the expiry after committing recovery, before a post can leave", async () => {
   const f = await browser();
-  const panel = await f.openPost();
+  const panel = await f.openSolPost();
   await enter(panel.querySelector("textarea")!, "The last second");
   await enter(panel.querySelector(".market-dollar")!.querySelector("input")!, "4");
   await tick();
@@ -775,7 +856,7 @@ it("deletes all change notes for a finished job even with its card closed", asyn
 it.each(["post", "hire"])("shows changed %s costs even if the total stays the same", async kind => {
   const f = await browser();
   const post = kind === "post";
-  const panel = post ? await f.openPost() : await f.hire(0);
+  const panel = post ? await f.openSolPost() : await f.hire(0);
   const send = f.call.getMockImplementation()!;
   const ids: string[] = [];
   f.call.mockImplementation(async (method, params) => {
@@ -813,7 +894,7 @@ it.each(["post", "hire"])("shows changed %s costs even if the total stays the sa
 it.each(["post", "hire"])("removes a %s shortfall when the quoted balance is funded without buying again", async kind => {
   const f = await browser();
   const post = kind === "post";
-  const panel = post ? await f.openPost() : await f.hire(0);
+  const panel = post ? await f.openSolPost() : await f.hire(0);
   await enter(panel.querySelector("textarea")!, "Wait for funding");
   if (post) await enter(panel.querySelector(".market-dollar")!.querySelector("input")!, "4");
   await tick();

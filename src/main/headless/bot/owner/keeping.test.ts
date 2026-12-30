@@ -102,6 +102,8 @@ describe("a backup from the chat", () => {
     // The code stands in no file, and no call of a tool takes it out again.
     for (const entry of readdirSync(paths.home, { recursive: true, withFileTypes: true })) if (entry.isFile()) expect(readFileSync(join(entry.parentPath, entry.name), "latin1")).not.toContain(code);
     expect(holdsCode(`Here it is: ${code}`)).toBe(true);
+    expect(holdsCode(code.replaceAll("-", "  "))).toBe(true);
+    expect(holdsCode(code.replaceAll("-", "\n"))).toBe(true);
   });
   it("is the same file with the same code for half an hour, so that what came in two answers fits together", async () => {
     const { ctx, clock, here, run } = world(), made = await backup(ctx, call());

@@ -33,6 +33,8 @@ export const desktopUiCommandSchema = z.discriminatedUnion("action", [
     liveSessionId: id, durableSessionId: id, routineId: id, runId: id,
     session: z.object({ sessionId: id, cwd: z.string().min(1).max(4096), status: z.string(), objective: z.string().optional(), createdAt: z.string().optional(), agentId: id.optional() }).passthrough(),
   }).strict() }).strict(),
+  // Only for the main process to bind a Messages review to the visible LLM chat.
+  z.object({ action: z.literal("messages.active") }).strict(),
   z.object({ action: z.literal("state") }).strict(),
   z.object({ action: z.literal("routines.open") }).strict(),
   z.object({ action: z.literal("settings.update"), patch: desktopSettingsPatchSchema }).strict(),

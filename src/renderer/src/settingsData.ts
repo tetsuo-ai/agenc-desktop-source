@@ -136,6 +136,38 @@ export function cleanIpcError(error: unknown): string {
   return raw.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 }
 
+/** Only the message reaches the renderer. Never display the provider's details. */
+export function grokSignInError(error: unknown): string {
+  const reason = cleanIpcError(error).trim();
+  if (reason.startsWith("signed in, but storing tokens failed:")) {
+    if (window.agenc.platform === "darwin") {
+      return "X accepted your sign-in, but your Mac could not save it. Unlock or set up your default keychain in Keychain Access.";
+    }
+    if (window.agenc.platform === "linux") {
+      return "X accepted your sign-in, but this computer could not save it. Set up or unlock your desktop keyring.";
+    }
+    return "X accepted your sign-in, but this computer could not save it. Check your password storage settings.";
+  }
+  if (/^Timed out waiting for (the browser sign-in|xAI device authorization)\.?$/u.test(reason) ||
+      /^xAI OAuth error expired_token(:|$)/u.test(reason)) {
+    return "Sign-in took too long. Try again and finish in your browser.";
+  }
+  if (reason === "xAI sign-in was cancelled.") {
+    return "Sign-in was canceled. Try again when you’re ready.";
+  }
+  if (reason === "access denied" || reason === "xAI sign-in was not completed: access_denied" ||
+      /^xAI OAuth error (access_denied|invalid_grant)(:|$)/u.test(reason)) {
+    return "X did not approve the sign-in. Try again or use another account.";
+  }
+  if (reason.startsWith("xAI token response had no refresh_token: the offline_access scope was rejected")) {
+    return "AgenC needs permission to keep you signed in. Sign in again and allow the requested access.";
+  }
+  if (reason === "fetch failed" || reason === "xAI device authorization endpoint unavailable") {
+    return "Could not reach X. Check your internet connection and try again.";
+  }
+  return "Could not sign in with X. Try again.";
+}
+
 let grokLoginFlight: Promise<string> | null = null;
 
 /** One shared Grok sign-in flight for onboarding and provider settings. */
@@ -152,7 +184,7 @@ export function startGrokOauthLogin(): Promise<string> {
       await refreshProvidersData();
       return settingsCache.grokAccount;
     } catch (error) {
-      settingsCache.grokError = cleanIpcError(error);
+      settingsCache.grokError = grokSignInError(error);
       throw error;
     } finally {
       settingsCache.grokBusy = false;

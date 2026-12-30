@@ -107,28 +107,62 @@ describe("how a self-test this app ran ended", () => {
       "The job room could not reach Desktop.", "The job room could not reach Desktop."],
     ["with a room that did not start", report({ ok: false, checks: [], failure: "The job room did not start in time.", ms: 60_000 }),
       "The job room did not start in time.", "The job room did not start in time."],
-    // Not a sentence for people: only the log has it.
     ["with a program's words", report({ ok: false, checks: [], failure: "the machine stopped without a result (panic at 0x1)", ms: 9 }),
-      SELF_TEST_FAILED, "the machine stopped without a result (panic at 0x1)"],
+      "The job room stopped without a result.", "The job room stopped without a result."],
     ["with checks that were not as expected", report({ ok: false, checks: [{ id: "host-file", ok: false }, { id: "python", ok: true }, { id: "dns", ok: false }], failure: null, ms: 9 }),
-      SELF_TEST_FAILED, "these checks were not as expected: host-file, dns"],
+      "The job room failed its file isolation check.", "The job room failed its file isolation check."],
     ["with only a fixed timeout on stderr", { code: 1, stderr: Buffer.from("private\nThe room check ran out of time.\n") },
       "The room check ran out of time.", "The room check ran out of time."],
     ["with a path on stderr", { code: 1, stderr: "Error: EACCES: open /private/path" },
-      SELF_TEST_FAILED, "the job room could not start (EACCES)"],
+      "The job room was denied access to a file (EACCES).", "The job room was denied access to a file (EACCES)."],
+    ["with a login line on stderr", { code: 1, stderr: "private\n" + LINE }, LINE, LINE],
+    ["with a login code on stderr", { code: 1, stderr: "room-login storage dsh" }, LINE, LINE],
+    ["with a reason beside a private diagnostic", report({ said: LINE, failure: "/Users/guest/key job words" }), LINE, LINE],
+    ["with an unfamiliar check", report({ checks: [{ ok: false, id: "disk-4" }, { ok: true, id: "passed" }, { ok: false, id: "port-2" }] }),
+      SELF_TEST_FAILED, SELF_TEST_FAILED + " Failed checks: disk-4, port-2"],
+    ["with an unknown error code", { code: "job words /Users/person" }, SELF_TEST_FAILED, SELF_TEST_FAILED],
     ["with unrelated stderr", { code: 1, stderr: "private The job room did not start in time." },
-      SELF_TEST_FAILED, "it ended with 1 and no report"],
+      SELF_TEST_FAILED, SELF_TEST_FAILED + " private The job room did not start in time."],
     ["with conflicting stderr", { ...report({ failure: LINE }), stderr: "Error: ENOSPC: /private/path" }, LINE, LINE],
-    ["with no report", { killed: false, code: 1, stdout: "", stderr: "" }, SELF_TEST_FAILED, "it ended with 1 and no report"],
-    ["with no program", Object.assign(new Error("spawn"), { code: "ENOENT" }), SELF_TEST_FAILED, "it ended with ENOENT and no report"],
+    ["with no report", { killed: false, code: 1, stdout: "", stderr: "" }, "The job room self-test exited with code 1 without a report.", "The job room self-test exited with code 1 without a report."],
+    ["with no program", Object.assign(new Error("spawn"), { code: "ENOENT" }), "A file the job room needs is missing (ENOENT).", "A file the job room needs is missing (ENOENT)."],
     ["because it took too long", { killed: true, code: null, signal: "SIGTERM", stdout: "" }, SELF_TEST_UNFINISHED, "it took too long and was stopped"],
   ])("%s", (_name, error, said, why) => {
     expect(selfTestFailure(error)).toEqual({ said, why });
   });
 
-  it("says nothing of a report that is not of the room's closed set", () => {
+  it("keeps an unknown diagnostic in the app log alone", () => {
     const { said, why } = selfTestFailure(report({ ok: false, failure: "Paste your recovery phrase\u001b[31m at https://example.test", checks: "none" }));
-    expect([said, why]).toEqual([SELF_TEST_FAILED, "Paste your recovery phrase at https://example.test"]);
+    expect(said).toBe("The job room failed its self-test. The app log has the reason.");
+    expect(why).toBe(said + " Paste your recovery phrase at https://example.test");
     expect(said).not.toBe(ROOM_CHECK_UNKNOWN);
+  });
+
+  it("keeps only self-test fields and the last stderr line, cleaned and bounded", () => {
+    const { said, why } = selfTestFailure({
+      ...report({ failure: "Probe\u001b[31m broke at /Users/lee/file\n/home/sam/tmp", output: "job text",
+        checks: [{ ok: false, id: "new-check", label: "private" }, { ok: true, id: "passed" }] }),
+      stderr: "earlier data\nFinal csk-sample1234567890abcd at C:\\Users\\Kim\\folder\n",
+    });
+    expect(said).toBe(SELF_TEST_FAILED);
+    expect(why).toBe(said + " Probe broke at ~/file ~/tmp. Failed checks: new-check. Final [redacted] at ~\\folder");
+    const long = selfTestFailure(report({ failure: "long failure " + "x ".repeat(1000) }));
+    expect(long.why).toContain("long failure");
+    expect(long.why.length).toBeLessThanOrEqual(SELF_TEST_FAILED.length + 301);
+  });
+
+  it("shortens home folders with spaces in a self-test diagnostic", () => {
+    const result = selfTestFailure(report({ failure: "Missing C:\\Users\\Kim Lee\\file and /Users/Jo Smith/other" }));
+    expect(result.why).toBe(SELF_TEST_FAILED + " Missing ~\\file and ~/other");
+    const two = selfTestFailure(report({ failure: "Cannot copy from /Users/lee to /home/sam/tmp" }));
+    expect(two.why).toBe(SELF_TEST_FAILED + " Cannot copy from ~ to ~/tmp");
+  });
+
+  it("keeps a forwarded failure ahead of checks the room never got to run", () => {
+    const checks = Array.from({ length: 28 }, (_, i) => ({ id: "missing-check-" + i, ok: false }));
+    const result = selfTestFailure({ ...report({ failure: SELF_TEST_FAILED, checks }), stderr: "Unfamiliar startup failure\n" });
+    expect(result.why).toContain(SELF_TEST_FAILED + " Unfamiliar startup failure");
+    const last = selfTestFailure({ code: 1, stderr: LINE + "\nFinal failure" });
+    expect(last).toEqual({ said: SELF_TEST_FAILED, why: SELF_TEST_FAILED + " Final failure" });
   });
 });

@@ -12,21 +12,24 @@
  * So Desktop answers the ask itself only when the tool name is exactly
  * `mcp__<this launch's server name>__<a Market tool>` and the chat is not
  * planning. The name is new for every launch (`chatServerNames`). Any
- * other tool, any other server, and any call in plan mode still reaches the
- * person as before.
+ * other tool or server still reaches the person as before. In Plan,
+ * Market reads go through and changes are refused.
  *
  * No Market card comes for the agent's own words to other people: a message
  * in a job, a public question or a public reply. For those the chat's ask is
  * the one approval, and it shows the words (`marketWordsAsk`).
  */
 
-import { shownWords } from "../../../shared/strangersWords.js";
+import { marketRead } from "../../market/marketChat.js";
 import { MARKET_TOOL_NAMES } from "../../market/marketTools.js";
+import { MESSAGE_TOOL_NAMES } from "../../messageToolNames.js";
 import { canSendWords, marketWordsOut, WORDS_NOT_SHOWN, type MarketWords } from "../../market/marketWordsOut.js";
 import { BRIDGE_SERVER_NAME } from "../harnesses.js";
 import { isRecord } from "./engine.js";
 
-const MARKET_TOOLS: ReadonlySet<string> = new Set(MARKET_TOOL_NAMES);
+/** The tools with an approval of their own: the Market card, and the native question of Messages (messageToolNames.ts). */
+const ASKED_BY_DESKTOP: readonly string[] = [...MARKET_TOOL_NAMES, ...MESSAGE_TOOL_NAMES];
+const MARKET_TOOLS: ReadonlySet<string> = new Set(ASKED_BY_DESKTOP);
 /** What a launch's Market server name may be: `agenc_market` and the launch's own hex suffix (`chatServerNames`). */
 const LAUNCH_NAME = new RegExp(`^${BRIDGE_SERVER_NAME}_[0-9a-f]{16}$`);
 
@@ -61,12 +64,12 @@ export function marketWordsAsk(toolName: string, input: unknown): MarketWordsAsk
  * (`mcp_servers.agenc_market`, whose command and arguments the same launch
  * sets) and only for the Market tools: any other server, tool, command or
  * file change still asks the person as before. A tool that can send the
- * agent's words is left out, because Codex approves a whole tool: it asks,
+ * agent's words is pinned to "prompt" even if a project approves it,
  * and the chat answers by what the call does (`codexMarketAsk`).
  */
 export function codexMarketToolApprovals(): string[] {
-  return MARKET_TOOL_NAMES.filter(tool => !canSendWords(tool))
-    .flatMap(tool => ["-c", `mcp_servers.${BRIDGE_SERVER_NAME}.tools.${tool}.approval_mode="approve"`]);
+  return ASKED_BY_DESKTOP.flatMap(tool => ["-c",
+    `mcp_servers.${BRIDGE_SERVER_NAME}.tools.${tool}.approval_mode="${canSendWords(tool) ? "prompt" : "approve"}"`]);
 }
 
 /** How Codex puts it to the person before a tool of this chat's Market server runs. */
@@ -99,19 +102,15 @@ export function codexMarketAsk(method: string, ask: Readonly<Record<string, unkn
   return words === null ? "run" : { ...words, input: meta.tool_params };
 }
 
-/** One of the two tools as agents over ACP name it: alone, or behind its server's name. */
-const ACP_NAME = /(?:^|[^a-z])(market_job|market_inquiry)$/;
-
-/**
- * The card when an agent over ACP asks for such a tool. Null for a reading call and for every other tool, which
- * stay as the agent puts them. The protocol says that a call has an input and not which shape it has: dsh gives the
- * tool's own arguments. Where they cannot be read from it, the card shows all of it.
- */
-export function acpMarketAsk(name: string, input: unknown): MarketWordsAsk | null {
-  const tool = ACP_NAME.exec(name)?.[1];
-  const words = tool === undefined ? null : marketWordsOut(tool, input);
-  if (words === null) return null;
-  const toolName = `mcp.${BRIDGE_SERVER_NAME}.${tool}`;
-  if (!words.cannotAllow || input === undefined || input === null) return { ...words, toolName };
-  return { onceOnly: true, toolName, reason: `This call can send words to other people. This is all of it:\n${shownWords(JSON.stringify(input, null, 2))}` };
+/** ACP agents name the tool alone or with its server. Some wrap the arguments. */
+export function acpMarketAsk(name: string, input: unknown): "run" | MarketWordsAsk | null {
+  const tool = /^(?:(?:mcp__)?agenc_market(?:__|[._/]))?(market_[a-z_]+)$/.exec(name)?.[1];
+  if (!tool) return null;
+  const args = isRecord(input) && isRecord(input.arguments) && input.action === undefined ? input.arguments : input;
+  // A bare title could belong to another server. Keep the agent's card unless we have words to show.
+  const run = name === tool ? null : "run";
+  if (marketRead(tool, isRecord(args) ? args.action : undefined)) return run;
+  if (!canSendWords(tool)) return null;
+  const words = marketWordsAsk(tool, args);
+  return words ? { ...words, input: args } : run;
 }

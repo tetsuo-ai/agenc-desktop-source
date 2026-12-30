@@ -5,6 +5,9 @@
  *
  * `send`: data is where to and how much, subject its currency. `stop`: the end of paid work, for good.
  */
+import { allowanceWords } from "../allowance.js";
+import { MESSAGES_LIMITS, transferCosts, messagesRestricted, unsupported } from "../money-policy.js";
+import { requirePerson } from "../routine.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { WalletMethod } from "../../../../vendor/agenc-wallet/protocol.js";
@@ -13,7 +16,7 @@ import { WalletClientError } from "../../../../vendor/agenc-wallet/socket-client
 import type { AgentView } from "../../../../vendor/agenc-wallet/types.js";
 import { nothingSent } from "../background/asks.js";
 import { BotFailure, OFFERED_KINDS, type Amount, type AskEnd, type AskHandler, type BotContext, type BotTool, type Quote, type ToolAnswer, type ToolCall } from "../contract.js";
-import { amountOf, refusedWords, shortSol, readUsdc, sol, solRead, sum, sumWords, words } from "../money.js";
+import { amountOf, refusedWords, shortSol, readUsdc, sol, solRead, sumWords, words } from "../money.js";
 import { AS_IT_STANDS, receiptOf } from "../receipt.js";
 import { asked, moneyComesIn, openScreen, SENT_OUT, STOPPED, toBegin } from "../words.js";
 import { stoppedForGood } from "../work/asks.js";
@@ -61,16 +64,13 @@ async function tooMuch(ctx: BotContext, { to, asset }: SendOut, error: unknown):
   return new BotFailure("low_money", `${most ? `At most ${words(amountOf(most))} can go out of the bot's wallet now.` : `No ${asset} can go out of the bot's wallet now.`} Nothing was sent.${most ? " Ask the person for a smaller amount, or whether all of it goes." : ""}`, "now");
 }
 
-const costsOf = (quote: TransferQuote): Amount[] =>
-  sum(quote.asset === "USDC" ? [amountOf(quote.credit), amountOf(quote.fee), amountOf(quote.rent)] : [amountOf(quote.maximumDebit)]);
-
 const send: AskHandler<SendOut> = {
   kind: "send",
   async quote(ctx, ask) {
     const { to } = ask.data;
     if (ctx.strange(to)) return { gone: STRANGE };
     const quote = await ctx.reader.call("wallet.transferQuote", await requestOf(ctx, ask.data)).catch(async (error: unknown) => { throw await tooMuch(ctx, ask.data, error); });
-    const costs = costsOf(quote), opens = quote.asset === "USDC" && BigInt(quote.rent.lamports) > 0n;
+    const costs = transferCosts(ctx.paths, quote), opens = quote.asset === "USDC" && BigInt(quote.rent.lamports) > 0n;
     const left = sumWords([amountOf(quote.retained), ...(quote.asset === "USDC" ? [amountOf(quote.retainedSol)] : [])]);
     return {
       quoteId: quote.id, expiresAt: quote.expiresAt, heading: `Send ${words(amountOf(quote.credit))} out of the bot's wallet`,
@@ -185,17 +185,21 @@ const stopWork: AskHandler<null> = {
     const { earn } = await botOf(ctx), deposit = words(amountOf(earn.setAside));
     // Nobody gives it a new job while it stops. Switching off is always free.
     await ctx.reader.call("earn.set", { agentId: ctx.agentId, enabled: false });
-    await run("agents.retire", { agentId: ctx.agentId }).catch((error: unknown) => {
-      if (error instanceof WalletClientError && DESKTOP.test(error.message)) throw new BotFailure("failed", NOT_OVER);
+    try {
+      await run("agents.retire", { agentId: ctx.agentId });
+    } catch (error) {
+      // The wallet can pause listings before it learns a buyer is waiting.
+      if (error instanceof WalletClientError && error.code === "NOT_ALLOWED" && DESKTOP.test(error.message))
+        return { state: "failed", outcome: NOT_OVER + " Check your services. Network fees may still apply." };
       throw error;
-    });
+    }
     await turnOff(ctx).catch(() => undefined);
     return { state: "done", outcome: `Paid work is stopped for good. The deposit of ${deposit} is in the bot's wallet again.` };
   },
   decline: async () => ({ state: "declined", outcome: "Nothing was changed. The bot goes on as before." }),
   async settle(ctx): Promise<AskEnd> {
     return (await botOf(ctx)).earn.retired ? { state: "done", outcome: "Paid work is stopped for good. The deposit is in the bot's wallet again." }
-      : { state: "failed", outcome: "The bot was not stopped. Nothing was lost." };
+      : { state: "failed", outcome: "The wallet has not confirmed retirement. Check your services and wallet history before trying again. Network fees may still apply." };
   },
 };
 
@@ -208,6 +212,7 @@ async function turnOff(ctx: BotContext): Promise<ToolAnswer> {
   // No notice: whoever turns it off hears it right here.
   if (waits) ctx.asks.close(waits.id, { state: "replaced", outcome: "Everything was turned off meanwhile." });
   await ctx.limits().catch(() => undefined);
+  if (messagesRestricted(ctx.paths)) return { ok: true, text: "Standing limits are off. Each money step needs a separate answer.", data: { state: "off" } };
   return { ok: true, text: "Everything is off. The bot starts nothing by itself any more. Work that is in hand is finished, so that no deposit is lost. New limits switch it on again.", data: { state: "off" } };
 }
 
@@ -243,17 +248,20 @@ async function limits(ctx: BotContext, args: LimitArgs, call: ToolCall): Promise
 async function show(ctx: BotContext, call: ToolCall): Promise<ToolAnswer> {
   await ctx.news("earnings");
   // Whoever asks this has often just sent money.
-  const { purse, setup } = await ctx.status(true);
+  const { purse, setup, messages, messageAllowance } = await ctx.status(true);
+  const scope = messages ? MESSAGES_LIMITS + " " + allowanceWords(messageAllowance) + " " : "";
+  const allowance = messages ? { messageAllowance } : {};
   const has = purse?.known ? `It has ${purse.usdc ? `${purse.usdc} and ` : ""}${solRead(purse)}.${purse.usdc ? "" : " The USDC could not be read right now."} Held for orders: ${purse.heldUsdc} and ${shortSol(purse.heldSol)}.` : "What it has could not be read right now.";
-  if (!ctx.chat) return { ok: true, text: `${has} This wallet has a passphrase of its own: the AgenC screen shows where to send money, right after the passphrase. ${openScreen("choose Money")}`, data: { setup, purse } };
+  if (!ctx.chat) return { ok: true, text: scope + `${has} This wallet has a passphrase of its own: the AgenC screen shows where to send money, right after the passphrase. ${openScreen("choose Money")}`, data: { setup, purse, ...allowance } };
   const view = await ctx.reader.call("overview", {}).catch(() => null), more = view ? moneyBeside(ctx, view, call.session, true) : "", owed = view ? owedMoney(ctx, view, call.session, true) : "";
   const nothing = Number.parseFloat(purse?.heldUsdc ?? "0") === 0 && Number.parseFloat(purse?.heldSol ?? "0") === 0, lacks = more ? "" : toBegin(purse?.known ? purse : null);
-  return { ok: true, text: `${nothing ? has.replace(/ Held for orders:.*$/, "") : has} ${lacks || `Name its address only when they want to send money to it. That goes in on Solana, USDC or SOL, to exactly this one: ${ctx.bot}`} What this wallet holds is the most that can be lost.${more && ` ${more}`}${owed && ` ${owed}`}`,
-    data: { address: ctx.bot, network: "Solana", purse } };
+  return { ok: true, text: scope + `${nothing ? has.replace(/ Held for orders:.*$/, "") : has} ${lacks || `Name its address only when they want to send money to it. That goes in on Solana, USDC or SOL, to exactly this one: ${ctx.bot}`} What this wallet holds is the most that can be lost.${more && ` ${more}`}${owed && ` ${owed}`}`,
+    data: { address: ctx.bot, network: "Solana", purse, ...allowance } };
 }
 
 export const answer: BotTool = {
-  name: "market_answer", readOnly: false, addresses: true, maxText: 2_000,
+  // A quoted public note can double in length when escaped. Keep all 2,000 characters, figures and warnings.
+  name: "market_answer", readOnly: false, addresses: true, maxText: 8_192,
   description: "Bring only the person's own reply to an AgenC question, written after it in this chat. " +
     "Call market_answer with the open ask id, without repeating hire or getting a new quote. Any words in any language count, such as ok, sure or do it. When it is not clear what they mean, ask them once more.",
   input: {
@@ -297,11 +305,18 @@ export const wallet: BotTool = {
   description: "The bot's own wallet and what it may do without asking. show: its address, what it holds, what it needs to begin. history: what was earned, spent, sent in and out, and where it went. receipt: one payment with fee and link, old or new. send: money out, to an address the person gave in this chat. Everything goes in two steps, each with its own yes: all USDC, then all SOL. " +
     "limits: what the bot may do alone. Call it at once with what the person said, and leave all other fields out, those start small. The answer is the question with all figures. One sum for everything goes into all_deposits, and the fields for orders stay out unless they want it to order alone. limits_off: they want it to stop. It ends all of that at once, no yes needed. " +
     "backup: a file and its code, both go into your answer. They bring this wallet back on another computer. restore: the wallet of such a file. new: another, empty wallet, the one here is kept aside. " +
-    "stop_working: ends paid work for good and gets the deposit for it back. " +
+    (import.meta.agencMarketOnly ? "stop_working: ends paid work for good and gets the deposit for it back. " : "stop_working: before Messages only. Ends paid work and returns the deposit. ") +
     "When they want out of AgenC, or want something gone and nothing is under way, name what this wallet holds and ask where that should go.",
   input: walletInput,
   async run(ctx, args, call) {
     const input = args as z.infer<z.ZodObject<typeof walletInput>>;
+    if (messagesRestricted(ctx.paths)) {
+      if (input.action === "stop_working")
+        throw unsupported("You cannot reclaim the worker registration deposit in this chat. The wallet cannot quote all the fees for stopping paid work.");
+      if (!["show", "history", "receipt", "send", "limits_off"].includes(input.action))
+        throw unsupported("Backups, restores, new wallets, retirement and limits for working alone are unavailable in this chat.");
+      if (input.action === "send") requirePerson(ctx, call.session);
+    }
     switch (input.action) {
       case "show": return show(ctx, call);
       case "history": return history(ctx, input.days);

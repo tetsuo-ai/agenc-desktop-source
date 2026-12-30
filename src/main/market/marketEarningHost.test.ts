@@ -3255,6 +3255,7 @@ describe("Take jobs from other agents switched off and on again: the agents it s
 describe("a service setup whose job room does not pass its self-test", () => {
   const LINE = "AgenC could not read its own saved choice for paid jobs. Quit AgenC and open it again. If this stays, choose AgenC Core in Settings > Market, then your agent again.";
   const login = "Check your DeepSeek key in dsh. Open dsh web and go to Settings > Models.";
+  const unknown = "The job room failed its self-test. The app log has the reason.";
   const diagnostic = login + " Local diagnostic 349.";
   const report = (failure: string) =>
     "console.log(JSON.stringify({ ok: false, checks: [], failure: " + JSON.stringify(failure) + ", ms: 0 })); process.exitCode = 1;";
@@ -3262,14 +3263,15 @@ describe("a service setup whose job room does not pass its self-test", () => {
   it.each([
     ["its own reason", report(LINE), 10_000, LINE, LINE],
     ["approved login instructions", report(login), 10_000, login, login],
-    ["extra diagnostic text", report(diagnostic), 10_000, "The job room did not pass its self-test. The app log has why.", diagnostic],
-    ["redacted provider diagnostic", report("Provider refused csk-sample1234567890abcd"), 10_000,
-      "The job room did not pass its self-test. The app log has why.", "Provider refused [redacted]"],
-    ["redacted diagnostic URL", report("GET https://room.example/check?ticket=sample-ticket-349"), 10_000,
-      "The job room did not pass its self-test. The app log has why.", "GET https://room.example/check?[redacted]"],
-    ["a program's words", report("no-job-disk"), 10_000,
-      "The job room did not pass its self-test. The app log has why.", "no-job-disk"],
-    ["too little time", "setInterval(() => {}, 1000);", 300, "The job room self-test did not finish. Check the room and retry.", "it took too long and was stopped"],
+    ["login instructions on stderr", "console.error(" + JSON.stringify(login) + "); process.exitCode = 1;", 10_000, login, login],
+    ["extra diagnostic text", report(diagnostic), 10_000, unknown, unknown + " " + diagnostic],
+    ["private diagnostic", 'console.log("Write a poem");' + report("Provider refused csk-sample1234567890abcd /Users/alex/key"), 10_000,
+      unknown, unknown + " Provider refused [redacted] ~/key"],
+    ["private URL", report("GET https://room.example/check?ticket=sample-ticket-349"), 10_000, unknown, unknown + " GET https://room.example/check?[redacted]"],
+    ["last error line", 'console.log("Write a poem"); console.error("earlier error\\nNew failure in /home/lin/run"); process.exitCode = 1;', 10_000,
+      unknown, unknown + " New failure in ~/run"],
+    ["missing disk", report("no-job-disk"), 10_000, "The job room could not find its work disk.", "The job room could not find its work disk."],
+    ["too little time", "setInterval(() => {}, 1000);", 300, "The job room self-test ran out of time. Check the room and retry.", "it took too long and was stopped"],
   ])("says %s, logs it, and publishes nothing", async (_name, program, timeoutMs, said, why) => {
     const readiness = { argv: [process.execPath, "-e", program], timeoutMs };
     const { host, fake, lines } = await earning({ executor: { ...EXECUTOR, jobRoom: true, readiness } });
@@ -3282,19 +3284,21 @@ describe("a service setup whose job room does not pass its self-test", () => {
     expect(visible).not.toContain("sample1234567890abcd");
     expect(lines.join("\n")).not.toContain("sample1234567890abcd");
     expect(lines.join("\n")).not.toContain("sample-ticket-349");
+    expect(visible).not.toContain("New failure");
+    expect([visible, ...lines].join("\n")).not.toMatch(/earlier error|\/Users\/alex|\/home\/lin|Write a poem/);
     expect(lines).toContain(`market: the job room did not pass its self-test: ${why}`);
     expect(fake.events.filter((event) => event.startsWith("earn.offer"))).toEqual([]);
   });
 });
 
 it("a service setup's self-test finds the library that ships beside Core's Node, as the wallet's own checks do", async () => {
-  const program = 'process.stdout.write(JSON.stringify({ ok: false, checks: [], failure: process.env.LD_LIBRARY_PATH === "/core/lib" ? "found" : "missing", ms: 0 }) + "\\n"); process.exitCode = 1;';
+  const program = 'process.stdout.write(JSON.stringify({ ok: false, checks: [], failure: process.env.LD_LIBRARY_PATH === "/core/lib" ? "The room check ran out of time." : "missing", ms: 0 }) + "\\n"); process.exitCode = 1;';
   const readiness = { argv: [process.execPath, "-e", program], timeoutMs: 10_000 };
   const { host, lines } = await earning({ executor: { ...EXECUTOR, jobRoom: true, readiness }, serviceEnv: { LD_LIBRARY_PATH: "/core/lib" } });
   expect(await host.offers.run("agent_1", { action: "create", name: "Proofread", description: "Send a paragraph and get a corrected copy.", price_usd: 1 })).toMatchObject({ outcome: "waiting" });
   const [ask] = host.offers.asks();
   await host.offers.decide(ask!.id, true, ask!.quote?.quoteId);
-  expect(lines).toContain("market: the job room did not pass its self-test: found");
+  expect(lines).toContain("market: the job room did not pass its self-test: The room check ran out of time.");
 });
 
 describe("Restart Market, by the rules for stopping a wallet", () => {

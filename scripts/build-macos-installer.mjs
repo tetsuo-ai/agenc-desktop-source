@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { checkInstallerMessages } from './check-installer-switches.mjs';
 
 export function signingMode(env) {
   const identity = env.AGENC_MAC_SIGNING_IDENTITY?.trim();
@@ -16,7 +17,8 @@ export function signingMode(env) {
   return { signed: true, identity, profile, keychain: env.APPLE_KEYCHAIN?.trim() };
 }
 
-export async function packageInstaller({ root, arch, mode, builder, run, testBuild = process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1" }) {
+export async function packageInstaller({ root, arch, mode, builder, run, checkMessages = checkInstallerMessages,
+  testBuild = process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1" }) {
   if (!['arm64', 'x64'].includes(arch)) throw new Error('Expected --arch arm64|x64');
   const stage = mkdtempSync(join(root, 'dist/mac-installer-'));
   try {
@@ -36,6 +38,8 @@ export async function packageInstaller({ root, arch, mode, builder, run, testBui
         '--options', 'runtime', '--entitlements', join(root, 'build/entitlements.mac.plist'), app]);
     }
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+    run(process.execPath, [join(root, 'scripts/stage-messages-helper.mjs'),
+      join(app, 'Contents', 'Resources'), `darwin-${arch}`]);
     const notarize = (file) => {
       const result = JSON.parse(run('/usr/bin/xcrun', ['notarytool', 'submit', file,
         '--keychain-profile', mode.profile, ...(mode.keychain ? ['--keychain', mode.keychain] : []),
@@ -65,6 +69,7 @@ export async function packageInstaller({ root, arch, mode, builder, run, testBui
       staple(dmg);
       run('/usr/sbin/spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmg]);
     }
+    await checkMessages(dmg, root, `darwin-${arch}`);
     // Publish the filename only after every required check succeeds.
     const { renameSync } = await import('node:fs');
     const output = join(root, 'dist', filename);

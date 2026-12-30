@@ -188,7 +188,7 @@ export class PrivateHermes {
   }
 
   #runtimeRoot(): string {
-    return this.deps.runtimeRoot ?? desktopHermesRuntimeRoot(this.deps.uid);
+    return this.deps.runtimeRoot ?? desktopHermesRuntimeRoot(this.deps.uid, this.deps.platform);
   }
 
   /** The person's Hermes install that the homes run from (its installer's layout). */
@@ -199,6 +199,7 @@ export class PrivateHermes {
 
   /** Whether a Hermes chat can start here, or the one plain reason it cannot. Reads names only, never a key. */
   readiness(): HermesReadiness {
+    // The wall holds on Linux too (launcher.test.ts), but nobody has tried Hermes Agent itself there yet.
     if (this.deps.platform !== "darwin") return { ok: false, reason: "Hermes Agent runs in Desktop on macOS for now. Use it in your own terminal." };
     const install = this.install();
     if (![install.agent, install.tools, install.installs].every(folder => isFolder(folder))) {

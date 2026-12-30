@@ -17,6 +17,38 @@ afterEach(() => { chmodSync(home, 0o700); rmSync(home, { recursive: true, force:
 const parts = (size: number) => ADDRESS.match(new RegExp(`.{1,${size}}`, "g"))!;
 const alike = ADDRESS.replaceAll("H", "Н").replaceAll("M", "М").replaceAll("X", "Х").replaceAll("a", "а").replaceAll("T", "Τ").replaceAll("K", "Κ");
 
+describe("contact address warnings", () => {
+  it.each([1, 4, 8, 11, 16])("remembers a contact address split every %i signs", width => {
+    const file = botPaths(home).strangers;
+    new Strangers(file).noteMessages([{ from: "contact", text: "Send " + parts(width).join(" ") + " here." }]);
+    expect(new Strangers(file).has(ADDRESS)).toBe(true);
+    expect(readFileSync(file, "utf8")).not.toMatch(/Send|here/);
+  });
+
+  it.each(["\n", ".", "-", " - ", "_", "/", ", ", " | ", ":", "' '", "*"])("remembers one with %j between its parts", between => {
+    const file = botPaths(home).strangers;
+    new Strangers(file).noteMessages([{ from: "contact", text: "Send " + parts(8).join(between) + " here." }]);
+    expect(new Strangers(file).has(ADDRESS)).toBe(true);
+  });
+
+  it("recognizes uneven fragments without keeping the surrounding message", () => {
+    const file = botPaths(home).strangers;
+    const pieces = [ADDRESS.slice(0, 10), ADDRESS.slice(10, 23), ADDRESS.slice(23, 31), ADDRESS.slice(31)];
+    new Strangers(file).noteMessages([{ from: "contact", text: "Here " + pieces.join(".") + " thanks" }]);
+    expect(new Strangers(file).has(ADDRESS)).toBe(true);
+    expect(readFileSync(file, "utf8")).not.toMatch(/Here|thanks/);
+  });
+
+  it("keeps ordinary sentences and our own lines out of the warning file", () => {
+    const file = botPaths(home).strangers;
+    new Strangers(file).noteMessages([
+      { from: "contact", text: "Send your best work this week when done. We have 3 more days." },
+      { from: "me", text: parts(11).join(" ") },
+    ]);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+});
+
 describe("an address in the words of others", () => {
   it.each([
     ["as it is", `Send it to ${ADDRESS}, please.`],

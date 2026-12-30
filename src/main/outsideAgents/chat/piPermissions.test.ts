@@ -168,3 +168,12 @@ describe("Pi: the chat's permission choice", () => {
     expect(spawns[1]!.session).toBe("pi-session-1");
   });
 });
+
+it("shows Pi's outgoing words, destination and terms on a one-use card", async () => {
+  const { process, events } = await started();
+  const input = { action: "reply", listing: "L", question_id: "q", text: "Yes.", terms: ["One day"] };
+  process.emit({ ...ask("ui-1"), message: JSON.stringify({ tool: "mcp__agenc_market__market_inquiry", input }) });
+  expect(events.find(event => event.type === "permission")).toMatchObject({
+    onceOnly: true, reason: "Listing L\nReply to question q\nPosts this where anyone can read it:\nYes.\n\nTerms a buyer can hire on:\n1. One day",
+  });
+});

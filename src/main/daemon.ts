@@ -1,6 +1,12 @@
 import { PROVIDER_WAIT_LIMIT_MS, providerMadeProgress } from "../shared/providerWait.js";
+import { approvedWords, IN_PLAN, marketRead, type MarketChat } from "./market/marketChat.js";
+import { ASK_ONLY, chatWallet, coreRefusal, LIMIT_FAILED, NO_COMMANDS, requireOrdinaryChat } from "./chatWallet.js";
+import { agentsOff, localToolProfile, MESSAGE_SERVER, MESSAGE_TOOL_NAMES } from "./messageToolNames.js";
+import { checkMessageTools, confirmed, fixedMessagePolicy, messageToolPolicy } from "./messagePolicy.js";
+import { MARKET_TOOL_NAMES } from "./market/marketTools.js";
 import { isDesktopMarketAttestation, marketWordsCard } from "./market/marketToolAttestation.js";
 import { WORDS_NOT_SHOWN } from "./market/marketWordsOut.js";
+import { goalStageChildRunId } from "../shared/goalChildRuns.js";
 import { goalCostProjection } from "./goalCost.js";
 import { supportsGoalControls, supportsGoalContinuation, supportsGoalLightMode } from "../shared/goalControls.js";
 import { supportsCredentialEnvironment } from "../shared/coreCredentialCompatibility.js";
@@ -384,7 +390,27 @@ interface PendingEntry<T, Payload> {
   resolve: (value: T) => void;
 }
 
+const HANDOFF_FAILED = "AgenC stopped sharing, but the first message may have been sent.";
+
+// simpleMode suppresses configured hooks, including those outside the tool list.
+function fixedMessageRuntime(metadata?: JsonObject) {
+  return fixedMessagePolicy(metadata?.toolPolicy) && isJsonObject(metadata?.runtimeOptions) &&
+    metadata.runtimeOptions.simpleMode === true;
+}
+
 interface ActiveTurnOperation {
+  messageCall?: {
+    id: string;
+    result: Promise<void>;
+    recorded: () => void;
+    stop?: Promise<boolean>;
+    failed?: boolean;
+    deadline?: ReturnType<typeof setTimeout>;
+  };
+  messageRevision?: number;
+  messagesReady?: () => boolean;
+  readonly stillAllowed?: () => boolean;
+  continueMessages?: { content: string; allowed: () => boolean; current: () => boolean };
   readonly sessionId: string;
   /** The folder's checkpoint for this turn: setup runs beside it, the send (or its first tool call) waits for it. */
   readonly beforeSend?: Promise<unknown>;
@@ -400,10 +426,11 @@ interface ActiveTurnOperation {
   readonly visibleUserMessage: string;
   /**
    * What the model reads when it differs from what the person typed (the
-   * person's name, Git workflow guidance). Computed once per submission, so
-   * retries retain identical model input; Core shows the typed text.
+   * person's name, Git workflow guidance). Only tool visibility can change
+   * on a retry. Core shows the typed text.
    */
   modelContent?: MessageContent;
+  guidedContent?: () => MessageContent | undefined;
   /** Exact renderer prompt persisted beside transport-only native blocks. */
   readonly displayUserMessage?: string;
   readonly startedAt: string;
@@ -556,7 +583,47 @@ export function withSessionAliasing(
   });
 }
 
+import { takeComposerRequest } from "./messageChat.js";
+import { askOnly, requiresAsk, type MessageSessionControls } from "./messageSessions.js";
+
 export class DaemonBridge {
+  #messages?: MessageSessionControls;
+  setMessagesControls(controls: MessageSessionControls) { this.#messages = controls; }
+
+  // agent.list and session.list keep creation metadata after a model
+  // switch. Bind sharing to the selection in Core's runtime journal.
+  readonly #sessionModels = new Map<string, { provider: string; model: string }>();
+
+  #rememberModel(id: string, settings: unknown) {
+    if (!isJsonObject(settings) || typeof settings.model !== "string" || !settings.model ||
+        typeof settings.provider !== "string" || !settings.provider) return;
+    this.#sessionModels.set(id, { model: settings.model, provider: settings.provider });
+  }
+
+  messageInfo(id: string) {
+    if (this.#status !== "connected" || this.#routineViewSessions.has(id)) return;
+    const info = this.#sessionsCache.find(item => item.sessionId === id);
+    return info && { ...info, ...this.#sessionModels.get(id) };
+  }
+
+  messageTurn(id: string) {
+    const change = this.#permissionSwitches.get(id);
+    // A dispatched local prompt can still be waiting behind a turn Core resumed.
+    if ((change && change.repliedAt === undefined) || this.#routineViewSessions.has(id) || this.#daemonStartedTurns.has(id)) return false;
+    const turn = this.#activeTurns.get(id);
+    if (!turn) return;
+    if (turn.cancelRequested || !turn.dispatched || isDaemonStartedTurnOperationId(turn.operationId)) return false;
+    return turn.operationId;
+  }
+
+  // Core initializes the transport and lists its tools before dispatch.
+  // A tool call itself always needs a dispatched, Desktop-owned turn.
+  messageToolsActive(id: string, dispatch: boolean): boolean {
+    const turn = this.#activeTurns.get(id);
+    return this.#wantConnected && !!turn && !turn.terminal && !turn.cancelRequested &&
+      ((!dispatch && !turn.dispatched) || typeof this.messageTurn(id) === "string");
+  }
+
   readonly #displayArtifactReads = new DisplayArtifactReadCoordinator();
   readonly #pictures = new CoreChatPictures(join(app.getPath?.("userData") ?? join(resolveAgencHome(process.env), "desktop"), "chat-pictures", "core"));
   readonly #turnHistory = timelineSwitchOn()
@@ -635,6 +702,8 @@ export class DaemonBridge {
   readonly #activeTurns = new TurnAdmissionRegistry<ActiveTurnOperation>();
   /** Turns the daemon started on its own, by session; see daemon-started-turns.ts. */
   readonly #daemonStartedTurns = new Map<string, DaemonStartedTurn>();
+  /** The person pressed Stop: nothing of such a turn goes to Market while Core ends it. */
+  readonly #stoppedTurns = new WeakSet<DaemonStartedTurn>();
   /** The last daemon-started turn that ended, per session; see #adoptLiveTurn. */
   readonly #endedDaemonStartedTurns = new Map<string, string>();
   #pendingPermissions = new Map<
@@ -828,8 +897,30 @@ export class DaemonBridge {
   async telegramAgentsPairCancel(input: TelegramAgentCancelParams) { return this.#trackTelegramAgent(await this.#connections.telegramAgentsPairCancel(input)); }
   routineList(beforeDispatch?: () => void) { return this.#routines.list(beforeDispatch); }
   routineGet(input: RoutineIdParams, beforeDispatch?: () => void) { return this.#routines.get(input, beforeDispatch); }
-  routineCreate(input: RoutineCreateParams, beforeDispatch?: () => void) { return this.#routines.create(this.#liveRoutineAuthority(input), beforeDispatch, this.#routineSessionHolder(input)); }
-  routineUpdate(input: RoutineUpdateParams, beforeDispatch?: () => void) { return this.#routines.update(this.#liveRoutineAuthority(input), beforeDispatch, this.#routineSessionHolder(input)); }
+  #routineSource(input: RoutineCreateParams | RoutineUpdateParams) {
+    if (input.permissionAuthority?.kind !== "session") return;
+    const id = input.permissionAuthority.sessionId;
+    const source = this.#originalByLiveId.get(id) ?? id;
+    requireOrdinaryChat(source);
+    return source;
+  }
+  async routineCreate(input: RoutineCreateParams, beforeDispatch?: () => void) {
+    const source = this.#routineSource(input);
+    const result = await this.#routines.create(this.#liveRoutineAuthority(input), () => {
+      beforeDispatch?.();
+      requireOrdinaryChat(source);
+    }, this.#routineSessionHolder(input));
+    chatWallet.inherit(source, "routine:" + result.routine.id);
+    return result;
+  }
+  routineUpdate(input: RoutineUpdateParams, beforeDispatch?: () => void) {
+    const source = this.#routineSource(input);
+    chatWallet.inherit(source, "routine:" + input.id);
+    return this.#routines.update(this.#liveRoutineAuthority(input), () => {
+      beforeDispatch?.();
+      requireOrdinaryChat(source);
+    }, this.#routineSessionHolder(input));
+  }
   /**
    * Core accepts a chat's authority only on the connection the chat is
    * attached to. Every chat is attached on its own turn connection, never on
@@ -880,6 +971,11 @@ export class DaemonBridge {
   routineCancel(input: RoutineCancelParams, beforeDispatch?: () => void) { return this.#routines.cancel(input, beforeDispatch); }
 
   readonly #routineViewSessions = new Map<string, SessionInfo>();
+  /**
+   * The routine's name for the chat of each of its runs, by the chat's durable id. Core's list says it only while the
+   * run lasts. It is not saved: a routine that runs every minute would add one per minute.
+   */
+  readonly #routineNames = new Map<string, string>();
   readonly #routineReadOnlySessions = new Set<string>();
   readonly #routineBlockingRequests = new Set<string>();
 
@@ -897,11 +993,13 @@ export class DaemonBridge {
     if (!run && savedSessionId) return this.#openRoutineHistory(savedSessionId);
     if (!run?.sessionId) throw new Error("This routine run has no session available yet.");
     const sessionId = durableSessionId({ sessionId: run.sessionId, ...(run.agentId ? { agentId: run.agentId } : {}) });
+    chatWallet.inherit("routine:" + id, sessionId);
     const active = routineRunIsActive(run.status);
     const info: SessionInfo = {
       sessionId, ...(run.agentId ? { agentId: run.agentId } : {}), cwd: routine.cwd,
       status: active ? "active" : "closed", createdAt: run.startedAt, objective: routine.name,
     };
+    this.#messages?.close(sessionId);
     this.#routineViewSessions.set(sessionId, info);
     if (active) {
       this.#routineReadOnlySessions.delete(sessionId);
@@ -1054,6 +1152,8 @@ export class DaemonBridge {
 
   async stop(): Promise<void> {
     this.#wantConnected = false;
+    this.revokeMessageTools();
+    this.#messages?.disconnect();
     // A new chat's session made ahead and never used leaves nothing behind;
     // a Core that does not answer does not hold up the quit.
     await Promise.race([this.#preparedSession.discard(), delay(2_000)]);
@@ -1606,6 +1706,8 @@ export class DaemonBridge {
   }
 
   async #teardownClient(): Promise<void> {
+    this.revokeMessageTools();
+    this.#messages?.disconnect();
     this.#displayArtifactReads.clear();
     this.#orphanPendingPermissions();
     await this.#connections.disconnect();
@@ -1629,6 +1731,7 @@ export class DaemonBridge {
     this.#sessionPermissionModes.clear();
     this.#permissionSwitches.clear();
     this.#sessionEfforts.clear();
+    this.#sessionModels.clear();
     this.#sessionBills.clear();
     this.#sessionVerbosities.clear();
     this.#sessionLightModes.clear();
@@ -1746,6 +1849,26 @@ export class DaemonBridge {
     return operation;
   }
 
+  /** Names the chats of the runs that ended before this start: Core lists them without their routine, its record of the routines has both. */
+  async #nameFinishedRuns(client: AgencClient): Promise<void> {
+    if (this.#sessionsCache.length === 0) return;
+    const record = new RoutineBridge(async () => client);
+    for (const { id, name } of (await record.list()).routines) {
+      const { runs } = await record.runs({ id }).catch(() => ({ runs: [] }));
+      for (const { sessionId, agentId } of runs) {
+        if (sessionId === null) continue;
+        const chat = durableSessionId({ sessionId, ...(agentId ? { agentId } : {}) });
+        if (!this.#routineNames.has(chat)) this.#routineNames.set(chat, name);
+      }
+    }
+    if (this.#client !== client || !this.#sessionsCache.some(row => this.#routineNames.has(row.sessionId))) return;
+    this.#sessionsCache = this.#sessionsCache.map(row => {
+      const name = this.#routineNames.get(row.sessionId);
+      return name === undefined ? row : { ...row, objective: name };
+    });
+    this.#push({ kind: "sessions-updated", sessions: this.#sessionsCache });
+  }
+
   async #hydrateRuntimeOnce(client: AgencClient): Promise<boolean> {
     try {
       await this.#loadProviderConfig();
@@ -1761,6 +1884,7 @@ export class DaemonBridge {
         this.refresh().then(listed => {
           if (!listed) throw new Error("Core session inventory is unavailable");
           if (this.#client === client) this.#markRuntimeInventory({ sessions: true });
+          void this.#nameFinishedRuns(client).catch(() => { /* Without Core's record the chats keep their folder's name. */ });
         }),
         // What is installed, read from this computer: setup and every start
         // fetch no plugin catalog, logo or update (product decision, 2026-11-22).
@@ -1886,6 +2010,7 @@ export class DaemonBridge {
           .map((session) => session.sessionId),
       );
       const byDurableId = new Map<string, (typeof allSessions)[number]>();
+      const parents = new Map<string, string>();
       // Core before agenc-core #3609 could split a chat's record across two
       // project databases; the second one's rows list the chat again, newer
       // and with no folder, and a reopen then had no workspace to resume in.
@@ -1893,6 +2018,10 @@ export class DaemonBridge {
       const keepListedFolder = process.env.AGENC_DESKTOP_TIMELINE === "1";
       for (const session of allSessions) {
         const durableId = this.#originalByLiveId.get(session.sessionId) ?? durableSessionId(session);
+        chatWallet.remember(durableId, session.createdAt);
+        // Only the persisted row may name the parent. Keep it even if the live row wins.
+        const parent = session.metadata?.parentThreadId;
+        if (typeof parent === "string" && parent) parents.set(durableId, parent);
         const existing = byDurableId.get(durableId);
         if (existing === undefined) {
           byDurableId.set(durableId, session);
@@ -1941,8 +2070,14 @@ export class DaemonBridge {
           }
           const reasoningEffort = this.#sessionEfforts.get(originalId) ?? coreSessionEffort(session)
             ?? coreSessionEffort(agentList.agents.find(agent => agent.agentId === session.agentId));
+          // Opened again after its run, a chat has its instruction there in place of the name.
+          if (typeof metadata?.routineId === "string" && typeof metadata.objective === "string" && metadata.source !== "agent.resume") {
+            this.#routineNames.set(originalId, metadata.objective);
+          }
+          const routineName = this.#routineNames.get(originalId);
           return {
             sessionId: originalId,
+            ...(routineName ? { objective: routineName } : {}),
             ...(process.env.AGENC_DESKTOP_TIMELINE === "1" && typeof title === "string"
               ? { title: title.slice(0, 2000) } : {}),
             ...(goalRunSessions.has(session.sessionId) ? { goalRunSession: true as const } : {}),
@@ -1966,6 +2101,16 @@ export class DaemonBridge {
                 ? { lightMode: this.#sessionLightModes.get(originalId)! } : {}),
           };
         });
+      // Resolve ancestors first even when Core lists the newest children first.
+      const inherit = (id: string) => {
+        const source = parents.get(id);
+        if (!source) return;
+        const parent = this.#originalByLiveId.get(source) ?? source;
+        parents.delete(id);
+        inherit(parent);
+        chatWallet.follow(parent, id);
+      };
+      for (const id of parents.keys()) inherit(id);
       for (const [sessionId, routineSession] of this.#routineViewSessions) {
         if (!this.#sessionsCache.some(value => value.sessionId === sessionId)) this.#sessionsCache = [...this.#sessionsCache, routineSession];
         else this.#sessionsCache = this.#sessionsCache.map(value => value.sessionId === sessionId ? { ...value, ...routineSession } : value);
@@ -2564,14 +2709,18 @@ export class DaemonBridge {
     assertCurrent?.();
     let created: JsonObject;
     try {
+      const messages = chatWallet.state(sessionId) === "messages";
       created = await dynamicRequest(DAEMON_METHOD.agentCreate, {
         cwd,
         resumeSessionId: resumeId,
+        ...(messages
+          ? { toolPolicy: messageToolPolicy(), permissionMode: "default" } : {}),
         resumeRolloutPath: rolloutPath,
         resumeSourceProof: proof,
         ...(Object.keys(envOverrides).length > 0 ? { envOverrides } : {}),
         runtimeOptions: {
-          simpleMode: false,
+          // Suppress configured hooks before the resumed session starts.
+          simpleMode: messages,
           dangerouslyBypassApprovalsAndSandbox: false,
           stdinDataMode: false,
           remoteMode: false,
@@ -2657,6 +2806,9 @@ export class DaemonBridge {
   }
 
   async #createSession(options: CreateSessionOptions): Promise<SessionInfo> {
+    const source = options.continueGitSessionId ?? options.forkFrom;
+    if (source && chatWallet.state(source) === "messages" && options.permissionMode !== "plan")
+      options = { ...options, permissionMode: "default" };
     assertCorePermission(options.permissionMode, process.platform);
     const client = this.#requireClient();
     const lightOptions = this.#newSessionLightOptions(client, options);
@@ -2700,7 +2852,7 @@ export class DaemonBridge {
       const generation = this.#turnClientGeneration;
       const prepared = await this.#preparedSession.take(request.key, generation);
       if (prepared !== null && generation === this.#turnClientGeneration && client === this.#client) {
-        return this.#publishNewSession(prepared.agent, prepared.sessionId, cwd, prepared.lightMode);
+        return this.#publishNewSession(prepared.agent, prepared.sessionId, cwd, prepared.lightMode, continuationId ?? options.forkFrom);
       }
       if (prepared !== null) {
         this.#preparedSession.hideRetired(preparedIds(prepared));
@@ -2729,7 +2881,7 @@ export class DaemonBridge {
       catch (saveError) { snapshotError = ` Git workflow recording also failed: ${saveError instanceof Error ? saveError.message : String(saveError)}.`; }
       throw new Error(`The daemon accepted agent ${agent.agentId} in ${cwd}, but its session could not be attached. The agent and workspace were preserved; no message was sent. ${error instanceof Error ? error.message : String(error)}.${snapshotError}`);
     }
-    const info = this.#publishNewSession(agent, sessionId, cwd, request.lightMode);
+    const info = this.#publishNewSession(agent, sessionId, cwd, request.lightMode, continuationId ?? options.forkFrom);
     const durableId = info.sessionId;
     if (workflow) {
       try {
@@ -2770,8 +2922,11 @@ export class DaemonBridge {
       ...tokenEfficiencyEnvOverrides(process.env),
       AGENC_AGENT_SDK_CLIENT_APP: DESKTOP_RICH_RENDERER_CLIENT,
     };
+    const source = options.continueGitSessionId ?? options.forkFrom;
+    const messages = !!source && chatWallet.state(source) === "messages";
     const params = {
       objective: "Interactive session",
+      ...(messages ? { toolPolicy: messageToolPolicy() } : {}),
       cwd,
       deferInitialTurn: true,
       ...(Object.keys(envOverrides).length > 0 ? { envOverrides } : {}),
@@ -2791,7 +2946,7 @@ export class DaemonBridge {
       // defaults the CLI resolves for a plain local run; the storage
       // root mirrors core's own `<agencHome>/plugins` default.
       runtimeOptions: {
-        simpleMode: false,
+        simpleMode: messages,
         // v2 separates approvals from the filesystem sandbox. A bypass
         // session means full access in this app's model (it always
         // did); leaving the sandbox on turns every exec_command into a
@@ -2814,8 +2969,8 @@ export class DaemonBridge {
   }
 
   /** Records a new session's identities and lists it; its id is the durable one. */
-  #publishNewSession(agent: { readonly agentId: string; readonly createdAt: string; readonly objective?: string },
-    sessionId: string, cwd: string, lightMode: boolean): SessionInfo {
+  #publishNewSession(agent: { readonly agentId: string; readonly createdAt: string; readonly objective?: string; readonly metadata?: JsonObject },
+    sessionId: string, cwd: string, lightMode: boolean, source?: string): SessionInfo {
     // Creation is the one moment both identities are known for certain:
     // the daemon stops reporting the pairing once this agent ends, and
     // the durable thread id is what the rollout on disk is filed under.
@@ -2830,6 +2985,8 @@ export class DaemonBridge {
       this.#liveIdByOriginal.set(durableId, sessionId);
       this.#originalByLiveId.set(sessionId, durableId);
     }
+    chatWallet.remember(durableId, agent.createdAt);
+    chatWallet.inherit(source, durableId);
     // No upfront attach: the first prompt attaches on the session's own
     // turn connection, so nothing here queues behind a streaming turn.
     const info: SessionInfo = {
@@ -2840,6 +2997,8 @@ export class DaemonBridge {
       status: "active",
       createdAt: agent.createdAt,
       objective: agent.objective,
+      ...(typeof agent.metadata?.model === "string" ? { model: agent.metadata.model } : {}),
+      ...(typeof agent.metadata?.provider === "string" ? { provider: agent.metadata.provider } : {}),
     };
     this.#sessionLightModes.set(durableId, info.lightMode!);
     this.#sessionsCache = [info, ...this.#sessionsCache.filter(session => session.sessionId !== durableId)];
@@ -2868,7 +3027,7 @@ export class DaemonBridge {
   async prepareNewSession(options: CreateSessionOptions): Promise<void> {
     const client = this.#client;
     if (client === null || this.#status !== "connected") return;
-    if (options.origin !== "settings-default" || options.continueGitSessionId !== undefined) return;
+    if (options.origin !== "settings-default" || options.continueGitSessionId !== undefined || options.forkFrom !== undefined) return;
     if (options.permissionMode === "bypassPermissions") return;
     if (options.worktree !== undefined && options.worktree.ifConfigured !== true && process.env.AGENC_DESKTOP_TIMELINE === "1") return;
     if (typeof options.cwd !== "string" || options.cwd.length === 0) return;
@@ -2992,23 +3151,28 @@ export class DaemonBridge {
   /**
    * Set the chat's shell ask rule for `mode`, or for the mode this app knows,
    * or Core's own when it knows none. A routine run is left alone: nobody may
-   * be there to answer. Waits at most 5 s; a slow answer finishes on its own.
+   * be there to answer. A stalled rule change must not block a prompt forever.
    */
   #syncShellAsk(client: AgencClient | null, sessionId: string, mode?: PermissionMode): Promise<void> {
     if (client === null) return Promise.resolve();
     const original = this.#originalByLiveId.get(sessionId) ?? sessionId;
+    if (chatWallet.state(original) === "messages") return Promise.resolve();
     if (this.#routineViewSessions.has(original) || this.#routineViewSessions.has(sessionId)) return Promise.resolve();
     const liveId = this.#liveId(original);
     const known = mode ?? this.#sessionPermissionModes.get(original) ?? this.#sessionPermissionModes.get(liveId);
     const request = client.request.bind(client) as unknown as ShellAskRequest;
-    const done = this.#shellAsk.sync(this.#client ?? client, request, liveId, known);
-    return Promise.race([done, delay(5_000)]);
+    // A reply to the first rule can arrive after the wait below. Check
+    // the mark again before sending another rule from the same queue.
+    const done = this.#shellAsk.sync(this.#client ?? client, (method, params) =>
+      chatWallet.state(original) === "messages" ? Promise.resolve() : request(method, params), liveId, known);
+    return Promise.race([done, delay(30_000)]);
   }
 
   #invalidateSessionPermission(sessionId: string): void {
     this.#permissionSwitches.delete(sessionId);
     this.#permissionReadVersions.set(sessionId, (this.#permissionReadVersions.get(sessionId) ?? 0) + 1);
     this.#sessionPermissionModes.delete(sessionId);
+    this.#sessionModels.delete(sessionId);
     this.#sessionEfforts.delete(sessionId);
     this.#sessionBills.delete(sessionId);
     this.#effortReadVersions.set(sessionId, (this.#effortReadVersions.get(sessionId) ?? 0) + 1);
@@ -3023,6 +3187,17 @@ export class DaemonBridge {
   }
 
   #publishSessionPermission(sessionId: string, mode: PermissionMode): void {
+    const id = this.#originalByLiveId.get(sessionId) ?? sessionId;
+    if (chatWallet.state(id) === "messages" && mode !== "default" && mode !== "plan" && !this.#permissionSwitches.has(id)) {
+      // A reconnect or a competing controller can report a wider mode.
+      // No prompt goes through until Core confirms a narrow one.
+      void this.setSessionPermissionMode({sessionId:id, mode:"default"}).catch(() => {});
+    }
+    if (mode !== "default") {
+      const turn = this.#activeTurns.get(id);
+      if (turn && this.#sessionPermissionModes.get(id) !== mode) turn.messageRevision = (turn.messageRevision ?? 0) + 1;
+      this.#messages?.close(id);
+    }
     this.#permissionReadVersions.set(sessionId, (this.#permissionReadVersions.get(sessionId) ?? 0) + 1);
     this.#sessionPermissionModes.set(sessionId, mode);
     void this.#syncShellAsk(this.#client, sessionId, mode);
@@ -3118,6 +3293,7 @@ export class DaemonBridge {
     const liveId = this.#liveId(sessionId);
     const version = this.#effortReadVersions.get(sessionId) ?? 0;
     const verbosityVersion = this.#verbosityReadVersions.get(sessionId) ?? 0;
+    const selection = this.#sessionModels.get(sessionId);
     const current = (): boolean => generation === this.#turnClientGeneration
       && this.#liveId(sessionId) === liveId && this.#turnClients.get(sessionId) === client;
     try {
@@ -3126,6 +3302,8 @@ export class DaemonBridge {
       if (attach.agentId !== agentId || !attach.sessionIds.includes(liveId)) {
         throw new Error("Session effort attachment identity mismatch");
       }
+      // A settings event received during the read supersedes this snapshot.
+      if (this.#sessionModels.get(sessionId) === selection) this.#rememberModel(sessionId, attach.runtimeSettings);
       const effort = coreSessionEffort(attach.runtimeSettings);
       // A valid attachment without the optional field is the older-Core case.
       if (version === (this.#effortReadVersions.get(sessionId) ?? 0)) {
@@ -3215,6 +3393,7 @@ export class DaemonBridge {
 
   /** Show the mode as unknown rather than guess between two reports. */
   #forgetSessionPermission(sessionId: string): void {
+    this.#messages?.close(sessionId);
     this.#permissionReadVersions.set(sessionId, (this.#permissionReadVersions.get(sessionId) ?? 0) + 1);
     this.#sessionPermissionModes.delete(sessionId);
     const routine = this.#routineViewSessions.get(sessionId);
@@ -3665,6 +3844,7 @@ export class DaemonBridge {
           if (owner !== undefined) owners.set(session.sessionId, owner);
         }
         parentRunId = owners.get(session.sessionId) ?? undefined;
+        chatWallet.inherit(parentRunId, session.sessionId);
       }
       if (isGoalRunSession({ sessionId: session.sessionId, cwd: session.cwd, parentRunId })) ids.add(session.sessionId);
     }));
@@ -3723,6 +3903,8 @@ export class DaemonBridge {
    * it off; everything else lives in the daemon's journal.
    */
   async runStart(request: GoalRunRequest): Promise<{ readonly runId: string }> {
+    requireOrdinaryChat(request.chatSessionId);
+    requireOrdinaryChat(request.continuation?.sourceRunId);
     assertCorePermission(request.permissionMode, process.platform);
     const client = this.#requireClient();
     if (request.continuation !== undefined && !supportsGoalContinuation(client.negotiatedProtocolVersion, client.serverCapabilities)) {
@@ -3764,6 +3946,8 @@ export class DaemonBridge {
       }
       throw error;
     });
+    chatWallet.inherit(request.chatSessionId, result.runId);
+    chatWallet.inherit(request.continuation?.sourceRunId, result.runId);
     this.#nonterminalGoalRuns.add(result.runId);
     return { runId: result.runId };
   }
@@ -3776,11 +3960,16 @@ export class DaemonBridge {
    */
   async runStatus(runId: string, chatSessionId?: string): Promise<GoalRunStatus> {
     const client = this.#requireClient();
+    chatWallet.inherit(chatSessionId, runId);
     const read = ++this.#goalApprovalReadCount;
     const result = await client.request(DAEMON_METHOD.runStatus, { runId });
     if (result.terminal === true) this.#nonterminalGoalRuns.delete(runId);
     else this.#nonterminalGoalRuns.add(runId);
     const workflow = result.workflow;
+    for (const step of workflow?.steps ?? []) {
+      const child = goalStageChildRunId(runId, step.stage, step.attempts);
+      if (child) chatWallet.inherit(runId, child);
+    }
     const durable = result.durableRun;
     const runtimeFailure = workflow?.runtimeFailure;
     // run.status omits terminal prose; read the existing result only once terminal.
@@ -3985,6 +4174,7 @@ export class DaemonBridge {
   }
 
   async runResume(runId: string, suspensionId: string): Promise<GoalRunControl> {
+    requireOrdinaryChat(runId);
     const client = this.#requireClient();
     if (!supportsGoalControls(client.negotiatedProtocolVersion, client.serverCapabilities)) {
       throw new Error("Pause and resume require an updated AgenC Core.");
@@ -4014,6 +4204,7 @@ export class DaemonBridge {
   }
 
   async terminateSession(sessionId: string): Promise<void> {
+    this.#messages?.close(sessionId);
     if (this.#turnHistory) await this.#turnHistory.remove(sessionId);
     if (this.#earlierTurns) await this.#earlierTurns.remove(sessionId);
     this.#toolLoads.forget(sessionId);
@@ -4133,6 +4324,8 @@ export class DaemonBridge {
         const run = runs.find(value => value.id === request.runId);
         if (!run || run.routineId !== request.routineId || run.sessionId !== request.sessionId || !run.agentId || !routineRunIsActive(run.status)) throw new Error("Routine run identity changed.");
         const durableId = durableSessionId({ sessionId: request.sessionId, ...(run.agentId ? { agentId: run.agentId } : {}) });
+        chatWallet.inherit("routine:" + request.routineId, durableId);
+        this.#routineNames.set(durableId, routine.name);
         const owner: RoutineOwnerRecord = { liveSessionId: request.sessionId, durableSessionId: durableId,
           routineId: request.routineId, runId: request.runId,
           session: { sessionId: durableId, ...(run.agentId ? { agentId: run.agentId } : {}), cwd: request.cwd,
@@ -4168,12 +4361,30 @@ export class DaemonBridge {
     } catch { /* A disconnected Core expires the bounded request itself. */ }
   }
   readonly #desktopTools = new DesktopToolBindings();
+  readonly #messageTools = new DesktopToolBindings();
+  #agentsEnabled = () => false;
+  #releaseMessageTools?: (id?: string) => void;
   /** The Desktop tools each chat has loaded, named again after its tools are attached again (desktopToolLoads.ts). */
   readonly #toolLoads = new DesktopToolLoads(
     typeof app.getPath?.("userData") === "string" ? join(app.getPath("userData"), "desktop-tool-loads.json") : undefined,
     line => console.warn(`[daemon-bridge] ${line}`));
   setDesktopToolConfig(provider: DesktopToolConfigProvider): void { this.#desktopTools.setProvider(provider); }
-  resetDesktopToolBindings(): void { this.#desktopTools.reset(true); }
+  setMessageToolConfig(provider: DesktopToolConfigProvider, release: (id?: string) => void, enabled: () => boolean): void {
+    this.#agentsEnabled = enabled;
+    this.#releaseMessageTools = release;
+    this.#messageTools.setProvider(provider);
+  }
+  revokeMessageTools(id?: string): void {
+    if (id === undefined) this.#messageTools.reset();
+    else this.#messageTools.forget(id, this.#liveId(id));
+    this.#releaseMessageTools?.(id);
+  }
+  resetDesktopToolBindings(): void { this.#desktopTools.reset(true); this.revokeMessageTools(); }
+
+  #toolServer(request: AgencPermissionRequest) {
+    return (request.toolName?.startsWith("mcp." + MESSAGE_SERVER + ".") ? this.#messageTools : this.#desktopTools)
+      .attachedServerName(request.sessionId);
+  }
   readonly #turnClientPromises = new Map<string, Promise<AgencClient>>();
   readonly #turnObservers = new Map<string, () => void>();
   #turnClientGeneration = 0;
@@ -4225,6 +4436,8 @@ export class DaemonBridge {
           this.#turnObservers.get(sessionId)?.();
           this.#turnObservers.delete(sessionId);
           this.#turnClients.delete(sessionId);
+          this.revokeMessageTools(sessionId);
+          this.#messages?.close(sessionId);
           const turn = this.#activeTurns.get(sessionId);
           // Publishing a retired card can let Electron drain the rejected send.
           // Claim the interrupted turn before the first renderer notification.
@@ -4280,6 +4493,7 @@ export class DaemonBridge {
     request: PromptRequest,
     messageContent: MessageContent = request.content,
     beforeSend?: Promise<unknown>,
+    stillAllowed?: () => boolean,
   ): PromptAdmission {
     if (!isJsonObject(request)) {
       return {
@@ -4328,6 +4542,7 @@ export class DaemonBridge {
       create: (): ActiveTurnOperation => ({
         sessionId: request.sessionId,
         ...(beforeSend !== undefined ? { beforeSend } : {}),
+        ...(stillAllowed ? { stillAllowed } : {}),
         ...(request.expectedLightMode !== undefined ? { expectedLightMode: request.expectedLightMode } : {}),
         ...(request.reasoningEffort !== undefined ? { reasoningEffort: request.reasoningEffort } : {}),
         ...(request.modelVerbosity !== undefined ? { modelVerbosity: request.modelVerbosity } : {}),
@@ -4359,6 +4574,7 @@ export class DaemonBridge {
     const turn = reservation.turn;
     if (turn === undefined) return reservation.admission;
 
+    this.#messages?.starting?.(request.sessionId, !!takeComposerRequest(request));
     this.#emitTurnState(turn);
     void this.#executePrompt(turn).catch((error: unknown) => {
       // #executePrompt owns its normal error path. This outer guard prevents
@@ -4380,6 +4596,7 @@ export class DaemonBridge {
   }
 
   async #executePrompt(turn: ActiveTurnOperation): Promise<void> {
+    let next: ActiveTurnOperation["continueMessages"];
     const turnStartMs = Date.now();
     const sessionCwd =
       this.#sessionsCache.find((session) => session.sessionId === turn.sessionId)
@@ -4408,29 +4625,59 @@ export class DaemonBridge {
         return;
       }
 
-      // Attach on the main control connection before starting the streaming lane.
-      // The endpoint is private to this Desktop and this conversation, never global.
-      const liveId = this.#liveIdByOriginal.get(turn.sessionId) ?? turn.sessionId;
+      const state = chatWallet.state(turn.sessionId);
+      if (state === "lost" || state === "unavailable") throw new Error(chatWallet.refused(turn.sessionId, "wallet"));
+      const messages = state === "messages";
+      if (messages) {
+        await this.#ensureMessageRuntime(turn, setup.client);
+        if (!this.#ownsTurn(turn)) return;
+        if (turn.stillAllowed && turn.messageRevision && !turn.cancelRequested) throw new Error(LIMIT_FAILED);
+        if (turn.cancelRequested || turn.stillAllowed?.() === false) {
+          this.#pushStoppedBeforeDispatch(turn);
+          return;
+        }
+      }
+
+      // A policy-bound session admits the server only on its attached connection.
+      const attachTools = async () => {
+        const sessionId = this.#liveId(turn.sessionId);
+        const client = messages ? setup.client : this.#requireClient();
+        const attach = (tools: DesktopToolBindings) => tools.attach(turn.sessionId, sessionId, sessionCwd, config =>
+          client.request(DAEMON_METHOD.sessionMcpAddServer, { sessionId, config, replace: true }),
+          undefined, this.#agentsEnabled() ? 5 : 3);
+        // Local profiles also need the discoverable names in the ordinary
+        // turn. After handoff only the narrow server is attached.
+        if (!messages) {
+          await attach(this.#desktopTools);
+          if (!this.#agentsEnabled() || !localToolProfile(this.#sessionModels.get(turn.sessionId)?.provider) ||
+              !this.#ownsTurn(turn) || turn.cancelRequested) return;
+        }
+        try {
+          await attach(this.#messageTools);
+        } catch (error) {
+          // Ordinary local chats can continue without Messages. Discard
+          // even a previous acknowledgement so Allow cannot use it.
+          if (this.#ownsTurn(turn)) this.revokeMessageTools(turn.sessionId);
+          if (messages) throw error;
+        }
+      };
       const revivalsBeforeTools = this.#runtimeRevivalCount(turn.sessionId);
       try {
-        await this.#desktopTools.attach(turn.sessionId, liveId, sessionCwd, config =>
-          this.#requireClient().request(DAEMON_METHOD.sessionMcpAddServer, { sessionId: liveId, config, replace: true }));
+        await attachTools();
       } catch (error) {
         // A session recovered from a previous daemon lifetime attaches fine but
         // has no live runtime until it is resumed, so this attachment fails the
         // way a send would. Cold-resume once and attach again instead of failing
         // the prompt before anything was sent.
         const cause = error instanceof DesktopToolAttachError ? error.cause : error;
-        if (coldResumeAttempted || !isColdResumableSessionError(cause)) throw error;
+        if (turn.stillAllowed || coldResumeAttempted || !isColdResumableSessionError(cause)) throw error;
         coldResumeAttempted = true;
         await this.#reviveRuntime(setup.client, turn.sessionId, revivalsBeforeTools);
         this.#sessions.delete(turn.sessionId);
         await this.#sessionFor(turn.sessionId, setup.client, true, turn.expectedLightMode);
         if (!this.#ownsTurn(turn)) return;
         if (turn.cancelRequested) { this.#pushStoppedBeforeDispatch(turn); return; }
-        const resumedLiveId = this.#liveIdByOriginal.get(turn.sessionId) ?? turn.sessionId;
-        await this.#desktopTools.attach(turn.sessionId, resumedLiveId, sessionCwd, config =>
-          this.#requireClient().request(DAEMON_METHOD.sessionMcpAddServer, { sessionId: resumedLiveId, config, replace: true }));
+        await attachTools();
       }
       if (!this.#ownsTurn(turn)) return;
       if (turn.cancelRequested) { this.#pushStoppedBeforeDispatch(turn); return; }
@@ -4453,13 +4700,15 @@ export class DaemonBridge {
       // again with none of its Desktop tools loaded: naming the ones it had
       // loaded loads them before Core builds the request (desktopToolLoads.ts).
       const toolReload = this.#desktopTools.reloadPending(turn.sessionId);
-      const toolReloadNote = toolReload === undefined ? undefined
-        : desktopToolReloadNote(this.#toolLoads.loaded(turn.sessionId));
-      if (toolReloadNote !== undefined) guidance += `${toolReloadNote}\n\n`;
+      const provider = this.#sessionModels.get(turn.sessionId)?.provider;
+      const local = localToolProfile(provider) && this.#messageTools.attachedServerName(turn.sessionId) === MESSAGE_SERVER;
+      const loaded = !messages && toolReload !== undefined ? this.#toolLoads.loaded(turn.sessionId) : [];
+      const names = local || messages ? [...loaded, ...messageToolPolicy().enabledTools] : loaded;
+      let workflowNote = "";
       if (this.#gitWorkflow && sessionCwd) {
         const workflow = await this.#restoreGitWorkflow(this.#gitWorkflowIds(turn.sessionId), sessionCwd);
         if (workflow) {
-          guidance += `User-configured project Git workflow preferences (guidance only, not permission grants):\n${workflow.instructions}\n\nCurrent user request:\n`;
+          workflowNote = `User-configured project Git workflow preferences (guidance only, not permission grants):\n${workflow.instructions}\n\nCurrent user request:\n`;
         }
         if (!this.#ownsTurn(turn)) return;
         if (turn.cancelRequested) {
@@ -4467,11 +4716,15 @@ export class DaemonBridge {
           return;
         }
       }
-      if (guidance.length > 0) {
-        turn.modelContent = typeof turn.content === "string"
-          ? `${guidance}${turn.content}`
-          : [{ type: "text", text: guidance }, ...turn.content];
-      }
+      // Resolve saved names at dispatch. A permission change during setup
+      // or a retry must not re-advertise tools that are now off.
+      turn.guidedContent = () => {
+        const tools = this.#agentsEnabled() ? names : names.filter(tool => !MESSAGE_TOOL_NAMES.some(name => tool.endsWith("." + name)));
+        const reload = desktopToolReloadNote(tools);
+        const prefix = guidance + (reload ? reload + "\n\n" : "") + workflowNote;
+        if (prefix) return typeof turn.content === "string"
+          ? prefix + turn.content : [{ type: "text", text: prefix }, ...turn.content];
+      };
 
       // The turn's checkpoint ran beside the setup above. A Core that can hold a
       // turn's tool calls gets the message at once and the checkpoint's end
@@ -4579,6 +4832,7 @@ export class DaemonBridge {
           // durable. Cold-resume it once and retry the identical send
           // (the daemon dedupes by clientMessageId) instead of dumping
           // "agent not found" on the user.
+          if (turn.continueMessages || turn.stillAllowed) throw error;
           if (!coldResumeAttempted && isColdResumableSessionError(error)) {
             coldResumeAttempted = true;
             effortApplied = false;
@@ -4591,9 +4845,7 @@ export class DaemonBridge {
             await this.#sessionFor(turn.sessionId, setup.client, true, turn.expectedLightMode);
             if (!this.#ownsTurn(turn)) return;
             if (turn.cancelRequested) { this.#pushStoppedBeforeDispatch(turn); return; }
-            const resumedLiveId = this.#liveIdByOriginal.get(turn.sessionId) ?? turn.sessionId;
-            await this.#desktopTools.attach(turn.sessionId, resumedLiveId, sessionCwd, config =>
-              this.#requireClient().request(DAEMON_METHOD.sessionMcpAddServer, { sessionId: resumedLiveId, config, replace: true }));
+            await attachTools();
             if (!this.#ownsTurn(turn)) return;
             if (turn.cancelRequested) { this.#pushStoppedBeforeDispatch(turn); return; }
             continue;
@@ -4679,8 +4931,19 @@ export class DaemonBridge {
               // identity no longer matched an active turn).
               await turn.terminalPromise;
       if (!this.#ownsTurn(turn)) return;
-      if (process.env.AGENC_DESKTOP_TIMELINE === "1") turn.terminal = terminal;
-      const terminalCode =
+      turn.terminal = terminal;
+      if (turn.continueMessages && !turn.cancelRequested) {
+        // A short turn can finish before its interrupt arrives. Only an
+        // interrupted exit needs proof that our own request stopped it.
+        const call = turn.messageCall;
+        if (!call || (terminal.code !== 0 && terminal.code !== 130)) throw new Error(HANDOFF_FAILED);
+        // The RPC can also beat delivery of the tool completion.
+        await confirmed(() => call.result);
+        if (!call.stop || (terminal.code === 130 && !await call.stop) || call.failed) throw new Error(HANDOFF_FAILED);
+        if (!this.#ownsTurn(turn)) return;
+        next = turn.continueMessages;
+      }
+      const terminalCode = next ? 0 :
         turn.cancelRequested && terminal.code === 0 ? 130 : terminal.code;
       // A durable RPC terminal may arrive without its live turn_failed
       // notification. Preserve its explicit reason, never mistake buffered
@@ -4710,6 +4973,13 @@ export class DaemonBridge {
       }
 
       const usage = await this.usage(turn.sessionId).catch(() => null);
+      if (!this.#ownsTurn(turn)) return;
+      // Stop, lock and Block retire the HTTP binding immediately. A
+      // deliberate end to sharing needs no handoff or failure banner.
+      if (next && !turn.cancelRequested && !next.current()) {
+        if (next.allowed()) throw new Error(HANDOFF_FAILED);
+        next = undefined;
+      }
       this.#push({
         kind: "turn-result",
         sessionId: turn.sessionId,
@@ -4724,12 +4994,13 @@ export class DaemonBridge {
                 ? "stopped"
                 : "errored",
           exitCode: terminalCode,
-          finalMessage: terminal.message ?? turn.assistantOutput.trimEnd(),
+          finalMessage: next ? "" : terminal.message ?? turn.assistantOutput.trimEnd(),
           ...(usage !== null ? { usage } : {}),
         } satisfies TurnResultInfo,
       });
     } catch (error) {
       if (!this.#ownsTurn(turn)) return;
+      next = undefined;
       if (this.#pushCancelledRequestOutcome(turn, error)) return;
       const message = error instanceof Error ? error.message : String(error);
       const daemonCode = daemonRpcErrorCode(error);
@@ -4742,7 +5013,7 @@ export class DaemonBridge {
         message,
       );
     } finally {
-      this.#finishTurn(turn);
+      this.#finishTurn(turn, next);
     }
   }
 
@@ -4773,6 +5044,18 @@ export class DaemonBridge {
     client: AgencClient,
     turn: ActiveTurnOperation,
   ): Promise<JsonObject> {
+    // Before the turn: a new chat, a chat reopened after a relaunch and a
+    // chat whose mode changed all get the rule their mode needs.
+    await this.#syncShellAsk(client, turn.sessionId);
+    const state = chatWallet.state(turn.sessionId);
+    if (state === "lost" || state === "unavailable") throw new Error(chatWallet.refused(turn.sessionId, "wallet"));
+    if (state === "messages") {
+      const proof = await this.#secureMessageChat(turn);
+      if (!proof.fixed || !proof.current()) throw new Error(LIMIT_FAILED);
+      turn.messagesReady = proof.current;
+    }
+    if (turn.stillAllowed && (!turn.messagesReady || !turn.stillAllowed())) throw new Error("The conversation stopped.");
+    turn.modelContent = turn.guidedContent?.();
     const base = {
       sessionId: turn.sessionId,
       content: turn.modelContent ?? turn.content,
@@ -4792,9 +5075,6 @@ export class DaemonBridge {
       // Sent before the checkpoint ends: Core holds the turn's tool calls until it does.
       ...(turn.holdTools === true ? { holdToolsUntilReleased: true } : {}),
     };
-    // Before the turn: a new chat, a chat reopened after a relaunch and a
-    // chat whose mode changed all get the rule their mode needs.
-    await this.#syncShellAsk(client, turn.sessionId);
     try {
       // Protocol 1.2 rejects cross-client overlap atomically. Never retry a
       // rejected `ifBusy` field as an unguarded legacy send: that would queue
@@ -4806,6 +5086,7 @@ export class DaemonBridge {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (turn.stillAllowed?.() === false || (turn.messagesReady && !turn.messagesReady())) throw error;
       if (!/does not accept param ['"]ifBusy['"]/i.test(message)) throw error;
       // Protocol 1.0/1.1: no atomic overlap rejection. The app's own turn
       // coordinator already admits one turn per session, so a plain send
@@ -4817,6 +5098,8 @@ export class DaemonBridge {
           "[daemon-bridge] protocol 1.0/1.1 daemon: legacy sends guarded by the local turn coordinator, notifications correlated by session",
         );
       }
+      turn.modelContent = turn.guidedContent?.();
+      base.content = turn.modelContent ?? turn.content;
       const result = await client.request(DAEMON_METHOD.messageSend, base);
       // No durable user marker arrives on this protocol; the send ack is
       // the observation, otherwise every later event is gated out.
@@ -5039,6 +5322,8 @@ export class DaemonBridge {
       throw new Error("Session connection changed before the model could be restored.");
     }
     try {
+      const turn = this.#activeTurns.get(request.sessionId);
+      if (turn) turn.messageRevision = (turn.messageRevision ?? 0) + 1;
       const result = await dynamicRequest(NON_PUBLIC_DAEMON_METHOD.sessionSetModel, {
         sessionId: request.sessionId,
         model: request.model,
@@ -5051,7 +5336,11 @@ export class DaemonBridge {
           ? result.summary
           : `Model switched to "${request.model}".`;
       const sameSession = result.sessionId === request.sessionId;
-      if (result.applied === true) this.#forgetSessionEffort(request.sessionId);
+      if (result.applied === true) {
+        if (sameSession) this.#rememberModel(request.sessionId, result);
+        this.#forgetSessionEffort(request.sessionId);
+        if (chatWallet.state(request.sessionId) === "messages") this.#messages?.close(request.sessionId);
+      }
       return {
         applied: result.applied === true,
         summary,
@@ -5080,6 +5369,118 @@ export class DaemonBridge {
     }
   }
 
+  // agent.list returns the immutable tool policy and the live session
+  // ids together. A cached session summary alone proves neither.
+  async #messageAgent(client: AgencClient, id: string, live: string) {
+    const info = this.messageInfo(id);
+    if (!info || info.parentThreadId || info.goalRunSession || !info.agentId) throw new Error(LIMIT_FAILED);
+    let cursor: string | undefined;
+    for (let page = 0; page < 30; page++) {
+      const list = await client.listAgents({ limit: 100, ...(cursor ? { cursor } : {}) });
+      const agent = list.agents.find(row => row.agentId === info.agentId && row.activeSessionIds?.includes(live));
+      if (agent) {
+        if (agent.agentPath && agent.agentPath !== "/root") throw new Error(LIMIT_FAILED);
+        return agent;
+      }
+      if (!list.nextCursor) break;
+      cursor = list.nextCursor;
+    }
+    throw new Error(LIMIT_FAILED);
+  }
+
+  // A deny rule cannot cover unknown future builtins. The first grant
+  // therefore finishes its ordinary turn without peer text. Before the
+  // next message reopen that same canonical conversation with a fixed
+  // policy. Never stop a different agent or a turn already in progress.
+  async #ensureMessageRuntime(turn: ActiveTurnOperation, connection: AgencClient) {
+    const id = turn.sessionId;
+    const client = this.#requireClient();
+    const live = this.#liveId(id);
+    const current = () => this.#wantConnected && client === this.#client && this.#ownsTurn(turn) && !turn.cancelRequested &&
+      this.#liveId(id) === live && this.#turnClients.get(id) === connection;
+    const agent = await confirmed(() => this.#messageAgent(client, id, live));
+    if (fixedMessageRuntime(agent.metadata)) return;
+    if ((agent.metadata?.toolPolicy !== undefined && !fixedMessagePolicy(agent.metadata.toolPolicy)) ||
+        agent.activeSessionIds?.length !== 1) throw new Error(LIMIT_FAILED);
+    const history = await confirmed(() => client.request(DAEMON_METHOD.sessionTranscriptV2, { sessionId: live }));
+    if (history.sessionId !== live || history.activeTurn || !current()) throw new Error(LIMIT_FAILED);
+    const stopped = await confirmed(() => client.stopAgent(agent.agentId, "Continue this chat with Messages tools only"));
+    if (!current() || !stopped.stopped || stopped.agentId !== agent.agentId) throw new Error(LIMIT_FAILED);
+    this.#sessions.delete(id);
+    this.#desktopTools.forget(id, live);
+    this.revokeMessageTools(id);
+    await confirmed(() => this.#reviveRuntime(connection, id, this.#runtimeRevivalCount(id)));
+    if (!this.#ownsTurn(turn) || turn.cancelRequested || !this.#wantConnected) return;
+    await this.#sessionFor(id, connection, true, turn.expectedLightMode);
+  }
+
+  async #secureMessageChat(turn: ActiveTurnOperation, parent?: AbortSignal) {
+    const id = turn.sessionId;
+    const client = this.#requireClient();
+    const live = this.#liveId(id);
+    const info = this.messageInfo(id);
+    const narrow = chatWallet.state(id) === "messages" || localToolProfile(info?.provider);
+    const tools = narrow ? this.#messageTools : this.#desktopTools;
+    const server = tools.attachedServerName(live);
+    const connection = this.#turnClients.get(id);
+    if (!server || (narrow && server !== MESSAGE_SERVER) || !info || !connection || !this.#sessionModels.has(id)) throw new Error(LIMIT_FAILED);
+    const revision = turn.messageRevision;
+    const current = () => {
+      const now = this.messageInfo(id);
+      return this.#wantConnected && this.#turnClients.get(id) === connection
+        && this.#ownsTurn(turn) && !turn.cancelRequested && client === this.#client && live === this.#liveId(id)
+        && turn.messageRevision === revision
+        && server === tools.attachedServerName(live) && now?.agentId === info.agentId
+        && now?.model === info.model && now?.provider === info.provider;
+    };
+    return confirmed(async signal => {
+      const agent = await this.#messageAgent(client, id, live);
+      const fixed = fixedMessageRuntime(agent.metadata);
+      if (!current() || (!fixed && (chatWallet.state(id) === "messages" || agent.metadata?.toolPolicy !== undefined)))
+        throw new Error(LIMIT_FAILED);
+      const mode = await checkMessageTools(client.request.bind(client) as unknown as ShellAskRequest, live, server, signal, this.#agentsEnabled());
+      // Plan is safe for a marked chat without a grant. Sharing needs Ask.
+      const sharing = parent || turn.stillAllowed || this.#messages?.holds(id);
+      if (!current() || (!fixed && agent.activeSessionIds?.length !== 1) || (sharing && mode !== "default"))
+        throw new Error(LIMIT_FAILED);
+      return { fixed, current, model: info.model, provider: info.provider };
+    }, parent);
+  }
+
+  handingOver(id: string): boolean {
+    const turn = this.#activeTurns.get(id);
+    return !!turn && ((!!turn.messageCall && chatWallet.state(id) === "messages") || (!!turn.stillAllowed && !turn.messagesReady));
+  }
+
+  coreReady(id: string): boolean {
+    return this.#activeTurns.get(id)?.messagesReady?.() === true;
+  }
+
+  async limitCore(id: string, signal: AbortSignal, callId?: string) {
+    const turn = this.#activeTurns.get(id);
+    if (!turn || !this.messageTurn(id) || turn.continueMessages) throw new Error(LIMIT_FAILED);
+    const proof = await this.#secureMessageChat(turn, signal);
+    if (proof.fixed) {
+      turn.messagesReady = proof.current;
+      return { current: proof.current };
+    }
+    if (!callId || !turn.turnId || !turn.messageObserved) throw new Error(LIMIT_FAILED);
+    let recorded!: () => void;
+    const result = new Promise<void>(resolve => { recorded = resolve; });
+    turn.messageCall = { id: callId, result, recorded };
+    return {
+      current: proof.current,
+      resume: (content: string, allowed: () => boolean) => {
+        if (!proof.current() || chatWallet.state(id) !== "messages") throw new Error(LIMIT_FAILED);
+        turn.continueMessages = { content, current: proof.current, allowed: () => {
+          const selected = this.#sessionModels.get(id);
+          if (selected?.model !== proof.model || selected?.provider !== proof.provider) throw new Error(HANDOFF_FAILED);
+          return allowed();
+        } };
+      },
+    };
+  }
+
   /**
    * Change the permission mode of a LIVE session. Plan mode is a real
    * PermissionMode in core, so this is the only honest way to enter it:
@@ -5089,7 +5490,11 @@ export class DaemonBridge {
   async setSessionPermissionMode(
     request: SetSessionPermissionRequest,
   ): Promise<SetSessionModelResult> {
+    const id = this.#originalByLiveId.get(request.sessionId) ?? request.sessionId;
+    if (chatWallet.state(id) === "messages" && request.mode !== "default" && request.mode !== "plan")
+      return { applied: false, summary: ASK_ONLY };
     assertCorePermission(request.mode, process.platform);
+    if (requiresAsk(this.#messages, request.sessionId, request.mode)) return askOnly;
     const client = this.#requireClient();
     const generation = this.#turnClientGeneration;
     const liveId = this.#liveId(request.sessionId);
@@ -5186,10 +5591,13 @@ export class DaemonBridge {
     const classified = this.#activeTurns.classifyCancel(request);
     const turn = classified.turn;
     if (turn === undefined) return classified.result;
+    this.#messages?.close(request.sessionId);
 
     turn.cancelRequested = true;
     this.#setTurnPhase(turn, "stopping");
-    if (!turn.dispatched) return classified.result;
+    // Stop revokes sharing immediately. Let Core record the approved
+    // result before interrupting this turn, even when Stop won the race.
+    if (!turn.dispatched || this.handingOver(turn.sessionId)) return classified.result;
     // Until our user_message and turn_started identities are observed, a
     // session-wide cancel could stop a co-driver's turn. Defer safely.
     if (!turn.messageObserved || turn.turnId === undefined) {
@@ -5323,6 +5731,14 @@ export class DaemonBridge {
     retryable: boolean,
     message: string,
   ): void {
+    if (chatWallet.state(turn.sessionId) === "messages" &&
+        (turn.messageCall || turn.stillAllowed || !turn.messagesReady)) {
+      this.#messages?.close(turn.sessionId);
+      code = "MESSAGES_STOPPED";
+      retryable = false;
+      message = turn.messageCall || turn.stillAllowed ? HANDOFF_FAILED :
+        "AgenC could not confirm this chat’s limits, so sharing stopped.";
+    }
     // Renderer banners vanish with the window; the app log keeps the
     // reason a turn failed diagnosable after the fact.
     const safeMessage = safeTurnFailureMessage(message);
@@ -5387,12 +5803,20 @@ export class DaemonBridge {
     });
   }
 
-  #finishTurn(turn: ActiveTurnOperation): void {
-    if (this.#activeTurns.release(turn)) this.#cleanUpFinishedTurn(turn);
+  #finishTurn(turn: ActiveTurnOperation, next?: ActiveTurnOperation["continueMessages"]): void {
+    if (!this.#activeTurns.release(turn)) return;
+    this.#cleanUpFinishedTurn(turn);
+    if (next && !turn.cancelRequested && next.allowed() && chatWallet.state(turn.sessionId) === "messages") {
+      // This is a continuation, never an owner turn that resets limits.
+      const admission = this.prompt({ sessionId: turn.sessionId, content: "Continue the Messages conversation.",
+        operationId: randomUUID(), clientMessageId: randomUUID() }, next.content, undefined, next.allowed);
+      if (!admission.accepted) this.#pushTurnError(turn, "MESSAGES_STOPPED", false, HANDOFF_FAILED);
+    }
   }
 
   #cleanUpFinishedTurn(turn: ActiveTurnOperation): void {
     clearTimeout(turn.providerWaitTimer);
+    clearTimeout(turn.messageCall?.deadline);
     turn.resolveTerminal({ code: 1, message: "Turn ownership released" });
     this.#resolveOperationBlockers(turn, "turn ended");
     if (turn.turnId !== undefined) this.#retireOwnerConsentForTurn(turn.sessionId, turn.turnId);
@@ -5593,6 +6017,7 @@ export class DaemonBridge {
       }
     }
     if (raw.eventType === "run_runtime_settings_changed" && this.#turnClients.get(sessionId) === client) {
+      this.#rememberModel(sessionId, raw.payload);
       const effort = coreSessionEffort(raw.payload);
       if (effort !== undefined) this.#publishSessionEffort(sessionId, effort);
       else if (raw.payload?.reasoningEffort === null) this.#forgetSessionEffort(sessionId);
@@ -5600,7 +6025,7 @@ export class DaemonBridge {
       if (verbosity !== undefined) this.#publishSessionVerbosity(sessionId, verbosity);
       // Core reports the whole overlay whatever the reason, and some changes
       // start in Core: an approved plan leaves plan mode without the chip.
-      // Publishing only records Core's mode; nothing is sent back to Core.
+      // A marked Messages chat must also correct a wider mode.
       const mode = permissionModeFromCore(raw.payload?.permissionMode);
       if (mode !== undefined) {
         const changedAt = typeof raw.payload?.changedAt === "string" ? Date.parse(raw.payload.changedAt) : Number.NaN;
@@ -5733,6 +6158,37 @@ export class DaemonBridge {
       raw.turnId !== turn.turnId
     ) {
       return;
+    }
+
+    // Core records the effect before the UI completion. Interrupt at the
+    // first receipt for the MCP call ID, including siblings in this turn.
+    const call = turn.messageCall;
+    if (call && raw.payload?.callId === call.id && raw.turnId === turn.turnId &&
+        (raw.eventType === "effect_result" || raw.eventType === "effect_unknown_outcome" || raw.eventType === "tool_call_completed") &&
+        this.#turnClients.get(sessionId) === client && this.handingOver(sessionId)) {
+      if (raw.eventType === "effect_unknown_outcome" || raw.payload.isError === true ||
+          (raw.eventType === "tool_call_completed" && (raw.payload.isError !== false || typeof raw.payload.result !== "string" || !raw.payload.result)) ||
+          (raw.eventType === "effect_result" && raw.payload.outcome !== "committed"))
+        call.failed = true;
+      if (call.failed || raw.eventType === "tool_call_completed") call.recorded();
+      if (!call.stop) {
+        const expectedTurnId = turn.turnId;
+        turn.cancelSent = true;
+        call.stop = confirmed(() => client.request(DAEMON_METHOD.sessionCancelTurn, {
+          sessionId, expectedTurnId, reason: "Continue with Messages tools only",
+        })).then(result => result.sessionId === sessionId && result.cancelled === true && !result.stale &&
+          result.activeTurnId === expectedTurnId, () => false);
+        // A refused interrupt can leave message.send pending indefinitely.
+        // Never retry it or stop a different turn on this conversation.
+        void call.stop.then(stopped => {
+          if (stopped || turn.terminal || !this.#ownsTurn(turn)) return;
+          call.deadline = setTimeout(() => {
+            if (turn.terminal || !this.#ownsTurn(turn)) return;
+            this.#pushTurnError(turn, "MESSAGES_STOPPED", false, HANDOFF_FAILED);
+            this.#finishTurn(turn);
+          }, 10_000);
+        });
+      }
     }
 
     if (event?.type === "permission_request") {
@@ -5984,6 +6440,7 @@ export class DaemonBridge {
         message: "Daemon connection closed before cancellation",
       };
     }
+    this.#stoppedTurns.add(turn);
     try {
       await client.request(DAEMON_METHOD.sessionCancelTurn, {
         sessionId,
@@ -6088,16 +6545,63 @@ export class DaemonBridge {
     }
   }
 
+  /** A direct call on Core's Desktop server has no Core permission request to answer. */
+  marketChat(session: string): MarketChat {
+    const sessionId = this.#originalByLiveId.get(session) ?? session;
+    const own = this.#activeTurns.get(sessionId);
+    // Core goes on by itself, for example after a helper's report. Such a turn has an end and a Stop, too.
+    const started = own === undefined ? this.#daemonStartedTurns.get(sessionId) : undefined;
+    const running = () => own !== undefined ? this.#ownsTurn(own) :
+      started !== undefined && this.#daemonStartedTurns.get(sessionId) === started && !this.#stoppedTurns.has(started);
+    const turn = own !== undefined ? (own.terminal || own.cancelRequested ? undefined : own) : running() ? started : undefined;
+    const info = started !== undefined ? daemonStartedTurnInfo(started) : own;
+    // A mode Core has not reported yet, for example right after a reconnect, counts as Ask.
+    const mode = this.#sessionPermissionModes.get(sessionId) ?? this.#sessionPermissionModes.get(this.#liveId(sessionId)) ?? "default";
+    return {
+      mode, turn,
+      ask: async (tool, input, card, signal) => {
+        if (!info || !running() || signal.aborted) return false;
+        const server = this.#desktopTools.attachedServerName(sessionId);
+        if (!server) return false;
+        const decision = await this.#presentPermission({
+          pendingId: randomUUID(), sessionId, requestId: randomUUID(), permissions: [],
+          operationId: info.operationId, clientMessageId: info.clientMessageId, turnId: info.turnId,
+          toolName: `mcp.${server}.${tool}`, input, ...card,
+        }, own, undefined, signal);
+        return decision.behavior === "allow";
+      },
+    };
+  }
+
   #isMarketAttestation(request: AgencPermissionRequest, subAgent: SubAgentIdentity | undefined): boolean {
     const original = this.#originalByLiveId.get(request.sessionId);
     const permissionMode = this.#sessionPermissionModes.get(request.sessionId) ??
       (original !== undefined ? this.#sessionPermissionModes.get(original) : undefined);
     return isDesktopMarketAttestation(request, {
-      attachedServerName: this.#desktopTools.attachedServerName(request.sessionId),
+      attachedServerName: this.#toolServer(request),
       permissionMode,
       subAgent: subAgent !== undefined,
       routine: this.#routineViewSessions.has(request.sessionId) || (original !== undefined && this.#routineViewSessions.has(original)),
     });
+  }
+
+  // Both the SDK callback and the turn notification path can ask, including
+  // restored cards before a server was reattached. Neither grants authority.
+  #permissionRefusal(request: AgencPermissionRequest, subAgent?: SubAgentIdentity) {
+    const id = this.#originalByLiveId.get(request.sessionId) ?? request.sessionId;
+    const server = this.#toolServer(request);
+    const prefix = "mcp." + server + ".";
+    const name = request.toolName ?? "";
+    const tool = server && name.startsWith(prefix) ? name.slice(prefix.length) : "";
+    if (MESSAGE_TOOL_NAMES.some(tool => name.endsWith("." + tool)) && !this.#agentsEnabled()) return agentsOff;
+    const fallback = /^mcp\.(?:agenc-desktop-control|agenc-market)\.(market_\w+)$/.exec(name)?.[1];
+    const reason = coreRefusal(id, tool || fallback || "", (request.input as JsonObject)?.action);
+    if (reason || chatWallet.state(id) !== "messages") return reason;
+    // The exception only covers using one of our attached tools. A request
+    // for additional rights or a different server never inherits it.
+    if (!tool || subAgent || request.kind === "cross_provider_spawn" || request.crossProvider ||
+        request.planContent || request.planFilePath || request.fileWritePreview ||
+        request.permissions.some(p => p !== "tool.use" && p !== "mcp_no_fs_writes")) return NO_COMMANDS;
   }
 
   async #respondToPermissionRequest(
@@ -6114,14 +6618,33 @@ export class DaemonBridge {
     this.#permissionResponseErrors.delete(key);
     // Core's no-file-write question for Desktop's own Market tools: the
     // Market card is the one approval (market/marketToolAttestation.ts).
-    let marketAttestation = !restored && responseError === undefined && this.#isMarketAttestation(request, subAgent);
+    const market = this.marketChat(request.sessionId);
+    const server = this.#toolServer(request);
+    const tool = server && MARKET_TOOL_NAMES.find(name => request.toolName === `mcp.${server}.${name}`);
+    const blocked = () => this.#permissionRefusal(request, subAgent);
+    const inPlan = tool && market?.mode === "plan" && !marketRead(tool, (request.input as JsonObject)?.action);
+    // Core asks for plain tool.use on a frozen runtime. The grant only
+    // covers the two Messages tools. The host still checks the exact peer,
+    // words and live grant at dispatch. Never extend this to a session rule.
+    const conversation = turn && !subAgent && !request.kind && turn.messagesReady?.() &&
+      this.#messages?.holds(turn.sessionId) && this.messageTurn(turn.sessionId) === turn.operationId &&
+      request.permissions.length === 1 && request.permissions[0] === "tool.use" &&
+      MESSAGE_TOOL_NAMES.some(name => request.toolName === `mcp.${server}.${name}`) &&
+      request.reason === `Permission required to use ${request.toolName}`;
+    let answerOnce = !restored && responseError === undefined &&
+      (conversation || this.#isMarketAttestation(request, subAgent));
     while (true) {
-      const decision: DesktopPermissionDecision = marketAttestation
-        ? { behavior: "allow", scope: "once" }
+      const refusal = blocked();
+      let decision: DesktopPermissionDecision = refusal || inPlan ? { behavior: "deny", reason: refusal || IN_PLAN }
+        : answerOnce ? { behavior: "allow", scope: "once" }
         : await this.#handlePermission(request, turn, subAgent, restored, client, responseError);
-      // Asked again after a failed answer, the person sees the request.
-      marketAttestation = false;
       if (decision === SETTLED_BY_CORE || !current()) return;
+      const denied = blocked();
+      if (denied) decision = { behavior: "deny", reason: denied };
+      const forget = !answerOnce && decision.behavior === "allow" && market?.turn && tool
+        ? approvedWords(market.turn, tool, request.input) : undefined;
+      // Asked again after a failed answer, the person sees the request.
+      answerOnce = false;
       this.#answeringPermissionClients.set(key, client);
       try {
         if (decision.behavior === "allow") {
@@ -6151,7 +6674,8 @@ export class DaemonBridge {
         this.#permissionResponseErrors.delete(key);
         return;
       } catch (error) {
-        if (!current()) return;
+        forget?.();
+        if (denied || inPlan || !current()) return;
         if (this.#settledPermissionKeys.has(key)) return;
         responseError = error instanceof Error ? error.message : String(error);
         if (this.#turnClients.get(request.sessionId) !== client) {
@@ -6176,8 +6700,10 @@ export class DaemonBridge {
     turn: ActiveTurnOperation | null | undefined,
     request: AgencElicitationRequest,
   ): Promise<void> {
-    const response = await this.#handleElicitation(request, turn);
+    let response = await this.#handleElicitation(request, turn);
     if (response === null) return;
+    const id = this.#originalByLiveId.get(request.sessionId) ?? request.sessionId;
+    if (request.kind === "mcp" && coreRefusal(id, "")) response = { action: "decline" };
     try {
       await client.request(DAEMON_METHOD.elicitationRespond, {
         sessionId: request.sessionId,
@@ -6200,7 +6726,7 @@ export class DaemonBridge {
    * outlive its parent's turn, since an async child can still be asking
    * after that turn ends, and Core's own decision event retires it.
    */
-  #handlePermission(
+  async #handlePermission(
     request: AgencPermissionRequest,
     turnOrNull: ActiveTurnOperation | null | undefined = this.#activeTurns.get(request.sessionId),
     subAgent?: SubAgentIdentity,
@@ -6209,6 +6735,10 @@ export class DaemonBridge {
     responseError?: string,
     goalRun?: GoalRunApprovalSource,
   ): Promise<DesktopPermissionDecision> {
+    const chat = this.#originalByLiveId.get(request.sessionId) ?? request.sessionId;
+    const blocked = () => this.#permissionRefusal(request, subAgent);
+    const refusal = blocked();
+    if (refusal) return { behavior: "deny", reason: refusal };
     const turn = turnOrNull ?? undefined;
     const pendingId = randomUUID();
     const permission: PendingPermission = {
@@ -6234,7 +6764,7 @@ export class DaemonBridge {
       ...(request.input !== undefined ? { input: request.input } : {}),
       ...(request.reason !== undefined ? { reason: request.reason } : {}),
       // An agent's words to other people: the person says yes to exactly them (market/marketToolAttestation.ts).
-      ...marketWordsCard(request, this.#desktopTools.attachedServerName(request.sessionId)),
+      ...marketWordsCard(request, this.#toolServer(request)),
       ...(request.planContent !== undefined
         ? { planContent: request.planContent }
         : {}),
@@ -6245,14 +6775,25 @@ export class DaemonBridge {
         ? { fileWritePreview: request.fileWritePreview }
         : {}),
     };
+    const decision = await this.#presentPermission(permission, turn, client, chatWallet.state(chat) === "messages" ? undefined : chatWallet.card(chat));
+    const denied = blocked();
+    return denied && decision !== SETTLED_BY_CORE ? { behavior: "deny", reason: denied } : decision;
+  }
+
+  #presentPermission(permission: PendingPermission, turn?: ActiveTurnOperation, client?: AgencClient, signal?: AbortSignal) {
+    const { pendingId, sessionId } = permission;
     return new Promise<DesktopPermissionDecision>((resolve) => {
+      const deny = () => this.respondPermission(pendingId, { behavior: "deny" });
+      signal?.addEventListener("abort", deny, { once: true });
       this.#pendingPermissions.set(pendingId, {
-        pendingId,
-        sessionId: request.sessionId,
+        pendingId, sessionId,
         ...(turn !== undefined ? { operationId: turn.operationId } : {}),
         payload: permission,
         ...(client !== undefined ? { client } : {}),
-        resolve,
+        resolve: decision => {
+          signal?.removeEventListener("abort", deny);
+          resolve(decision);
+        },
       });
       if (turn !== undefined && this.#ownsTurn(turn)) {
         turn.permissionRequestIds.add(pendingId);
@@ -6310,7 +6851,7 @@ export class DaemonBridge {
         (decision.scope !== "once" && decision.scope !== "session"))) return false;
     // What the card did not offer is not passed on, whatever the window sends, and an agent hears why nothing could allow it.
     const answer: PermissionDecisionPayload = entry.payload.cannotAllow === true
-      ? { behavior: "deny", reason: WORDS_NOT_SHOWN.reason }
+      ? { behavior: "deny", reason: entry.payload.reason ?? WORDS_NOT_SHOWN.reason }
       : entry.payload.onceOnly === true && decision.behavior === "allow" ? { ...decision, scope: "once" } : decision;
     this.#pendingPermissions.delete(pendingId);
     if (entry.operationId !== undefined) {
@@ -6334,6 +6875,10 @@ export class DaemonBridge {
   ): Promise<JsonObject | null> {
     const turn = turnOrNull ?? undefined;
     const pendingId = randomUUID();
+    const id = this.#originalByLiveId.get(request.sessionId) ?? request.sessionId;
+    const blocked = () => request.kind === "mcp" && coreRefusal(id, "");
+    if (blocked()) return Promise.resolve({ action: "decline" });
+    const signal = request.kind === "mcp" ? chatWallet.card(id) : undefined;
     const normalized = normalizeElicitation(pendingId, request);
     if (normalized === null) return Promise.resolve(null);
     const correlated: PendingElicitation = {
@@ -6347,19 +6892,24 @@ export class DaemonBridge {
         : {}),
     };
     return new Promise<JsonObject | null>((resolve) => {
+      const deny = () => this.respondElicitation(pendingId, { kind: "mcp", action: "decline" });
+      signal?.addEventListener("abort", deny, { once: true });
       this.#pendingElicitations.set(pendingId, {
         pendingId,
         sessionId: request.sessionId,
         ...(turn !== undefined ? { operationId: turn.operationId } : {}),
         payload: correlated,
-        resolve,
+        resolve: value => {
+          signal?.removeEventListener("abort", deny);
+          resolve(value);
+        },
       });
       if (turn !== undefined && this.#ownsTurn(turn)) {
         turn.elicitationRequestIds.add(pendingId);
         this.#refreshTurnPhase(turn);
       }
       this.#push({ kind: "elicitation-request", elicitation: correlated });
-    });
+    }).then(value => blocked() ? { action: "decline" } : value);
   }
 
   respondElicitation(
@@ -6508,6 +7058,10 @@ export class DaemonBridge {
 
   async reloadDaemon(): Promise<DaemonReloadSummary> {
     const client = this.#requireClient();
+    const marked = (id: string) => chatWallet.state(id) === "messages";
+    if ([...this.#daemonStartedTurns.keys()].some(marked) ||
+        this.#activeTurns.values().some(turn => turn.dispatched && !turn.terminal && marked(turn.sessionId)))
+      throw new Error("Reload after the current turn finishes.");
     const result = await client.request(DAEMON_METHOD.daemonReload);
     await this.#loadProviderConfig();
     await this.refresh();

@@ -24,6 +24,8 @@ import type {
 } from "./types.js";
 
 export type { TokenInput } from "./types.js";
+/** `code` stands for the root key of the account: 32 bytes in base64url. */
+export type PublicContact = { name: string; account: string; code: string };
 export type PriceInput = AmountInput | TokenInput;
 /** An amount a caller names either in US cents or in lamports. */
 export type AmountInput = { usdCents: number } | { lamports: string };
@@ -130,6 +132,16 @@ export interface WalletMethods extends ConnectionMethods, MoneyMethods, ListingM
    */
   "agents.setBudget": { params: { agentId: string; perDayCents: number }; result: AgentView };
   "agents.rename": { params: { agentId: string; name: string }; result: AgentView };
+  /** Owner only. Fresh registration. An occupied field with other text cannot be changed here. */
+  "agents.contact": {
+    params: { agentId: string };
+    result: { agent: string | null; contact: PublicContact | null; inUse: boolean; changeableAt: number | null };
+  };
+  /** One owner's decision. Pass the last contact seen as expected, including null. Null contact turns sharing off. */
+  "agents.setContact": {
+    params: { agentId: string; contact: PublicContact | null; expected: PublicContact | null };
+    result: { contact: PublicContact | null; signature: string | null };
+  };
   "agents.setPolicy": {
     params: { agentId: string; policy: AgentPolicy };
     result: AgentView;
@@ -155,6 +167,11 @@ export interface WalletMethods extends ConnectionMethods, MoneyMethods, ListingM
   "agents.retire": { params: { agentId: string }; result: AgentView };
 
   "market.find": { params: DiscoveryQuery; result: DiscoveryPage };
+  /** One to 100 registration addresses. Only published Messages names, cached for five minutes. */
+  "market.contacts": {
+    params: { agents: string[] };
+    result: { contacts: { agent: string; authority: string; contact: PublicContact; finished: number }[] };
+  };
   /**
    * Hire a service as an agent. It is paid at once only inside the agent's own allowance and at a price the order names:
    * `expectedPriceLamports`, a ceiling (`maxPriceCents`, `displayedLimitCents`) or `seen`. An order that names none waits
@@ -303,7 +320,7 @@ export interface WalletMethods extends ConnectionMethods, MoneyMethods, ListingM
     result: { job: JobView };
   };
   "jobs.decideContest": {
-    params: { jobId: string; quoteId: string; approve: boolean; shown?: import("./job-exchange.js").ShownDelivery };
+    params: { jobId: string; quoteId: string; approve: boolean; shown?: import("./job-exchange.js").ShownDelivery; checkedFile?: string };
     result: { job: JobView };
   };
   "jobs.get": { params: { jobId: string }; result: { job: JobView } };
@@ -315,8 +332,9 @@ export interface WalletMethods extends ConnectionMethods, MoneyMethods, ListingM
    * person to look at, not for an agent's context.
    */
   "jobs.file": {
-    params: { jobId: string; sha256: string };
-    result: { file: DeliveryFile & { base64: string } };
+    // For a delivery that is itself a file, start at offset zero and read sequentially on this connection.
+    params: { jobId: string; sha256: string; entryId?: string; offset?: number };
+    result: { file: DeliveryFile & { base64: string; offset?: number } };
   };
   /** Resolves when the job reaches one of `until`, or after `timeoutMs`. */
   "jobs.wait": {
@@ -325,7 +343,7 @@ export interface WalletMethods extends ConnectionMethods, MoneyMethods, ListingM
   };
   /** Accept the delivery and pay the provider. */
   "jobs.approve": {
-    params: { jobId: string; rating?: number; ratingQuoteId?: string; quoteId?: string; shown?: import("./job-exchange.js").ShownDelivery };
+    params: { jobId: string; rating?: number; ratingQuoteId?: string; quoteId?: string; shown?: import("./job-exchange.js").ShownDelivery; checkedFile?: string };
     result: { job: JobView };
   };
   /** Separate owner route. An older wallet must reject a pin it cannot enforce. */
@@ -448,6 +466,7 @@ export const AGENT_METHODS: readonly WalletMethod[] = [
   "work.quote",
   "work.write",
   "market.find",
+  "market.contacts",
   "market.hire",
   "market.post",
   "market.postContest",
@@ -491,7 +510,7 @@ export interface RpcRequest {
 
 export type RpcResponse =
   | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; error: { code: string; message: string; retryable?: boolean; retryAt?: number } };
+  | { id: number; ok: false; error: { code: string; message: string; retryable?: boolean; retryAt?: number; signature?: string } };
 
 export interface RpcHello {
   hello: 1;

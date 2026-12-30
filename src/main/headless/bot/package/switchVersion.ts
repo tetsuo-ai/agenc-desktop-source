@@ -5,7 +5,7 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Places } from "./places.js";
-import { CHANGE_NOTE, discardVersion, dropOldVersions, inUse, ownedVersion, useVersions, type InUse } from "./versions.js";
+import { CHANGE_NOTE, damage, discardVersion, dropOldVersions, inUse, ownedVersion, useVersions, type InUse } from "./versions.js";
 
 /** The part that keeps running between chats and holds the wallet and the worker. */
 export interface Background {
@@ -61,6 +61,19 @@ async function goBack(places: Places, background: Background, step: Step, why: s
   // A removal that was cut off can have deleted them already.
   const still = (version: string | null) => version !== null && ownedVersion(places, version) !== null ? version : null;
   const before = { current: still(step.before.current), previous: still(step.before.previous) };
+  // A grant can be recorded after a switch and before recovery. The old
+  // tool may now be incapable of enforcing the wallet's current policy.
+  if (before.current !== null) {
+    const broken = damage(places, before.current);
+    if (broken !== null) {
+      const current = inUse(places).current;
+      if (current === step.to && current !== before.current && damage(places, current) === null) {
+        forgetStep(places);
+        return { kind: "open", open: "The current version could not start. The earlier copy was not activated. " + broken };
+      }
+      throw new Error("Cannot safely restart the earlier copy. " + broken);
+    }
+  }
   useVersions(places, before);
   if (step.to !== step.before.current && step.to !== step.before.previous) discardVersion(places, step.to);
   let runs = false;
@@ -93,6 +106,8 @@ async function stopFor(places: Places, background: Background, step: Step, open:
     late = await open();
   } catch (error) { late = (error as Error).message; }
   if (late === null) return null;
+  if (step.before.current && damage(places, step.before.current) !== null)
+    throw new Error("The earlier installation cannot be started safely.");
   try { await background.start(); } finally { forgetStep(places); }
   return late;
 }
@@ -106,6 +121,8 @@ export async function changeVersion(places: Places, background: Background, to: 
   const step: Step = { before, to, ran: await background.running() };
   const late = await stopFor(places, background, step, look);
   if (late !== null) return { kind: "open", open: late };
+  const broken = damage(places, to);
+  if (broken !== null) return goBack(places, background, step, broken);
   useVersions(places, { current: to, previous: before.current });
   return settle(places, background, step);
 }
@@ -123,7 +140,10 @@ export async function stopForRemoval(places: Places, background: Background, any
 export async function finishChange(places: Places, background: Background): Promise<Outcome | null> {
   const step = readStep(places);
   if (step === null) return null;
-  if (inUse(places).current === step.to && ownedVersion(places, step.to) !== null) return settle(places, background, step);
+  if (inUse(places).current === step.to && ownedVersion(places, step.to) !== null) {
+    const broken = damage(places, step.to);
+    return broken === null ? settle(places, background, step) : goBack(places, background, step, broken);
+  }
   // It stopped before the switch. Only the old version may have been stopped for it.
   return goBack(places, background, step, "The computer stopped during the update.");
 }

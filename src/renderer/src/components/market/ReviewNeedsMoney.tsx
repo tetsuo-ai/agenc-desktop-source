@@ -16,7 +16,7 @@ export function ReviewNeedsMoney({ short, refresh }: { readonly short: ReviewSho
     <div className="market-warn-box market-review-short" role="note">
       <span>{short.text}</span>
       {short.agentId !== null && (open ? (
-        <TransferDecision
+        <TransferDecision readAhead
           key={short.agentId + (short.usdcUnits ? ":USDC:" + short.usdcUnits : ":SOL:" + short.lamports)}
           request={short.usdcUnits
             ? { kind: "fund", asset: "USDC", agentId: short.agentId, amount: { units: short.usdcUnits } }

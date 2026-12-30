@@ -1588,7 +1588,7 @@ export function PluginsPane({
                   );
                 })}
               </div>
-              {browseSkills.length === 0 && <EmptyRows text="No skills match these filters." />}
+              {browseSkills.length === 0 && <EmptyRows text={normalizedQuery ? "No skills match these filters." : "No skills here yet."} />}
               <button className="plugin-see-more" onClick={() => openManager("skills")}>
                 See all skills
                 <ChevronRightIcon />

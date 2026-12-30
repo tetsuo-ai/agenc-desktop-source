@@ -13,7 +13,7 @@ it("says that the network took its cost only when the wallet service names one",
 
 it("says next to a request for money the same as the page Money: all of it can be lost", async () => {
   const sol = (lamports: string) => ({ lamports, usdCents: null });
-  const ctx = { agentId: "agent-1", reader: { call: async () => ({ id: "q-1", expiresAt: 1, asset: "SOL", payer: "owner", recipient: "bot", credit: sol("50000000"), fee: sol("5000"),
+  const ctx = { paths: { home: "sample-owner-home" }, agentId: "agent-1", reader: { call: async () => ({ id: "q-1", expiresAt: 1, asset: "SOL", payer: "owner", recipient: "bot", credit: sol("50000000"), fee: sol("5000"),
     rent: sol("0"), retained: sol("900000"), maximumDebit: sol("50005000") }) } } as unknown as BotContext;
   const quote = await module.asks!.find(({ kind }) => kind === "top_up")!.quote(ctx, { data: { asset: "SOL", units: "50000000", decimals: 9 } } as unknown as Ask<never>) as Quote;
   expect(quote.warning).toBe("What the bot's wallet holds is the most your bot can ever lose.");

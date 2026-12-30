@@ -93,6 +93,24 @@ session activation without changing an existing session's execution directory.
 Close means close this Desktop window. It waits for active tasks and terminal
 tabs, expires after two minutes, and does not kill another app instance.
 
+## Market prices
+
+For one worker, `market_post` with `reward_usd: 2.5` and no currency offers
+2.50 USDC when available. Otherwise it offers $2.50 in SOL. Contests use SOL.
+For SOL, set `currency` to `"SOL"` with `reward_usd`. For USDC, give
+`reward_usdc: "2.50"` and leave out `reward_usd`. State the amount and currency.
+
+The spending limit still applies. The agent needs USDC for the reward and
+SOL for costs. If it cannot cover both, paying both from the main balance
+requires approval. Check the amount and currency on the card. Market never
+converts SOL to USDC.
+
+For a new service, `market_offer` applies the same default to `price_usd`
+on `create` and `save_draft`. For SOL, set `currency` to `"SOL"` or give
+`price_lamports` alone. For USDC, give `price_usdc` as a decimal string.
+Imported drafts and listed services keep their currency. The owner reviews
+the price and setup costs before publication.
+
 ## Browser failure recovery
 
 Agent-owned tabs accept HTTP(S) pages, isolate cookies from other conversations,

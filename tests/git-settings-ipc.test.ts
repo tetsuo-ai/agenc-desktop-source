@@ -66,10 +66,16 @@ describe("Git identity across actual preload and IPC with mocked Git", () => {
     exit(1, "error: invalid key"), exit(1, "", { stdout: "unexpected output" }),
     exit(1, "", { killed: true }), exit(1, "", { signal: "SIGTERM" }),
     exit(3, "fatal: bad config line 4"), exit(128, "Permission denied"),
-    exit("ENOENT"), exit("EACCES"), new Error("unknown failure"),
+    exit("EACCES"), new Error("unknown failure"),
   ])("propagates actual read failure %# instead of fabricating empty config", async (error) => {
     mocks.run.mockRejectedValueOnce(error);
     await expect(api().gitConfig()).rejects.toBe(error);
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("says in plain words that Git is missing", async () => {
+    mocks.run.mockRejectedValueOnce(exit("ENOENT"));
+    await expect(api().gitConfig()).rejects.toThrow("Git is not installed on this computer.");
     expect(mocks.run).toHaveBeenCalledTimes(1);
   });
 

@@ -166,6 +166,10 @@
 :root.tl-look .app [data-chat-composer] :is(.composer-icons, .composer-model-controls) {
   gap: var(--look-control-gap);
 }
+/* In a narrow column the model's name gives way, so Send always stays inside the box. */
+:root.tl-look .app [data-chat-composer] :is(.composer-icons:last-child, .composer-model-controls .mep-wrap) {
+  min-width: 0;
+}
 
 /* Icon controls: a 16px glyph in a 28px round target, no fill until the pointer is on it. */
 :root.tl-look .app [data-chat-composer] :is(.add-btn, .outside-open-cli, .composer-mic) {
@@ -210,6 +214,7 @@
 
 /* Send: an ink circle with a panel-coloured arrow; the same circle holds the stop square. */
 :root.tl-look .app [data-chat-composer] .send-btn.composer-action {
+  flex: none;
   width: var(--look-send);
   height: var(--look-send);
   margin: 0 0 0 calc(var(--look-send-gap) - var(--look-control-gap));
@@ -261,7 +266,7 @@
    and back on close; reduced motion snaps. */
 :root.tl-look .app [data-chat-composer] .mep-pill {
   height: var(--look-oval);
-  min-width: var(--pick-own-w, 0px);
+  min-width: min(100%, var(--pick-own-w, 0px));
   gap: var(--look-trigger-gap);
   padding: 0 var(--look-oval-pad);
   border: none;

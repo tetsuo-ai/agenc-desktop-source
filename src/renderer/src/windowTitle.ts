@@ -5,6 +5,7 @@ import type { SessionMetaMap } from "./sessionMeta.js";
 const sectionTitles = {
   settings: "Settings",
   market: "Market",
+  messages: "Messages",
   routines: "Routines",
   plugins: "Plugins",
 } as const;

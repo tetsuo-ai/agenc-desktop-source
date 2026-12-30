@@ -1,0 +1,629 @@
+@import "../../motion.css";
+@import "../look/tokens.css";
+/* The app's own letters, where the computer has no font of its own for them. Nothing jumps from one font to another. */
+@font-face {font-family:"Inter";src:url("../../assets/fonts/InterVariable.woff2") format("woff2-variations");font-weight:100 900;font-style:normal;font-display:block}
+:root {
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+  color-scheme:dark;
+  --messages-bg:var(--ui-surface-0,light-dark(#fff,#141416));
+  --panel:var(--ui-surface-1,light-dark(#f7f7f8,#1c1c1f));
+  --raised:var(--ui-surface-2,light-dark(#eeeef0,#242427));
+  --field:var(--panel); --menu:var(--menu-surface,var(--panel));
+  --line:var(--ui-border,light-dark(#dddde2,#323237));
+  --dim:var(--ui-text-muted,light-dark(#62626c,#a1a1aa));
+  --ink:var(--ui-text,light-dark(#252528,#ededf0));
+  --warm:var(--ink); --ink-on:var(--messages-bg); --focus:var(--dim); --online:#98d6a8;
+  --selected:var(--raised); --field-line:var(--line); --field-focus:var(--focus); --step:var(--panel);
+  --unread:var(--ui-accent,light-dark(#806200,#e2c55b));
+  /* The bubbles. Own lines take the hue of the theme's accent, equally light and equally strong in every theme. */
+  --tint:var(--ui-accent,var(--look-link,light-dark(#1758ad,#81b5ff)));
+  --own:light-dark(oklch(from var(--tint) .93 .036 h),oklch(from var(--tint) .375 .06 h));
+  --own-ink:var(--ink);
+  --theirs:var(--raised);
+  --glide:cubic-bezier(.33,1,.68,1);
+  --radius-tight:3px; --radius-caret:2px; --radius-stroke:1px;
+  color:var(--ink); background:var(--messages-bg); -webkit-font-smoothing:antialiased;
+  /* The letters of the app: the values of body in styles.css. */
+  letter-spacing:-.011em; font-feature-settings:"calt" 0,"liga" 0,"cv05" 1,"cv08" 1,"ss03" 1; font-optical-sizing:auto;
+}
+/* Until Desktop has said its theme nothing is drawn: the pane's own background shows (window.ts), never another theme's. */
+:root:not([data-messages-theme]) {color-scheme:light;background:transparent}
+:root:not([data-messages-theme]) body {opacity:0}
+* { box-sizing: border-box }
+[hidden], .read:empty, .status:empty { display: none }
+/* The app's own thin scrollbar on every scroller here, never the platform's track. In the chat its thumb shows while the pointer is over it. */
+::-webkit-scrollbar {width:9px;height:9px}
+::-webkit-scrollbar-button {display:none;width:0;height:0}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner {background:transparent;border:0}
+::-webkit-scrollbar-thumb {background:light-dark(rgba(0,0,0,.14),rgba(255,255,255,.18));background-clip:padding-box;border:2px solid transparent;border-radius:var(--radius-compact,6px)}
+::-webkit-scrollbar-thumb:hover {background:light-dark(rgba(0,0,0,.24),rgba(255,255,255,.28));background-clip:padding-box}
+.pane .lines::-webkit-scrollbar {width:6px}
+/* The colour is a value of the chat itself: a hover that only changes the thumb is not drawn before the pointer touches it. */
+.pane .lines {--thumb:transparent}
+.pane .lines:hover {--thumb:rgba(120,128,150,.35)}
+.pane .lines::-webkit-scrollbar-thumb {background:var(--thumb);background-clip:padding-box;border-width:1px}
+body,main { margin: 0; height: 100dvh; min-height: 0 }
+main { display: grid; overflow: auto; padding: 28px }
+main.open { padding: 0; grid-template-columns: minmax(235px,29%) minmax(0,1fr); grid-template-rows: minmax(0,1fr) }
+aside,.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; gap: 12px; padding: 20px }
+aside { border-right: 1px solid var(--line); background: var(--panel); padding: 16px }
+header,footer,.contact { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+header { padding: 4px 0 14px; border-bottom: 1px solid var(--line) }
+header > div { min-width: 0 }
+header button,footer button { flex: none }
+h1,h2,p { margin: 0 }
+h1 { font-size: 21px; letter-spacing: -.5px }
+h2 { font-size: 19px; line-height: 1.2; margin-bottom: 5px }
+p,label,small { color: var(--dim) }
+small { display: block; font-size: 12px }
+#connection { color: var(--warm) }
+#connection.online { color: var(--online) }
+button,input,textarea,select { color: inherit; font: inherit; border: 1px solid transparent; background: var(--field); padding: 9px 12px; border-radius: 10px; min-width: 0 }
+button { cursor: pointer; font-weight: 500 }
+button:enabled:hover,.selected { background: var(--raised) }
+button:enabled:active { filter: brightness(.85) }
+button.new { font-size: 22px; line-height: 1; padding: 4px 8px }
+button.accent,.badge { background: var(--warm); color: var(--ink-on); font-weight: 600 }
+button.accent:enabled:hover { background: var(--warm); filter:brightness(.91) }
+button:disabled,textarea:disabled { opacity: .55; cursor: default }
+:focus-visible { outline: 2px solid var(--warm); outline-offset: 2px }
+/* Paler only when it lasts. A button that blinks for a moment looks like a fault, also one that was only just drawn. */
+@keyframes m-pale { to { opacity:.6 } }
+main[aria-busy=true] :not(footer) > button.accent { animation:m-pale var(--m-short,180ms) var(--m-ease-out,ease-out) 1s forwards }
+form { display:flex; flex-direction:column; gap:12px; width:min(385px,100%); margin:auto; padding:14px 0 }
+form p,.hint { font-size:13px }
+textarea { min-height: 68px; resize:vertical; max-height: 160px }
+input,select,textarea { width:100%; background:var(--field); border-color:var(--line) }
+input::placeholder,textarea::placeholder { color:var(--dim) }
+.contacts { flex: 1 1 80px; min-height: 48px; overflow: auto; padding: 4px; margin: -4px }
+.contact { width:100%; text-align:left; margin-bottom:6px; justify-content:flex-start; padding:10px 8px; background:transparent }
+.contact.selected { background:var(--selected) }
+.contact .account { font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.contact .badge { margin-left:auto }
+.details { width:min(385px,100%);margin:0 auto;border-bottom:1px solid var(--line);padding-bottom:8px;overflow-wrap:anywhere }
+.account { display:block; font:13px/1.6 ui-monospace,monospace; overflow-wrap:anywhere; user-select:text }
+.badge { padding: 1px 6px; border-radius: 40px; font-size:12px }
+.lines { flex: 1 0 120px; overflow:auto; padding: 12px 4px }
+.read button { width: 100% }
+.compare,.warning,.error:not(:empty) { border-radius:12px; padding:12px; background:light-dark(#fff0db,#392c22); color:light-dark(#703e05,#ffcd96) }
+.compare { display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere }
+.compare strong { font-family:ui-monospace,monospace; user-select:text }
+.compare form { padding:0; gap:8px }
+.warning button { margin-left:8px; padding:4px 8px }
+.status,.error { position:sticky; bottom:0; overflow-wrap:anywhere }
+/* What is going on shows only after a second. Most answers come sooner, and a sign that flashes looks like a fault. */
+.status { padding:4px; text-align:center; background:var(--messages-bg); color:var(--dim); animation:m-fade-in var(--m-short,180ms) var(--m-ease-out,ease-out) 1s both }
+.error:empty { display:none }
+.error:not(:empty) { color:light-dark(#a32c2c,#ffb5a4) }
+.error[data-quiet]:not(:empty),.setup-controls .error[data-quiet]:not(:empty) { background:none; color:var(--dim) }
+footer textarea { flex:1 }
+:root[data-palette="light"] {color-scheme:light;--online:#156842}
+:root.tl-look {
+  --field:var(--look-field); --field-line:var(--look-field-line); --field-focus:var(--look-line-strong);
+  --warm:var(--look-send-bg); --ink-on:var(--look-send-ink);
+}
+:root.tl-look[data-interface-colors="original"] {
+  --messages-bg:var(--look-page); --panel:var(--look-frame); --raised:var(--look-raised);
+  --ink:var(--look-ink); --dim:var(--look-ink-2); --line:var(--look-line);
+  --menu:var(--look-field);
+}
+:root.tl-look.theme-dark[data-interface-colors="original"] {--menu:var(--look-raised);--step:var(--look-field)}
+:root:not(.tl-look)[data-interface-colors="original"] {--selected:light-dark(#e1e2e5,#282a31)}
+/* Keep private reading surfaces opaque, including on the glass frame. */
+:root.tl-look.theme-glass {--selected:color-mix(in srgb,var(--ink) 8%,transparent)}
+:focus-visible { outline:2px solid var(--focus);outline-offset:-2px }
+/* Match the Desktop workspace and session list inside the isolated view. */
+main.open {
+  --rail:clamp(272px,28vw,350px);
+  grid-template-columns:minmax(0,1fr) var(--rail);
+  grid-template-rows:var(--strip-height) minmax(0,1fr);overflow:hidden;padding:0;background:var(--panel);
+}
+main.open[data-collapsed=true] {grid-template-columns:minmax(0,1fr) 0px}
+main[data-thread=false][data-collapsed=true] aside {display:none}
+/* Slide one fixed-width list. The header toggle stays in place, even mid-reversal. */
+main[data-thread=true] aside {width:var(--rail)}
+main[data-thread=true][data-collapsed=true] aside {visibility:hidden;opacity:0;pointer-events:none}
+aside {grid-column:2;grid-row:2;border:0;border-left:1px solid var(--line);padding:0;gap:0;overflow:hidden}
+aside header,.chat-title {padding:7px 16px 7px 20px;flex:none;gap:1px;border:0;height:44px}
+aside h1 {font-size:13.5px;line-height:1;letter-spacing:normal;font-weight:560;flex:1}
+aside .contacts {margin:0;padding:4px 0 16px;overscroll-behavior:contain;overflow-x:hidden}
+.contacts h3,.contacts .archived {margin:8px 0 0;padding:0 20px;color:var(--dim);font-size:12px;font-weight:500;line-height:26px;letter-spacing:-.01em}
+.contacts h3:first-child {margin:0}
+.contacts .hint,.matches .hint {padding:12px 16px}
+.contacts .archived {width:100%;text-align:left;background:none;border:0;border-radius:0}
+.archived::after {content:"";float:right;width:6px;height:6px;border-right:1px solid;border-bottom:1px solid;transform:rotate(45deg);margin:9px 5px}
+.archived[aria-expanded=true]::after {transform:rotate(225deg);margin-top:12px}
+.contact-line {position:relative;display:flex;align-items:center;padding-right:10px;transition:background-color var(--m-quick) var(--m-ease-out)}
+.contact-line:is(.current,:focus-within,:hover),.contacts .archived:enabled:hover {background:var(--selected)}
+.contact-line .contact,.contact-line .contact:enabled:hover {
+  border:0;margin:0;border-radius:0;background:transparent;flex:1;min-width:0;
+  gap:10px;padding:0 6px 0 21px;height:36px;font-size:13.5px;line-height:1;font-weight:400;
+}
+.contact .avatar {
+  display:grid;place-items:center;flex:none;width:18px;height:18px;overflow:hidden;border-radius:50%;
+  font-size:9px;font-weight:500;line-height:1;background:color-mix(in srgb,currentColor 9%,transparent);color:var(--ink);
+}
+.current .contact .display-name {font-weight:560}
+/* Something to read: a line at the left edge, in the colour of the number beside Messages in the menu. */
+.contact .badge {position:absolute;left:0;top:6px;bottom:6px;width:3px;margin:0;padding:0;font-size:0;border-radius:0 2px 2px 0;background:var(--unread)}
+.tool {background:transparent;padding:0;display:grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:7px;color:var(--dim)}
+.tool svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.whisper-mode[aria-pressed=true],.whisper-mode[aria-pressed=true]:enabled:hover {color:var(--unread)}
+.whisper-mode:disabled {opacity:.34;cursor:default}
+.tool:enabled:hover,.row-menu button:hover,.matches button:hover {color:var(--ink);background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.contact-line .tool {width:24px;height:26px;opacity:0;transition:opacity var(--m-quick) var(--m-ease-out)}
+.contact-line:is(:hover,:focus-within) .tool {opacity:1}
+.more svg {stroke-width:2.25}
+@media (hover:none) { .contact-line .tool {opacity:1} }
+dialog {background:var(--menu);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 38px #0003}
+dialog[open] {animation:m-pop-in var(--m-short) var(--m-ease-out) both}
+.row-menu {position:fixed;inset:auto;margin:0;width:198px;padding:5px;border-radius:12px}
+.row-menu::backdrop {background:transparent}
+.row-menu button,.matches button {display:block;text-align:left;width:100%;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;padding:7px 10px;border:0;border-radius:7px}
+/* Center the modal in the message pane, excluding the title and conversation list. */
+.pane {anchor-name:--chat-pane}
+.contact-search {
+  position:fixed;position-anchor:--chat-pane;margin:auto;
+  inset:anchor(top,44px) anchor(right,0px) anchor(bottom,0px) anchor(left,0px);
+  width:min(540px,anchor-size(width,100vw) - 32px);
+  max-height:calc(anchor-size(height,calc(100dvh - 44px)) - 24px);
+  padding:0;overflow:hidden;border-radius:16px;
+}
+.contact-search[open] {display:flex;flex-direction:column}
+.contact-search .search-field {flex:none}
+.contact-search::backdrop {background:#0005}
+.search-field {display:flex;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.search-field input {border:none;background:none;outline:0}
+/* The cross beside the field closes the search. The browser's own would be a second one. */
+.search-field input::-webkit-search-cancel-button {display:none}
+.matches {max-height:48vh;overflow:auto;padding:6px}
+.matches small {font-size:11px}
+.pane {grid-row:2;grid-column:1;padding:14px 22px 18px;gap:8px;background:var(--messages-bg);border-top-left-radius:12px}
+.pane header {border:0}
+main[data-thread=true] .pane {padding:0 0 11px;gap:0;overflow-x:hidden}
+main.open > .chat-title {
+  grid-column:1/-1;grid-row:1;gap:1px;height:var(--strip-height);
+  padding:var(--strip-padding,0px) calc(var(--button-space) + 16px) 0 calc(var(--nav-space) + 15px);
+  min-width:0;background:var(--panel);color:var(--ink);
+}
+.drag-space {flex:1;height:100%;align-self:center;app-region:drag}
+.chat-title button {app-region:no-drag}
+.chat-title strong {font-weight:500;line-height:20px;font-size:13.5px;letter-spacing:normal}
+.title-person {display:flex;align-items:center;gap:7px;min-width:0;position:relative;padding:3px 6px;border-radius:7px}
+.title-person:hover {background:var(--raised)}
+.title-person::after {content:"";flex:none;width:5px;height:5px;border-right:1.5px solid var(--dim);border-bottom:1.5px solid var(--dim);transform:translateY(-2px) rotate(45deg);margin-right:3px}
+.details-trigger,.details-trigger:enabled:hover {position:absolute;inset:0;background:transparent;text-align:left;font-size:0;padding:0;border:0;border-radius:4px}
+.visually-hidden {position:absolute;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap;overflow:hidden}
+.pane .lines,.pane .read,.pane > small,.pane > .warning,.pane > .compare,.pane .lines ~ :is(.status,.error) {width:min(720px,100% - 64px);margin-inline:auto}
+/* The scrollbar has its 6px on both sides, scrolling or not. The lines keep the width of the message field and never move. */
+.pane .lines {position:relative;width:100%;flex:1 1 124px;padding:4px calc(max(32px,50% - 360px) - 6px) 25px;scrollbar-gutter:stable both-edges;scrollbar-width:auto;scrollbar-color:auto;overflow-anchor:none;overscroll-behavior:contain}
+/* The arrow back to the newest line, with the values of a chat with an agent (look/composer.css). */
+.jump-place {position:relative;z-index:4;flex:none;height:0}
+.jump {position:absolute;bottom:16px;left:calc(50% - 16px);display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--field-line);border-radius:50%;background:var(--look-raised,var(--raised));color:var(--ink);box-shadow:var(--look-field-shadow,0 4px 12px rgba(0,0,0,.2));animation:jump-in 160ms cubic-bezier(.2,.8,.2,1) both}
+.jump svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.jump:enabled:hover {background:var(--look-raised,var(--raised)) linear-gradient(light-dark(rgba(0,0,0,.05),rgba(255,255,255,.08)) 0 0)}
+.jump:enabled:active {background:var(--look-raised,var(--raised)) linear-gradient(light-dark(rgba(0,0,0,.09),rgba(255,255,255,.13)) 0 0);filter:none}
+.jump[data-going] {animation:jump-away 300ms cubic-bezier(.2,.8,.2,1) both;pointer-events:none}
+@keyframes jump-in { from { opacity:0;transform:translateY(10px) scale(.98) } }
+@keyframes jump-away { to { opacity:0;transform:translateY(16px) scale(.6) } }
+/* After a click only the pointer was used. The frame is for the Tab key. */
+.pane .lines[data-clicked]:focus-visible {outline:none}
+.pane .lines .empty {position:absolute;inset:0;display:grid;place-content:center;margin:0;padding:0 16px;text-align:center}
+.private-preferences > .status {animation-delay:0s}
+.pane .lines .older {display:block;width:fit-content;margin:8px auto 18px;padding:4px 10px;background:none;color:var(--dim);font-size:12.5px;line-height:20px}
+.pane .lines button.older:hover {color:var(--ink);background:var(--raised)}
+.pane .lines ~ .error {position:static;flex:none;margin-block:0}
+/* A note reads as in a chat with an agent: a dot and a quiet line, without a box. */
+.pane .lines ~ .error:not(:empty),.pane > .warning:not([hidden]) {
+  display:flex;align-items:baseline;gap:8px;padding:0;border-radius:0;background:none;
+  color:var(--dim);font-size:var(--look-meta,12px);line-height:var(--look-meta-line,16px);
+}
+.pane .lines ~ .error:not(:empty,[data-quiet])::before,.pane > .warning:not([hidden])::before {
+  content:"";flex:none;align-self:center;width:6px;height:6px;border-radius:50%;background:#e5484d;
+}
+.pane > .warning:not([hidden]) {margin-block:10px 6px}
+.pane > .warning:not([hidden])::before {background:#f59e0b}
+.pane > .warning button {flex:none;margin:0 0 0 auto;padding:2px 8px;border:0;border-radius:6px;background:transparent;color:var(--ink);font-size:inherit}
+.pane > .warning button:enabled:hover {background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.pane .lines ~ :is(.error,.read):not(:empty) {margin-bottom:8px}
+/* ── The lines ──────────────────────────────────────────────────────
+   One row as wide as the message field for each line, its bubble at the side of whoever wrote it. */
+article {--ground:var(--theirs);--on:var(--ink);line-height:22px;margin-top:14px}
+article:first-child {margin-top:0}
+/* Lines of one person close after each other stand together, and their corners between them are tighter. */
+article[data-joined] {margin-top:3px}
+.bubble {
+  position:relative;display:flow-root;width:fit-content;max-width:max(var(--look-bubble-max,70%),min(100% - 40px,340px));padding:7px 13px;
+  border-radius:var(--look-bubble-radius,18px);background:var(--ground);color:var(--on);user-select:text;
+  white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;
+}
+.mine {--ground:var(--own);--on:var(--own-ink)}
+.mine .bubble {margin-left:auto}
+.notice {--ground:light-dark(#fff0db,#392c22);--on:light-dark(#703e05,#ffcd96);--quiet:84%}
+article:not(.mine)[data-joined] .bubble {border-top-left-radius:6px}
+article:not(.mine)[data-followed] .bubble {border-bottom-left-radius:6px}
+.mine[data-joined] .bubble {border-top-right-radius:6px}
+.mine[data-followed] .bubble {border-bottom-right-radius:6px}
+/* Right-to-left text starts at the right. */
+.words {display:inline;unicode-bidi:normal}
+.bubble[data-emoji] .words {font-size:34px;line-height:44px;letter-spacing:0}
+.bubble .removed {display:inline}
+.bubble .removed::before {content:"\A";white-space:pre}
+/* The day, once above its first line. */
+article[data-day] {margin-top:22px}
+article[data-day]:first-child {margin-top:4px}
+article[data-day]::before {
+  content:attr(data-day);display:block;width:fit-content;margin:0 auto 14px;padding:3px 11px;border-radius:999px;
+  background:var(--theirs);color:var(--dim);font-size:11.5px;font-weight:500;line-height:16px;
+}
+/* The time and the mark, at the lower right: on the last line of the words when there is room, else on a line of their own.
+   The place of the mark is there from the beginning, so nothing moves when it comes. */
+.bubble small {color:color-mix(in srgb,currentcolor var(--quiet,70%),transparent);font-size:11px;line-height:16px;letter-spacing:0;font-variant-numeric:tabular-nums}
+.bubble .stamp {float:right;display:flex;align-items:center;gap:5px;margin:7px -3px -4px 10px;user-select:none;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
+.bubble[data-emoji] .stamp {margin-top:29px}
+/* Its last line ends at the left and starts where the time would stand. */
+.bubble:dir(rtl) .stamp {float:none;justify-content:flex-end;margin-top:1px}
+.stamp > span:not(.mark,[style]):empty {display:none}
+.mark {position:relative;flex:none;width:14px;height:14px;margin-left:-1px}
+.mark svg {position:absolute;inset:0;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.mark .alert {fill:currentColor;stroke:var(--ground)}
+.mark [data-soon] {animation:m-fade-in var(--m-short,180ms) var(--m-ease-out,ease-out) .6s both}
+/* The box of a chat with an agent, with the values of look/composer.css and its ring of look/keyboard.css. */
+.pane footer {flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto minmax(var(--look-composer-row,44px),auto);gap:0 6px;width:min(720px,100% - 64px);margin-inline:auto;border:1px solid var(--field-line);border-radius:var(--look-composer-radius,20px);padding:0;background:var(--field);box-shadow:var(--look-field-shadow,none)}
+.pane footer:focus-within {border-color:var(--field-focus)}
+.pane footer:has(textarea:focus-visible) {outline:3px solid var(--look-keyboard-focus,var(--focus));outline-offset:1px}
+/* Its ring lies over the lines that scroll under it. */
+.pane footer {position:relative;z-index:1}
+/* As in a chat with an agent: the layer under the field shows the text, the field grows with it, and the chosen writing cursor marks the place. */
+.message-area {grid-column:1/-1;position:relative;min-width:0}
+.message-area :is(textarea,.message-text) {display:block;width:100%;margin:0;padding:var(--look-composer-pad-y,12px) var(--look-composer-pad-x,16px);border:0;letter-spacing:inherit;line-height:22px;white-space:pre-wrap;overflow-wrap:break-word;scrollbar-width:none}
+.message-area :is(textarea,.message-text)::-webkit-scrollbar {display:none;width:0;height:0}
+.message-area textarea {position:relative;field-sizing:content;min-height:46px;max-height:220px;background:none;resize:none;outline:0;color:transparent;caret-color:var(--ink);overflow-y:auto}
+.message-area textarea::selection {background:color-mix(in srgb,#4c8dff 30%,transparent)}
+.message-area .message-text {position:absolute;inset:0;overflow:hidden;pointer-events:none;color:var(--ink)}
+/* The writing cursor: the same rules as in styles.css. */
+.composer-caret-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+.composer-caret-layer[data-visible="true"] { visibility: visible; }
+.composer-caret-mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  visibility: hidden;
+}
+.message-area textarea[data-custom-caret="true"] { caret-color: transparent; }
+.composer-caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 18px;
+  transition: transform 100ms cubic-bezier(.16, 1, .3, 1);
+}
+.composer-caret-shape {
+  display: block;
+  position: absolute;
+  top: 16px;
+  width: 11px;
+  height: 3px;
+  border-radius: var(--radius-caret);
+  background: #218463;
+}
+.theme-dark .composer-caret-shape { background: #7ddbb9; }
+[data-caret-style="pill"] .composer-caret-shape {
+  top: 0; width: 3px; height: 18px; background: var(--ink);
+}
+[data-caret-style="liquid"] .composer-caret { transition-duration: 120ms; }
+[data-caret-style="liquid"] .composer-caret-shape {
+  top: 0; width: 4px; height: 18px; background: #8052c7;
+  box-shadow: 0 0 5px #bca4ff20;
+}
+.theme-dark[data-caret-style="liquid"] .composer-caret-shape { background: #bca4ff; }
+[data-caret-style="block"] .composer-caret { transition-duration: 80ms; }
+[data-caret-style="block"] .composer-caret-shape {
+  box-sizing: border-box; top: 0; width: 9px; height: 18px;
+  border-radius: var(--radius-tight); background: #387bc033; border: 1px solid #387bc099;
+}
+.theme-dark[data-caret-style="block"] .composer-caret-shape {
+  background: #96caff45; border-color: #96caff99;
+}
+[data-caret-style="ibeam"] .composer-caret-shape {
+  top: 0; width: 3px; height: 18px; border-radius: var(--radius-stroke); background: #b76149;
+}
+.theme-dark[data-caret-style="ibeam"] .composer-caret-shape { background: #edb4a3; }
+[data-caret-style="ibeam"] .composer-caret-shape::before,
+[data-caret-style="ibeam"] .composer-caret-shape::after {
+  content: ""; position: absolute; left: -3px; width: 9px; height: 2px;
+  border-radius: var(--radius-stroke); background: inherit;
+}
+[data-caret-style="ibeam"] .composer-caret-shape::before { top: 0; }
+[data-caret-style="ibeam"] .composer-caret-shape::after { bottom: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .composer-caret { transition: none !important; }
+}
+@media (forced-colors: active) {
+  .composer-caret-layer { display: none; }
+  .message-area textarea[data-custom-caret="true"] { caret-color: auto; }
+}
+.pane footer .accent {grid-column:3;grid-row:2;align-self:center;margin-right:8px}
+/* Whisper's button: drawn by components/composer-action.css, with the place and size of look/composer.css. */
+.pane footer .composer-mic {grid-column:2;grid-row:2;align-self:center;position:relative;display:grid;place-items:center;width:82px;height:var(--look-control,28px);margin-right:4px;padding:0;border:0;border-radius:50%;--text:var(--ink);--wrapper:var(--step)}
+.pane footer .composer-mic,.pane footer .composer-mic:enabled:is(:hover,:active) {background:transparent;filter:none}
+.pane footer .composer-mic[hidden] {display:none}
+.pane footer .accent:disabled {opacity:.3}
+.pane footer .accent {display:grid;place-items:center;flex:none;width:var(--look-send,30px);height:var(--look-send,30px);border:0;border-radius:50%;padding:0}
+.pane footer .accent svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+/* One line in the box says what it keeps, or for now what the connection or a slow answer is doing.
+   Nothing stands above or below the box. */
+.pane .lines ~ :is(.connection-note,.status,.retention),.pane footer :is(.connection-note,.status,.retention) {position:static;margin-block:0;padding:0;background:none;font-size:11.5px;line-height:16px;text-align:left}
+.pane footer :is(.connection-note,.status,.retention) {grid-column:1;grid-row:2;align-self:center;padding-left:var(--look-composer-pad-x,16px)}
+.connection-note:not([hidden]) ~ :is(.status,.retention) {display:none}
+/* A request has no text box to hold them. Both lines share one place, so Answer stays where it is while it works. */
+.pane .request ~ .status:not(:empty) + .retention:not(:empty) {margin-block-start:-1lh}
+/* The two change places in the same moment. */
+@keyframes m-fade-out { to { opacity:0 } }
+.status:not(:empty) ~ .retention {animation:m-fade-out var(--m-short,180ms) var(--m-ease-out,ease-out) 1s both}
+.pane .own {display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:min(385px,100%);margin:12px auto}
+.own .account {font-size:12px;flex-basis:100%}
+.own button {font-size:12px;padding:5px 8px}
+@media (max-width:680px) {
+ main.open, main.open[data-collapsed=true] {grid-template-columns:minmax(0,1fr)}
+ aside {grid-column:1;grid-row:2;border:0}
+ main[data-thread=true] aside {width:100%;z-index:1}
+ main[data-thread=true][data-collapsed=true] aside {transform:translateX(100%)}
+ .pane {grid-column:1;grid-row:2;padding:10px}
+ main.open[data-thread=true][data-collapsed=false] :is(.pane,.composer-caret-layer) {interactivity:inert;visibility:hidden}
+ main.open[data-thread=false] aside {display:none}
+ main.open > .chat-title {padding-inline:calc(var(--nav-space) + 8px) calc(var(--button-space) + 8px)}
+ .pane .lines {padding-inline:10px}
+ .pane footer {width:calc(100% - 32px)}
+}
+
+/* Messages is a separate document. Keep setup inside its pane, with the
+   dimensions and motion of Settings, including at the narrowest rail width. */
+main:is(.locked,.enroll) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr);
+  padding: 26px 20px max(26px, 8vh);
+}
+.setup-screen {
+  width: min(100%, 380px);
+  margin: auto;
+  font-size: 12.5px;
+  line-height: 1.5;
+  letter-spacing: -.07px;
+}
+.setup-intro { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 22px }
+.setup-intro h1 { font-size: 18px; font-weight: 560; line-height: 24px; letter-spacing: -.46px }
+.setup-details { width: 100%; line-height: 1.55; text-wrap: pretty }
+.setup-details p + p { margin-top: 6px }
+.setup-pilot { margin-top: 16px; font-size: 12px; text-wrap: pretty }
+.setup-help {
+  width: 20px; height: 20px;
+  display: grid; place-items: center;
+  font-size: 0; padding: 0; color: var(--dim); background: transparent;
+}
+.setup-help::before {
+  content: "i"; font: 600 9px/11px system-ui, sans-serif;
+  width: 11px; height: 11px; border: 1px solid currentColor; border-radius: 50%;
+}
+.encryption-notice { color: var(--dim); font-size: 12px; line-height: 1.5; text-wrap: pretty }
+.setup-controls { width: 100%; margin: 0; padding: 0; min-width: 0 }
+.setup-field {
+  display: grid; grid-template-columns: minmax(0, 1fr) 202px; gap: 8px;
+  align-items: center; color: var(--ink);
+}
+.setup-field input,select.history-choice {
+  border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--field));
+  background: var(--field); color: var(--ink); font-size: 12.5px; line-height: 1.5;
+  padding: 7px 11px; letter-spacing: inherit;
+}
+.setup-field input:read-only { color: var(--dim) }
+.setup-field input:is(:hover,:focus),select.history-choice:hover { border-color: color-mix(in srgb, var(--ink) 26%, var(--field)) }
+.setup-field input:focus { outline: none; border-color: var(--focus) }
+/* Electron's customizable select stays native to the isolated document. The
+   picker uses the browser's top layer, focus, arrow keys and edge placement. */
+select.history-choice { cursor: pointer; justify-content: space-between }
+select.history-choice, select.history-choice::picker(select) { appearance: base-select }
+select.history-choice:open { background: var(--raised) }
+select.history-choice::picker-icon {
+  content: ""; align-self: center; width: 5px; height: 5px; flex: none; margin-inline: auto 3px;
+  border: solid currentColor; border-width: 0 1px 1px 0;
+  color: inherit; transform: translateY(-1px) rotate(45deg);
+}
+select.history-choice:open::picker-icon { transform: translateY(1px) rotate(225deg) }
+select.history-choice::picker(select) {
+  margin-block: 6px; padding: 4px; background: var(--menu); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 30px #0003, 0 1px 5px #0002;
+}
+select.history-choice option {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between;
+  padding: 7px 10px; white-space: normal; border-radius: 6px; font: inherit;
+}
+select.history-choice option::checkmark { order: 1; content: "✓"; margin-inline: auto 0 }
+select.history-choice option:checked { font-weight: 500 }
+select.history-choice option:is(:hover,:focus-visible) { background: color-mix(in srgb,var(--ink) 9%,transparent); outline: none }
+.setup-submit {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding-top: 18px; margin-top: 10px; border-top: 1px solid var(--line);
+}
+.setup-submit .accent,.setup-submit .status { grid-area: 1/2 }
+.setup-submit .accent {
+  padding: 6px 14px; border-radius: 8px; font-weight: 520; min-height: 32px;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.setup-submit .setup-secondary {
+  grid-area: 1/1; justify-self: start; color: var(--dim); font-weight: 400;
+  margin-left: -6px; padding: 5px 6px; background: transparent; border-radius: 8px;
+}
+.setup-submit .setup-secondary:enabled:hover,.setup-help:is(:hover,[aria-expanded=true]) { color: var(--ink); background: var(--raised) }
+/* The button always keeps its own words. That it works is said to screen readers here, and to everybody by the note below. */
+.setup-submit .status {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; animation: none;
+}
+.setup-controls .error:not(:empty) { position: static; background: transparent; color: light-dark(#ae3232,#ffaaa0) }
+@media (max-width:415px) {
+  .setup-field { grid-template-columns: minmax(0, 1fr); gap: 6px }
+  .setup-submit { grid-template-columns: minmax(0, 1fr) }
+  .setup-submit .accent,.setup-submit .status { grid-area: 1/1 }
+  .setup-submit .setup-secondary { grid-area: 2/1; justify-self: center; margin: 0 }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .setup-screen button, select.history-choice::picker-icon { transition: transform var(--m-quick) var(--m-ease-out) }
+  .setup-screen button:enabled:active { transform: scale(.985) }
+  select.history-choice:open::picker(select) { animation: m-pop-in var(--m-quick) var(--m-ease-out) both }
+  .setup-controls .error:not(:empty) { animation: m-fade-in var(--m-short) var(--m-ease-out) both }
+}
+
+.display-name {display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane .request,.pane .details {width:min(100%,480px);margin:14px auto;display:flex;flex-wrap:wrap;gap:10px}
+/* The column of the lines above it, with their margins. */
+.pane .request {width:min(720px,100% - 64px)}
+/* In the light theme a button without a line would be loose text. */
+.pane :is(.request,.details,.read,.own,.lookup-result) button:not(.accent) {border-color:var(--line)}
+/* The answer about a form stands under its button, not at the end of the page. */
+.pane form:not(.setup-controls) .error:not(:empty) {position:static;padding:0;background:transparent;color:light-dark(#ae3232,#ffaaa0)}
+.pane .details > :is(h2,p,form,strong,.account,.compare),.request p {width:100%;overflow-wrap:anywhere}
+.pane .details:empty,.lookup-result:empty {display:none}
+.pane .request > small:not(:empty) {width:100%}
+.blocked-person {display:flex;align-items:center;gap:10px;width:100%;justify-content:space-between}
+.blocked-person > div {min-width:0}
+.blocked-person button {flex:none}
+.lookup-result .blocked-person {margin-top:8px}
+.pane button.danger {color:light-dark(#a32c2c,#ffaaa0)}
+
+/* New conversation shares the existing setup labels, field and action row. */
+.pane:has(> .setup-screen) {padding:26px 20px max(26px,8vh);position:relative}
+.setup-screen {flex:none}
+.setup-intro {position:relative}
+.exit-new {position:absolute;right:0;top:-2px}
+.account-settings {margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
+.account-settings form {width:100%;margin:0}
+.account-settings h2 {font-size:14px;letter-spacing:-.15px;margin-bottom:0}
+.account-settings p,.account-settings button {font-size:12.5px}
+.account-settings button {padding:6px 10px;border-radius:8px}
+.account-settings .own {margin-top:0}
+.account-settings .details {border:0;margin:6px 0;padding:0}
+.account-settings .details + .details:not(:empty) {margin-top:16px}
+.account-settings .account {font-size:11.5px}
+.account-settings #connection {margin-right:auto;width:8.5em;white-space:nowrap}
+.account-settings #connection.copied {color:var(--ink)}
+.small-nav {display:none}
+@media (max-width:680px) {
+ main.open[data-thread=false][data-list=true] aside {display:flex}
+ main.open[data-thread=false][data-list=true] .pane {display:none}
+ .small-nav {display:flex;justify-content:flex-end}
+ .pane .request {width:calc(100% - 32px)}
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  main.open[data-slide=true] {
+    transition:grid-template-columns var(--m-medium) var(--m-ease-out);
+  }
+  main[data-slide=true] aside {
+    transition:opacity var(--m-short) var(--m-ease-out),transform var(--m-medium) var(--m-ease-out),
+      visibility 0s;
+  }
+  main[data-slide=true][data-collapsed=true] aside {
+    transition-delay:0s,0s,var(--m-medium);
+  }
+  main[data-slide=true][data-collapsed=false] aside :is(header,.contacts) {
+    animation:m-panel-in var(--m-short) var(--m-ease-out) backwards;
+  }
+  /* The end of the chat glides up by a line in the same time (index.ts), so a new one comes out from behind the message field.
+     It fades in through its colours: opacity and transform would draw its letters softer, and they would flash at the end. */
+  article[data-arrived] .bubble {animation:line-in var(--m-short) var(--glide) backwards}
+  @keyframes line-in { from { top:8px;background-color:transparent;color:transparent } }
+  .tool,.title-person,.matches button,.row-menu button,.contacts .archived,.pane footer .accent {
+    transition:color var(--m-quick) var(--m-ease-out),background-color var(--m-quick) var(--m-ease-out),
+      opacity var(--m-quick) var(--m-ease-out),transform var(--m-quick) var(--m-ease-out);
+  }
+  .tool:enabled:active,.pane footer .accent:enabled:active {transform:scale(.94)}
+  .pane footer {transition:border-color var(--m-quick) var(--m-ease-out)}
+  .contact .badge {animation:m-pop-in var(--m-short) var(--m-ease-out) backwards}
+  .contact-search[open]::backdrop {animation:m-fade-in var(--m-short) var(--m-ease-out) backwards}
+}
+
+.private-preferences { width:min(100%,480px) }
+.private-preferences .account-settings { margin-top:0 }
+.private-preferences .account-settings .own { width:100%;margin-inline:0 }
+.private-preferences .account-settings .account { overflow-wrap:anywhere;min-width:0 }
+.private-preferences .account-settings form { border-block:1px solid var(--line);gap:8px }
+.private-preferences .account-settings .details {width:100%;display:grid;gap:8px;margin:14px 0}
+.private-preferences .account-settings .details:empty {display:none}
+.private-preferences .account-settings .details + .details:not(:empty) {padding-top:14px;border-top:1px solid var(--line)}
+
+/* The native view sits above the app. Keep the two sets of controls on
+   the same baseline without exposing private titles to the shell. */
+:root {--strip-height:44px;--nav-space:0px;--button-space:0px}
+:root[data-navigation] {--nav-space:108px}
+:root[data-navigation][data-traffic-lights] {--nav-space:max(188px,calc(100px + var(--light-space)))}
+:root[data-window-buttons] {--button-space:104px}
+#window-strip {
+  position:fixed;inset:0 0 auto;z-index:3;height:var(--strip-height);display:flex;
+  align-items:center;pointer-events:none;padding:var(--strip-padding,0px) 2px 0 0;
+}
+#window-navigation,#window-buttons {display:none;pointer-events:auto;app-region:no-drag}
+[data-navigation] #window-navigation {display:flex;gap:2px;margin-left:calc(var(--nav-space) - 100px)}
+#window-navigation .tool {width:28px;height:28px}
+#window-navigation .tool:disabled {opacity:.34;cursor:default}
+#show-sidebar {position:relative;margin-right:2px}
+:is([data-navigation=accent],[data-navigation=error]) #show-sidebar::after {
+  content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--ink);
+}
+[data-navigation=error] #show-sidebar::after {background:#ed6161}
+/* As far from the edge as .win-controls in the shell's bar: 18px with the strip's own 2px. */
+[data-window-buttons] #window-buttons {display:flex;margin:0 16px 0 auto}
+#window-buttons .tool {width:32px;height:28px;color:color-mix(in srgb,var(--ink) 75%,transparent)}
+#window-buttons svg {stroke-width:2;stroke-linecap:square}
+#window-buttons #close:hover {background:#e5484d;color:white}
+[data-navigation] main.open .pane {border-top-left-radius:0}
+body:has(#window-strip) {overflow:hidden}
+body:has(#window-strip) main:is(.locked,.enroll) {margin-top:var(--strip-height);height:calc(100dvh - var(--strip-height))}
+body:has(main:is(.locked,.enroll)) #window-strip {background:var(--panel);app-region:drag;pointer-events:auto}
+
+.agent-conversations:empty {display:none}
+.agent-conversations {flex:none;max-height:34%;overflow:auto;width:min(720px,100% - 32px);margin:8px auto}
+.agent-conversation {display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.agent-conversation + .agent-conversation {margin-top:6px}
+.agent-conversation > div {flex:1;min-width:0;overflow-wrap:anywhere}
+.agent-conversation strong {font-size:13px;font-weight:600}
+.agent-conversation button {flex:none;background:var(--messages-bg);border-color:var(--line);padding:6px 12px}
+.agent-conversation button:enabled:hover {background:var(--raised)}
+.agent-conversation button:enabled:active {transform:scale(.97)}
+.account-settings button[aria-pressed=true] {background:var(--ink);color:var(--messages-bg)}
+.agent-conversation {flex-wrap:wrap}
+
+/* Connection updates leave the editor, transcript and input focus in place. */
+.connection-note { color:var(--dim);font-size:12px;line-height:18px;text-align:center;overflow-wrap:anywhere }
+.connection-note small { display:inline }
+.connection-note button { margin-left:6px;padding:1px 5px;color:var(--ink);border-radius:5px }
+.setup-screen .connection-note { margin-top:10px }
+/* The form is centered. The line keeps its place when the connection stands, so the form does not jump. */
+.pane > .setup-screen .connection-note[hidden] { display:block;visibility:hidden;min-height:18px }
+/* The centered form keeps room for two lines even after Tor connects. */
+main:is(.locked,.enroll) .connection-note { min-height:36px }
+.pane .lines ~ .connection-note { flex:none;width:min(720px,100% - 64px);margin-inline:auto }
+.pane .connection-note button { margin:0 0 0 6px;line-height:16px }
+.address-choice { padding-top:14px;margin:14px 0;border-top:1px solid var(--line);font-size:12.5px }
+.address-choice p { margin-top:6px;line-height:1.45 }
+.address-choice button[role=switch] {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:5px 0;
+  text-align:left;color:var(--ink);background:transparent;font-size:13px;
+}
+.address-choice button[role=switch]::after {
+  content:"";flex:none;width:30px;height:18px;border-radius:12px;
+  background:radial-gradient(circle at 9px center,var(--messages-bg) 6px,transparent 6.5px),var(--dim);
+}
+.address-choice button[aria-checked=true]::after {
+  background:radial-gradient(circle at 21px center,var(--messages-bg) 6px,transparent 6.5px),var(--ink);
+}
+.address-choice button[role=switch]:enabled:hover { background:var(--raised) }

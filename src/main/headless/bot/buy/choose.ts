@@ -4,7 +4,7 @@ import { BotFailure, type AskHandler, type BotContext, type ToolAnswer } from ".
 import { sol, sumWords, words as amountText } from "../money.js";
 import { asked, plain, quoted, when } from "../words.js";
 import { split } from "./asks.js";
-import { deliveriesOf, waits } from "./contest.js";
+import { deliveriesOf, FILE_OWNER, singleFile, waits } from "./contest.js";
 import { failure, FOR_A_DECISION, type Desk } from "./desk.js";
 import { digestOf, type Choice, type Order } from "./orders.js";
 
@@ -30,6 +30,7 @@ export async function choose(desk: Desk, id: string, part: number | undefined, o
   const all = deliveriesOf(order, job ?? await desk.job(order)), there = all.filter(waits), one = part === undefined ? there.length === 1 ? there[0] : undefined : all.find(({ number }) => number === part);
   if (part !== undefined && !one) throw no(`${title} has no delivery ${part}. Read it once more.`);
   if (one && !waits(one)) throw no(`Delivery ${one.number} of ${title} was turned down.`);
+  if (!out && one && singleFile(one)) throw new BotFailure("failed", FILE_OWNER);
   if (!one && !out) throw no(`${title} has ${there.length} deliveries. Say with part which one the person chose, ${there.map(({ number }) => number).join(" or ")}.`);
   const choice = out ? { out: (one ? [one] : there).map(row => row.id) } : { winner: one!.id, out: [] }, it = about(there, choice);
   if (!it) throw new BotFailure("gone", desk.say(order));

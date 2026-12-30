@@ -101,6 +101,10 @@ html .dialog.tcore.context-polished.docked { width: 100%; height: 100%; padding:
 .tcore.context-polished .tcore-sources-toggle { min-height: 34px; margin-top: 12px; padding: 8px 0; background: transparent; }
 .tcore.context-polished .tcore-sources-toggle:hover { color: var(--context-text); }
 .tcore.context-polished .tcore-sources { animation: context-content-in var(--motion-fast, 140ms) var(--ease, ease) both; }
+.tcore.context-polished .tcore-sort { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -8px 4px; }
+.tcore.context-polished .tcore-sort > button { min-height: 28px; padding: 4px 8px; border-radius: var(--radius-compact); color: var(--context-muted); font-size: 12px; }
+.tcore.context-polished .tcore-sort > button:hover { color: var(--context-text); }
+.tcore.context-polished .tcore-sort > button[aria-pressed="true"] { color: var(--context-text); background: var(--context-raised); }
 .tcore.context-polished .tcore-row { min-height: 30px; font-size: 12px; }
 .tcore.context-polished .tcore-thead { font-size: 11px; text-transform: none; letter-spacing: 0; }
 .tcore.context-polished .tcore-metrics { gap: 18px; margin-top: 14px; padding-top: 14px; }
@@ -180,6 +184,7 @@ html .dialog.tcore.context-polished.docked { width: 100%; height: 100%; padding:
 .tka-menu.context-polished-menu .tka-search input { font-size: 12px; }
 .tka-menu.context-polished-menu .tka-options { min-height: 0; margin-top: 4px; }
 .tka-menu.context-polished-menu .tka-option { min-height: 38px; padding: 6px 8px; border-radius: 5px; }
+.tka-menu.context-polished-menu .tka-option.active { background: var(--context-raised); box-shadow: inset 2px 0 0 var(--context-accent); }
 .tka-menu.context-polished-menu .tka-option:active { transform: scale(.98); }
 .tka-menu.context-polished-menu .tka-option-meta { font-size: 11px; }
 .tka-menu.context-polished-menu .tka-check { stroke: var(--context-accent); }
@@ -224,6 +229,12 @@ html svg.context-gauge.context-gauge-polished { color: var(--chart-accent, var(-
 .tka-card.context-polished .tka-chart-actions button:hover { background: var(--context-raised); color: var(--chart-ink); }
 .tka-card.context-polished .tka-chart-actions button:active { opacity: .7; }
 .tka-card.context-polished .tka-chart-actions button:focus-visible, .tka-card.context-polished .tka-canvas:focus-visible { outline: 2px solid var(--chart-accent); outline-offset: 2px; }
+.tka-card.context-polished .tka-chart-actions button[aria-expanded="true"] { background: var(--context-raised); color: var(--chart-ink); }
+.tka-csv-preview { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--context-border); overflow-wrap: anywhere; }
+.tka-csv-preview-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; color: var(--chart-ink); }
+.tka-csv-preview p { margin: 6px 0; color: var(--chart-muted); line-height: 1.5; }
+.tka-csv-preview .tka-chart-actions { margin-top: 8px; justify-content: flex-end; }
+.tka-csv-preview .tka-table-scroll:focus-visible { outline: 2px solid var(--chart-accent); outline-offset: 2px; }
 .tka-card.context-polished .tka-table-scroll { max-height: 240px; overflow: auto; margin-top: 8px; }
 .tka-card.context-polished .tka-table-scroll table { width: 100%; border-collapse: collapse; color: var(--chart-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tka-card.context-polished .tka-table-scroll caption { padding: 5px 0; color: var(--chart-muted); text-align: left; }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
-import { TransferDecision } from "./ConnectedJobPanels.js";
+import { TransferDecision, TransferOverview } from "./ConnectedJobPanels.js";
 import { marketCall, marketDollars } from "../../market.js";
 import { isWindowVisible, onWindowShown } from "../../windowVisibility.js";
 
@@ -65,7 +65,7 @@ function Note({ note, refresh, confirmed, onConfirmed, onClose }: {
         ? confirmedNoteText(note)
         : note.text}</span>
       {open ? (
-        <TransferDecision
+        <TransferDecision readAhead
           request={{ kind: "fund", asset: "SOL", agentId: note.agentId, amount: fundAmount(note) }}
           agentName={note.agentName}
           refresh={refresh}
@@ -119,7 +119,7 @@ export function needsMoneyGapMs(asked: number | undefined): number {
 
 /** The same note in Settings > Market. It reads when the view opens, when the window is shown or focused, on Refresh and on wallet events, never on a timer. */
 export function ServiceNeedsMoneyLive() {
-  const [overview, setOverview] = useState<Pick<WalletOverview, "agents"> | null>(null);
+  const [overview, setOverview] = useState<WalletOverview | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
@@ -166,5 +166,7 @@ export function ServiceNeedsMoneyLive() {
     };
   }, [tick]);
   if (overview === null) return null;
-  return <ServiceNeedsMoney overview={overview} refresh={() => setTick((n) => n + 1)} />;
+  return <TransferOverview.Provider value={overview}>
+    <ServiceNeedsMoney overview={overview} refresh={() => setTick((n) => n + 1)} />
+  </TransferOverview.Provider>;
 }

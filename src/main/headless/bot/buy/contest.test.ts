@@ -274,7 +274,7 @@ describe("a yes about a contest that is cut off or overtaken", () => {
     };
     const money = (lamports: string) => ({ lamports }), hash = (text: string) => createHash("sha256").update(text).digest("hex");
     const desk = new Desk({
-      paths: { asks: join(folder, "asks.json") }, agentId: "agent_1", now: () => now, signal: new AbortController().signal, log: () => {}, chat: { run },
+      paths: { home: folder, asks: join(folder, "asks.json") }, agentId: "agent_1", now: () => now, signal: new AbortController().signal, log: () => {}, chat: { run },
       events: { add: () => {} }, notices: { add: () => {} }, asks: { find: () => undefined, list: () => [], close: () => {} },
       wallet: { call: async (method: string, { entryId = "" }: { entryId?: string }) => method === "jobs.get" ? { job: job() } : { result: { text: entryId, files: [], hash: hash(entryId), verified: true } } },
       reader: { call: async (_method: string, { action, entryId }: { action: string; entryId: string }) => ({ job: { ...job(), contestQuote: { id: `${action} ${entryId}`, networkFee: money("5000"), recordCost: money("0"), claim: "claim", claimGeneration: "1", submissionCount: 1 } } }) },
@@ -284,6 +284,23 @@ describe("a yes about a contest that is cut off or overtaken", () => {
     onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
     return { desk, entries, during, steps, yes: (choice: Choice, most = "100000") => desk.choose(desk.order("order-1"), { ...choice, most }, run as unknown as OwnerRun) };
   }
+
+  it.each(["winner", "release"] as const)("leaves a single file %s to the owner in Market", async action => {
+    const { desk, steps, yes, entries } = scripted("a", "b");
+    Object.assign(entries[1]!, { file: { kind: "zip", bytes: 1_474_673 }, text: null });
+    const { wallet } = desk.ctx;
+    desk.ctx = { ...desk.ctx, wallet: { call: async (method: string, params: never) => method !== "jobs.delivery" ?
+      wallet.call(method as never, params) : { result: { ...entries[1], hash: "a".repeat(64), files: [], verified: true } } } } as unknown as BotContext;
+    const order = desk.order("order-1");
+    if (action === "winner") {
+      desk.lookAt = async id => ({ order: desk.order(id) });
+      await expect(choose(desk, order.id, 2)).rejects.toMatchObject({ message: expect.stringMatching(/owner.*check.*file.*Market/i) });
+    }
+    const decide = () => action === "winner" ? yes({ winner: "b", out: ["a"] }) :
+      contestStep(desk, order, action, "b", desk.ctx.chat!.run);
+    await expect(decide()).rejects.toMatchObject({ message: expect.stringMatching(/owner.*check.*file.*Market/i) });
+    expect(steps).toEqual([]);
+  });
 
   it("turns down also what came after its first step, and nothing that came before it", async () => {
     const { entries, during, steps, yes } = scripted("a", "b");

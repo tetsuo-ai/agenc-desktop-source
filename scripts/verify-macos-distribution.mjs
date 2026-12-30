@@ -8,6 +8,7 @@
  * machine, the probe fails before the app can report `ready`.
  */
 
+import { verifyMessagesHelper } from "./stage-messages-helper.mjs";
 import { assertReleaseAppSwitches, checkPackedPlanSwitch, packedAppTestCdp } from "./plan-paid-jobs.mjs";
 import { checkPackedFuses } from "./electron-fuses.mjs";
 import { spawn, spawnSync } from "node:child_process";
@@ -448,6 +449,7 @@ if (!appPath.endsWith(".app") || !existsSync(appPath)) {
 }
 
 const resources = join(appPath, "Contents", "Resources");
+verifyMessagesHelper({ resourcesDirectory: resources, target: `darwin-${process.arch}`, smoke: true });
 if (process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1") checkPackedPlanSwitch(resources);
 else assertReleaseAppSwitches(resources);
 const coreRoot = join(resources, "agenc-core");

@@ -4,6 +4,7 @@ out/
 dist/
 dist-*/
 vendor/*.mjs
+/vendor/messages/
 # What the job room's program carries (scripts/build-job-room.mjs).
 vendor/agenc-job-room.json
 # The job room's virtual machine launcher on macOS (scripts/fetch-vfkit.mjs).
@@ -22,3 +23,6 @@ build/whisper-engine-cache/
 # The legal files every build ships (scripts/write-legal-notices.mjs).
 build/legal/
 /_private-core-source/
+
+# Local pilot binary and public onboarding descriptor
+/build/messages-pilot/

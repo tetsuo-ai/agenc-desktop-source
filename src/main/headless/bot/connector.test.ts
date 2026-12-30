@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { symlinkSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -11,8 +11,11 @@ import { STOPPED } from "./channel/client.js";
 import { BUT_A_RECEIPT, IN_THE_CHAT, ON_THE_SCREEN, serveConnector, TO_THE_PERSON, UPDATED, type ConnectorOptions } from "./connector.js";
 import { BotFailure, CANNOT_APPROVE, type BotModule, type ToolAnswer } from "./contract.js";
 import { decideInChat, NOT_OUTSIDE, RUN_ONLY_THERE } from "./words.js";
+import { Messages } from "./messages/desk.js";
+import { Strangers } from "./strangers.js";
 import { botPaths } from "./paths.js";
 import { AS_IT_STANDS } from "./receipt.js";
+import { replaced } from "./programs.js";
 import { MODULES, toolsOf } from "./registry.js";
 
 let chat: ReturnType<typeof open> | null = null;
@@ -46,10 +49,13 @@ function open(options: Partial<ConnectorOptions> = {}) {
   return { input, ended, ask, hello, tool: (name: string, args = {}) => ask("tools/call", { name, arguments: args }) };
 }
 
-function live(answer: () => ToolAnswer | Promise<ToolAnswer>) {
+function live(answer: () => ToolAnswer | Promise<ToolAnswer>, shown?: () => void) {
   let close!: () => void;
   const closed = new Promise<void>(resolve => { close = resolve; });
-  const call = vi.fn(async (method: string) => method === "tool.call" ? answer() : {});
+  const call = vi.fn(async (method: string) => {
+    if (method === "notice.shown") shown?.();
+    return method === "tool.call" ? answer() : {};
+  });
   return { call, close, client: { call, close, closed } as unknown as LiveClient };
 }
 const module: BotModule = { name: "m", tools: [{ name: "market_test", description: "A test.", readOnly: false, input: { n: z.number() },
@@ -77,6 +83,8 @@ describe("the connector", () => {
     const { tools } = await chat.ask("tools/list") as { tools: { name: string; inputSchema: { properties: Record<string, object> } }[] };
     for (const tool of tools) expect([Object.keys(tool), Object.keys(tool.inputSchema)[0]]).toEqual([["name", "description", "inputSchema", "annotations"], "type"]);
     const { properties } = tools.find(tool => tool.name === "market_buy")!.inputSchema;
+    expect(properties.reward_usdc).toMatchObject({ description: expect.stringContaining("Suggest USDC when available for new jobs except contests. Keep the chosen currency.") });
+    expect(properties.reward_sol).toMatchObject({ description: expect.stringContaining("contests or when requested") });
     expect(properties.operation_id).toEqual({ type: "string", format: "uuid", description: expect.any(String) });
     expect(properties.part).toEqual({ type: "integer", minimum: 1, description: expect.any(String) });
     expect(properties.stars).toEqual({ type: "integer", minimum: 1, maximum: 5 });
@@ -123,6 +131,23 @@ describe("the connector", () => {
     await vi.waitFor(() => expect(call).toHaveBeenLastCalledWith("notice.shown", { ids: ["paid:A"] }));
     const [, sent] = call.mock.calls[0] as unknown as [string, { session: string; call: string; args: object }];
     expect(sent).toMatchObject({ name: "market_test", args: { n: 1 }, call: expect.stringContaining(sent.session) });
+  });
+  it("reports a written receipt again without repeating it when the background part lost the report", async () => {
+    const receipt = { id: "spent:A", kind: "spent" as const, at: 1, text: `Receipt for "Money out"\nSent: 2.00 USDC\n${AS_IT_STANDS}` };
+    const first = live(() => ({ ok: true, text: "Sent.", notices: [receipt] }), () => { first.close(); throw new Error(STOPPED); });
+    let taken = false;
+    const next = live(() => taken ? { ok: true, text: "Nothing new." } : { ok: true, text: "", notices: [receipt] }, () => { taken = true; });
+    const connect = vi.fn(async () => next.client).mockResolvedValueOnce(first.client);
+    chat = open({ connect });
+    await chat.hello();
+    expect((await chat.tool("market_status")).structuredContent.notices).toEqual([{ kind: "spent", text: receipt.text }]);
+    await first.client.closed;
+    for (let i = 0; i < 2; i++) {
+      const { content, structuredContent } = await chat.tool("market_status");
+      expect(content[0].text).toBe("Nothing new.");
+      expect(structuredContent).toEqual({ ok: true, text: "Nothing new.", to_the_person: TO_THE_PERSON });
+    }
+    expect(next.call.mock.calls.filter(([method]) => method === "notice.shown")).toEqual([["notice.shown", { ids: [receipt.id] }]]);
   });
   it("brings what others did meanwhile with an answer that it makes itself too, once there is a wallet", async () => {
     const local: BotModule = { name: "l", tools: [{ name: "market_look", description: "A look.", readOnly: true, input: { fails: z.boolean().optional() }, run: async () => ({ ok: true, text: "never here" }),
@@ -268,5 +293,136 @@ describe("the registry", () => {
     expect(new Set(names).size).toBe(names.length);
     const kinds = MODULES.flatMap(entry => (entry.asks ?? []).map(handler => handler.kind));
     expect(new Set(kinds).size).toBe(kinds.length);
+  });
+});
+
+describe("the Messages channel in Grok", () => {
+  const request = (name: string, args: object, chatId = "one-shared-conversation") =>
+    chat!.ask("tools/call", { name, arguments: args, _meta: { "gen_ai.conversation.id": chatId } });
+  const messages = () => vi.fn(async () => { throw Error("offline test relay"); });
+  it.each([false, true])("keeps the published tool budget with Messages and owner screen %s", async screen => {
+    if (screen) withPassphrase();
+    const relay = messages();
+    chat = open({ messages: relay });
+    const hello = await chat.hello();
+    const { tools } = await chat.ask("tools/list");
+    expect(tools.map((t: {name: string}) => t.name)).toContain("market_messages");
+    const hint = tools.find((t: {name: string}) => t.name === "market_messages").description;
+    for (const words of ["follow-ups", "never guess", "after Stop", "fresh yes", "send the requested message", "no commands"])
+      expect(hint).toContain(words);
+    expect(tools).toHaveLength(9);
+    expect(JSON.stringify(tools).length).toBeLessThan(22000);
+    expect(hello.instructions.length).toBeLessThan(2400);
+    expect((await chat.tool("market_messages", { action: "inbox" })).isError).toBe(true);
+    expect(relay).not.toHaveBeenCalled();
+  });
+  it.each([true, "removed"] as const)("ends a Messages-only connection after the last answer on %s", async changed => {
+    const relay = messages();
+    let state: boolean | "removed" = false;
+    chat = open({ messages: relay, replaced: () => state });
+    await chat.hello();
+    state = changed;
+    const result = await request("market_messages", { action: "inbox" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(changed === true ? UPDATED : "was removed");
+    expect(relay).not.toHaveBeenCalled();
+    await chat.ended;
+  });
+
+  it("distinguishes a missing link during replacement from a completed removal", () => {
+    dir = mkdtempSync(join(tmpdir(), "bot-retention-"));
+    const folder = join(dir, "0.1.49");
+    mkdirSync(folder);
+    writeFileSync(join(folder, ".agenc-market-install"), "0.1.49 " + "1".repeat(64));
+    symlinkSync("0.1.49", join(dir, "current"));
+    vi.stubEnv("AGENC_MARKET_PROGRAM", join(folder, "agenc-market.mjs"));
+    try {
+      const check = replaced();
+      expect(check()).toBe(false);
+      rmSync(join(dir, "current"));
+      expect(check()).toBe(false);
+      rmSync(folder, { recursive: true });
+      expect(check()).toBe("removed");
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("notes only received address candidates before returning private Messages", async () => {
+    chat = open({ messages: messages() });
+    await chat.hello();
+    const theirs = "Qm8a".repeat(10), ours = "Fa3b".repeat(10);
+    const spy = vi.spyOn(Messages.prototype, "run").mockResolvedValueOnce({
+      text: "OK", aboutMessages: [{ from: "contact", text: "Private greeting " + theirs }, { from: "me", text: ours }],
+    });
+    try {
+      expect((await request("market_messages", { action: "read" })).isError).toBeFalsy();
+      const file = botPaths(join(dir, "home")).strangers;
+      expect(new Strangers(file).has(theirs)).toBe(true);
+      expect(new Strangers(file).has(ours)).toBe(false);
+      expect(readFileSync(file, "utf8")).not.toContain("Priv");
+    } finally { spy.mockRestore(); }
+  });
+  it("preserves ordinary Market access after a restricted grant", async () => {
+    const { call, client } = live(() => ({ ok: true, text: "Available." }));
+    chat = open({ modules: [module], messages: messages(), connect: async () => client });
+    await chat.hello();
+    const root = join(dir, "home", "messages");
+    mkdirSync(root, { mode: 0o700, recursive: true });
+    writeFileSync(join(root, "restricted"), "1", { mode: 0o600 });
+    expect((await request("market_test", { n: 1 })).structuredContent.text).toBe("Available.");
+    expect(call.mock.calls.filter(([name]) => name === "tool.call")).toHaveLength(1);
+  });
+  it("remembers a routine across connector restarts and refuses a grant before contacting the peer", async () => {
+    const relay = messages();
+    const { client } = live(() => ({ ok: true, text: "Nothing new." }));
+    chat = open({ messages: relay, connect: async () => client });
+    await chat.hello();
+    await request("market_status", { routine: true });
+    chat.input.end();
+    await chat.ended;
+    chat = open({ messages: relay });
+    await chat.hello();
+    for (const action of ["allow", "create", "ask"]) {
+      const result = await request("market_messages", { action });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/routine/i);
+    }
+    expect(relay).not.toHaveBeenCalled();
+  });
+  it.each(["ask", "allow"])("stops before %s to ask separately about a first wallet and backup", async action => {
+    const relay = messages();
+    const { call, client } = live(() => ({ ok: true, text: "OK" }));
+    chat = open({ messages: relay, connect: async () => client });
+    await chat.hello();
+    const response = await request("market_messages", action === "ask" ? { action, name: "test_peer" } : { action, ask: "3".repeat(24) });
+    expect(response.isError).toBe(true);
+    expect(response.content[0].text).toContain("save a backup in a separate Market chat");
+    expect(call).not.toHaveBeenCalled();
+    expect(relay).not.toHaveBeenCalled();
+  });
+  it.each([["ask", "1.00"], ["allow", "1.00"], ["ask", "0.00"], ["allow", "0.00"]] as const)(
+    "requires a backup before %s even with only %s USDC held", async (action, held) => {
+    withPassphrase();
+    const relay = messages();
+    const { call, client } = live(() => ({ ok: true, text: "OK" }));
+    call.mockResolvedValue({ version: "1.2.3", ready: true, wallet: "test", deposits: [], backup: null,
+      purse: { known: true, sol: "0 SOL", usdc: "0.00 USDC", heldSol: "0 SOL", heldUsdc: held + " USDC" } });
+    chat = open({ messages: relay, connect: async () => client });
+    await chat.hello();
+    const response = await request("market_messages", action === "ask" ? { action, name: "test_peer" } : { action, ask: "3".repeat(24) });
+    expect(response.isError).toBe(true);
+    expect(response.content[0].text).toContain("Make the backup in a separate Market chat");
+    expect(relay).not.toHaveBeenCalled();
+    expect(call.mock.calls.map(([method]) => method)).toEqual(["status"]);
+  });
+  it("does not grant access while a wallet is running a previous version", async () => {
+    withPassphrase();
+    const relay = messages();
+    const { client } = live(() => ({ ok: true, text: "Nothing new." }));
+    chat = open({ messages: relay, connect: async () => client });
+    await chat.hello();
+    const result = await request("market_messages", { action: "allow", ask: "3".repeat(24) });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("updating");
+    expect(relay).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,8 @@
 
 import type { ComposerProject, ComposerFileResults, ComposerSkill } from "../shared/composerCatalog.js";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
+import { watchMessagesListing } from "./messageListing.js";
+import type { ListingView } from "../shared/messageListing.js";
 import type { DesktopUiRequest, DesktopUiResponse } from "../shared/desktopControl.js";
 import type { DisplayArtifactRequest } from "../main/displayArtifact.js";
 import type { GoalApplyResult } from "../main/goalApply.js";
@@ -31,6 +33,7 @@ import type {
   MarketEarningState,
   MarketEarnsNotBack,
   MarketFileSaveResult,
+  SingleDeliveryFile,
   MarketHostState,
   MarketJobDoors,
   MarketJobDoorsState,
@@ -129,7 +132,43 @@ ipcRenderer.on("agenc:windowVisibilityChanged", (_event, visible: boolean) => {
   for (const listener of windowVisibilityListeners) listener();
 });
 
+declare const __MESSAGES_PILOT__: boolean;
+// The inbox sends changes only. Settings takes the sidebar off the page, so the
+// last count waits here for the one that comes back. A build without Messages has none of it.
+let messagesCount = 0;
+if (typeof __MESSAGES_PILOT__ !== "undefined" && __MESSAGES_PILOT__)
+  ipcRenderer.on("agenc:messagesCount", (_event, count: number) => { messagesCount = count; });
+
 const api = {
+  ...(typeof __MESSAGES_PILOT__ !== "undefined" && __MESSAGES_PILOT__ ? {
+    openMessages: (box: Electron.Rectangle | null, create: boolean, theme?: string, settings?: boolean): Promise<boolean> =>
+      ipcRenderer.invoke("agenc:messagesOpen", box, create, theme, settings),
+    blockMessagesContact: (sessionId: string): Promise<boolean> =>
+      ipcRenderer.invoke("agenc:messagesBlock", sessionId),
+    messageSeller: (token: string): Promise<void> =>
+      (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive
+        ? ipcRenderer.invoke("agenc:messageSeller", token) : Promise.reject(new Error("Press Message first.")),
+    messagesAlerts: (value?: { notifications: boolean; badge: boolean }): Promise<{ notifications: boolean; badge: boolean } | null> =>
+      ipcRenderer.invoke("agenc:messagesAlerts", value),
+    messagesAgents: (value?: boolean): Promise<boolean | null> =>
+      value !== true || (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive
+        ? ipcRenderer.invoke("agenc:messagesAgents", value) : Promise.resolve(null),
+    messagesCopyContact: (): Promise<string> =>
+      (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive
+        ? ipcRenderer.invoke("agenc:messagesCopyContact") : Promise.resolve("Press Copy my contact first."),
+    watchMessagesListing: (receive: (view: ListingView) => void) => watchMessagesListing(ipcRenderer, receive),
+    onMessagesActivate: (receive: () => void) => {
+      const open = () => receive();
+      ipcRenderer.on("agenc:messagesActivate", open);
+      return () => { ipcRenderer.removeListener("agenc:messagesActivate", open); };
+    },
+    onMessagesCount: (receive: (count: number) => void) => {
+      const update = (_event: unknown, n: number) => receive(n);
+      ipcRenderer.on("agenc:messagesCount", update);
+      receive(messagesCount);
+      return () => { ipcRenderer.removeListener("agenc:messagesCount", update); };
+    },
+  } : {}),
   ...(process.argv.includes("--agenc-start-times") ? {
     reportStartTime: (name: "firstPaint" | "textUsable", timestamp: number): void => {
       void ipcRenderer.invoke("agenc:startTime", name, timestamp).catch(() => {});
@@ -749,8 +788,8 @@ const api = {
   marketSetJobWorker: (agentId: string, worker: MarketJobWorker): Promise<MarketJobWorkerState | null> =>
     ipcRenderer.invoke("agenc:market:worker:set", agentId, worker),
   /** Save a file that came with a delivery where the person chooses. */
-  marketSaveFile: (jobId: string, sha256: string): Promise<MarketFileSaveResult> =>
-    ipcRenderer.invoke("agenc:market:file:save", jobId, sha256),
+  marketSaveFile: (jobId: string, sha256: string, single?: SingleDeliveryFile): Promise<MarketFileSaveResult> =>
+    ipcRenderer.invoke("agenc:market:file:save", jobId, sha256, single),
   /** Save a file the panel read in parts and checked, in the same way. */
   marketSaveReadFile: (name: string, bytes: Uint8Array): Promise<MarketFileSaveResult> =>
     ipcRenderer.invoke("agenc:market:file:saveRead", name, bytes),

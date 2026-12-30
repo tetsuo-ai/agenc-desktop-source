@@ -53,7 +53,10 @@ export function verifyPackage(folder: string): string {
   if (!sums.has(LAUNCHER) || !(lstatSync(join(folder, LAUNCHER)).mode & 0o100)) {
     throw new Error("The package has no command to start.");
   }
-  const { version } = JSON.parse(readFileSync(join(folder, BUILD), "utf8")) as { version?: unknown };
+  const build = JSON.parse(readFileSync(join(folder, BUILD), "utf8"));
+  if (import.meta.agencMarketOnly && Object.hasOwn(build, "messages"))
+    throw new Error("This private preview cannot be used with this edition.");
+  const { version } = build;
   if (!isValidVersion(version)) throw new Error("The package does not say which version it is.");
   return version;
 }

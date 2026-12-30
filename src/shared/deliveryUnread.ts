@@ -9,6 +9,7 @@ import { deliveryLackWords, unreadableDeliveryWords, type JobView } from "../ven
 
 /** What a buyer decides on when nothing can be read for a delivery (the owner's brief, word for word). */
 export const UNREAD_DECISION = "Nothing can be read for this delivery: only its fingerprint was recorded.";
+export const tooLarge = (why?: string) => why === "too_large";
 
 /**
  * Whether a delivery is decided on without reading it: one the provider never published where Market reads
@@ -18,14 +19,15 @@ export const UNREAD_DECISION = "Nothing can be read for this delivery: only its 
  */
 export function decidedUnread(job: Pick<JobView, "role" | "status" | "result" | "deliveryUnread" | "terms">): boolean {
   return job.role === "buying" && job.status === "delivered" && job.result === null && !job.terms?.contest &&
-    (job.deliveryUnread === "unpublished" || job.deliveryUnread === "mismatch");
+    (job.deliveryUnread === "unpublished" || job.deliveryUnread === "mismatch" || tooLarge(job.deliveryUnread));
 }
 
 /** What the person is deciding on for such a delivery, naming only the ways there are. */
-export function unreadDecisionWords(ways: { readonly turnDown: boolean; readonly askChanges: boolean; readonly mismatch?: boolean }): string {
+export function unreadDecisionWords(ways: { readonly turnDown: boolean; readonly askChanges: boolean; readonly why?: string }): string {
   const named = ways.turnDown && ways.askChanges ? "turn it down or ask for changes"
     : ways.turnDown ? "turn it down" : ways.askChanges ? "ask for changes" : null;
-  const reason = ways.mismatch ? "The copy at the worker’s address did not match." : UNREAD_DECISION;
+  const reason = tooLarge(ways.why) ? "The file at the worker's address is larger than 16 MB, so Desktop can't check it."
+    : ways.why === "mismatch" ? "The copy at the worker’s address did not match." : UNREAD_DECISION;
   return named === null ? reason : `${reason} You can ${named} without reading it.`;
 }
 
@@ -34,10 +36,10 @@ export function unreadDecisionWords(ways: { readonly turnDown: boolean; readonly
  * person decides: a chat only saves a draft, and the person says yes on the job's card in Market, as the wallet
  * requires for a turn-down.
  */
-export function unreadChatWords(can: readonly unknown[], mismatch = false): string {
+export function unreadChatWords(can: readonly unknown[], why?: string): string {
   const askChanges = can.includes("ask_changes");
   const turnDown = can.includes("draft_rejection");
-  const words = unreadDecisionWords({ turnDown, askChanges, mismatch });
+  const words = unreadDecisionWords({ turnDown, askChanges, why });
   const tools = [askChanges ? "ask_changes" : null, turnDown ? "draft_rejection" : null].filter((tool): tool is string => tool !== null);
   return tools.length === 0 ? words
     : `${words} market_review with ${tools.join(" or ")} and a note saves it for the person, who says yes on the job's card in Market.`;
@@ -49,7 +51,8 @@ export function unreadChatWords(can: readonly unknown[], mismatch = false): stri
  * delivery: one the wallet could only not reach (unknown) is never called unreadable. The same words go to the job card,
  * the chat and the notification.
  */
-export function deliveryReadWarning(job: Pick<JobView, "role" | "status" | "deliveryRead" | "deliveryLack" | "autoApproveAt" | "terms" | "finalMissingFile">): string | null {
+export function deliveryReadWarning(job: Pick<JobView, "role" | "status" | "deliveryRead" | "deliveryLack" | "autoApproveAt" | "terms" | "finalMissingFile"> & Partial<Pick<JobView, "result">>): string | null {
+  if (job.result?.verified && "file" in job.result && job.result.file) return null;
   if (job.role !== "buying" || job.status !== "delivered" || job.terms?.contest || job.finalMissingFile) return null;
   if (job.deliveryLack) return deliveryLackWords(job.deliveryLack, job.autoApproveAt);
   return job.deliveryRead?.state === "unreadable" && job.autoApproveAt !== null ? unreadableDeliveryWords(job.autoApproveAt) : null;

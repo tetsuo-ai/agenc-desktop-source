@@ -133,9 +133,15 @@ async function walk() {
   const get = selector => wait(() => document.querySelector(selector), selector);
   async function currency(root) {
     const select = await get(root + ' [aria-label="Currency"]');
-    if (!select.innerText.includes("SOL")) throw Error("SOL should be selected first.");
+    if (!select.innerText.includes("USDC")) throw Error("USDC should be selected first.");
+    const price = root + ' input[aria-label$="in USDC"]';
+    if ((await get(price)).value !== "2.00") throw Error("Check the starting amount.");
+    select.click();
+    (await wait(() => document.querySelector(root + ' [role="option"][aria-label="SOL"]'), "SOL option")).click();
+    if ((await get(root + " .market-dollar input")).value !== "") throw Error("Clear the USDC amount for SOL.");
     select.click();
     (await wait(() => [...document.querySelectorAll(root + ' [role="option"]')].find(b => b.textContent.includes("USDC")), "USDC option")).click();
+    if ((await get(price)).value !== "") throw Error("Enter a new amount after switching back.");
   }
   async function type(selector, value) {
     const element = await get(selector);

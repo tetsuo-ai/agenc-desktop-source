@@ -278,6 +278,9 @@ export class CodexEngine implements OutsideAgentEngine {
   get rewindAnchor(): string | null { return this.#lastTurn; }
 
   get agentSessionId(): string | null { return this.#threadId; }
+  get planning(): boolean {
+    return this.#mode === "plan" || this.#collaboration === "plan" || this.#reportedCollaboration === "plan";
+  }
   get busy(): boolean { return this.#busy; }
 
   onEvent(listener: (event: OutsideAgentEvent) => void): () => void { return this.#events.on(listener); }
@@ -306,6 +309,8 @@ export class CodexEngine implements OutsideAgentEngine {
       const choice = this.#choice;
       const policy = this.#mode && codexPermissions(this.#mode, this.#options.externallySandboxed);
       const collaboration = await this.#collaborationMode(choice);
+      // A picked preset overrides the resumed thread. A later settings event can put it back in Plan.
+      if (collaboration) this.#readCollaboration(collaboration);
       const result = await this.#request("turn/start", {
         ...(policy && { approvalPolicy: policy.approvalPolicy, approvalsReviewer: "user", sandboxPolicy: policy.sandboxPolicy }),
         threadId: this.#threadId,
@@ -750,7 +755,7 @@ export class CodexEngine implements OutsideAgentEngine {
     }
     // This chat's own Market server: reading needs no card, words to other people are shown in one (marketToolAsk.ts).
     const market = codexMarketAsk(method, params);
-    if (market === "run") {
+    if (market === "run" || (market && this.#mode === "bypassPermissions" && !this.planning)) {
       this.#respond(rpcId, approvalResult(method, params, "allow"));
       return;
     }

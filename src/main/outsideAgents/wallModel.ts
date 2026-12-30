@@ -52,23 +52,25 @@ function parse(profile: string): Term[] {
 const covers = (rule: string, operation: string): boolean =>
   rule === "default" || rule === operation || (rule.endsWith("*") && operation.startsWith(rule.slice(0, -1)));
 
-function matches(filter: Term, path: string): boolean {
+function matches(filter: Term, path: string, folder: boolean): boolean {
   if (typeof filter === "string" || !Array.isArray(filter)) return false;
   const [kind, value] = filter as readonly Term[];
-  if (kind === "require-all") return filter.slice(1).every(part => matches(part, path));
-  if (kind === "require-any") return filter.slice(1).some(part => matches(part, path));
+  if (kind === "require-all") return filter.slice(1).every(part => matches(part, path, folder));
+  if (kind === "require-any") return filter.slice(1).some(part => matches(part, path, folder));
+  if (kind === "require-not") return !matches(filter[1]!, path, folder);
+  if (kind === "vnode-type") return value === "DIRECTORY" && folder;
   const text = typeof value === "object" && !Array.isArray(value) ? (value as { readonly text: string }).text : "";
   if (kind === "subpath") return within(path, text);
   if (kind === "literal") return path === text;
   if (kind === "prefix") return path.startsWith(text);
   if (kind === "regex") return new RegExp(text).test(path);
   // (remote unix-socket (subpath ...)): a connection to a socket at that path.
-  if (kind === "remote") return filter.length > 2 && matches(filter[2]!, path);
+  if (kind === "remote") return filter.length > 2 && matches(filter[2]!, path, folder);
   return false;
 }
 
-/** The macOS wall: whether `operation` on `path` is allowed (the last rule that names both decides). */
-export function macAllows(profile: string, operation: string, path: string): boolean {
+/** The macOS wall: whether `operation` on `path`, a file unless said otherwise, is allowed (the last rule that names both decides). */
+export function macAllows(profile: string, operation: string, path: string, folder = false): boolean {
   let allowed = false;
   for (const read of parse(profile)) {
     // (if (defined? 'operation) rule): a rule for a macOS that knows the operation.
@@ -77,7 +79,7 @@ export function macAllows(profile: string, operation: string, path: string): boo
     const operations = rule.slice(1).filter((term): term is string => typeof term === "string");
     const filters = rule.slice(1).filter(term => typeof term !== "string");
     if (!operations.some(name => covers(name, operation))) continue;
-    if (filters.length === 0 || filters.some(filter => matches(filter, path))) allowed = rule[0] === "allow";
+    if (filters.length === 0 || filters.some(filter => matches(filter, path, folder))) allowed = rule[0] === "allow";
   }
   return allowed;
 }

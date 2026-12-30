@@ -144,6 +144,29 @@ describe("Settings > Market opened on an old failure of the job room", () => {
     expect(lines).toEqual(["market: checking the job room again, as its last failure is old", line]);
   });
 
+  it("shows a launcher failure when the check could not save a result", async () => {
+    const { host, rooms, lines, keep } = market();
+    keep(14 * 60 * MINUTE, { ok: false, said: LOGIN });
+    writeFileSync(join(rooms, "check.mjs"), 'console.error("Error: ENOSPC: /Users/alex sk-sample Write a poem"); process.exitCode = 1;');
+    host.recheckRoom();
+    expect(await waitFor(() => !host.checkingRoom)).toBe(true);
+    const why = "The job room ran out of disk space (ENOSPC).";
+    expect(lines.at(-1)).toBe("market: the job room did not pass its check: " + why);
+    expect(host.earningState().jobFailure).toBe(why);
+  });
+
+  it("logs an unknown reason even when the new result kept only the fixed sentence", async () => {
+    const { host, rooms, lines, keep } = market();
+    const fixed = "The job room failed its self-test. The app log has the reason.";
+    keep(14 * 60 * MINUTE, { ok: false, said: LOGIN });
+    writeFileSync(join(rooms, "check.mjs"), 'console.log(JSON.stringify({ok:false, failure:"New failure in /Users/alex/bin"})); process.exitCode = 1;');
+    host.recheckRoom();
+    keep(0, { ok: false, said: fixed });
+    expect(await waitFor(() => !host.checkingRoom)).toBe(true);
+    expect(lines.at(-1)).toBe("market: the job room did not pass its check: " + fixed + " New failure in ~/bin");
+    expect(host.earningState().jobFailure).toBe(fixed);
+  });
+
   it("runs one check at a time, and none again for what it just found", async () => {
     const { host, keep, runs, end } = market();
     keep(14 * 60 * MINUTE, { ok: false, said: LOGIN });

@@ -45,7 +45,7 @@ import { AGENT_OWN_VARIABLES, AGENT_PREFIXES, AGENT_SESSION_PREFIXES, AGENT_SESS
 import { HARNESSES, dshSystemEnv, type HarnessId } from "./harnesses.js";
 import { outsideWorktreesFolder, privateChatsRoot } from "./privateChats.js";
 import {
-  HISTORIES, LINUX_PACKAGE_FOLDERS, LINUX_START_FOLDERS, MAC_PRODUCTS, PRIVATE_LINUX_NAMES, PRIVATE_MAC_PATTERNS, PRIVATE_PLACES, regexText, START_PLACES,
+  HISTORIES, LINUX_PACKAGE_FOLDERS, LINUX_START_FOLDERS, MAC_PRODUCTS, MAC_TOOL_FOLDERS, PRIVATE_LINUX_NAMES, PRIVATE_MAC_PATTERNS, PRIVATE_PLACES, regexText, START_PLACES,
   WRITTEN_IN_START_PLACES,
 } from "./privatePlaces.js";
 import { jobsFolder, jobWorktreesFolder } from "../delegation/jobWorktree.js";
@@ -123,8 +123,8 @@ export function desktopFolders(appDataPath: string): string[] {
  * home (hermes-agent gateway/control_socket.py); without one of Desktop's own it would be the shared temporary folder,
  * which every other agent's wall reaches.
  */
-export function desktopHermesRuntimeRoot(uid: number): string {
-  return `/private/tmp/agenc-hermes-${uid}`;
+export function desktopHermesRuntimeRoot(uid: number, platform = process.platform): string {
+  return join(platform === "linux" ? "/tmp" : "/private/tmp", `agenc-hermes-${uid}`);
 }
 
 export interface ConfinementPlan {
@@ -151,7 +151,7 @@ export interface ConfinementPlan {
   readonly tempDir?: string;
   /** This run's wall when it differs from the harness's own: "project" for a run that asks no one (Claude Code's bypass). */
   readonly writes?: "everywhere" | "project";
-  /** Hermes Agent run from a home of Desktop's own instead of the person's folders (macOS). */
+  /** Hermes Agent run from a home of Desktop's own instead of the person's folders. */
   readonly privateHome?: PrivateHomeRules;
   readonly uid: number;
 }
@@ -398,6 +398,7 @@ export function deniedPaths(plan: Pick<ConfinementPlan, "harness" | "home" | "us
     ...(plan.worktreesRoot !== undefined ? [plan.worktreesRoot] : []),
     desktopHermesRuntimeRoot(plan.uid ?? process.getuid?.() ?? 0),
     plan.walletSocketDir,
+    join(plan.tempDir ?? tmpdir(), "agenc-market-" + (plan.uid ?? process.getuid?.() ?? 0)),
     standaloneWalletSocketDir(plan.tempDir ?? tmpdir(), plan.uid ?? process.getuid?.() ?? 0),
     coreDaemonFallbackDir(plan.uid ?? process.getuid?.() ?? 0),
     coreSessionTempDir(plan.tempDir ?? tmpdir(), plan.uid ?? process.getuid?.() ?? 0),
@@ -779,8 +780,6 @@ export function bubblewrapCommand(plan: ConfinementPlan, program: { file: string
     devices?: () => readonly string[];
     /** The host's /run; default: read it. */
     runEntries?: () => readonly RunEntry[] } = {}): ConfinedCommand {
-  // Hermes Agent's own homes run on macOS only (privateHermes.ts says so before any launch).
-  if (plan.privateHome !== undefined) throw new Error("Hermes Agent runs in Desktop on macOS for now.");
   const kind = options.exists ?? existingKind;
   const projectOnly = projectOnlyWrites(plan);
   const args: string[] = [
@@ -827,7 +826,7 @@ export function bubblewrapCommand(plan: ConfinementPlan, program: { file: string
     target.push("--bind", path, path);
   };
   if (projectOnly || ["/tmp", runtime, temp].some(root => inside(plan.cwd, root))) bind(plan.cwd);
-  if (projectOnly) {
+  if (projectOnly && !plan.privateHome) {
     // Only what exists can be bound: a file a CLI saves through new siblings (Claude Code's config) stays as it is.
     for (const path of ownWritableFolders(plan)) {
       if (kind(path) !== null) bind(path);
@@ -868,6 +867,19 @@ export function bubblewrapCommand(plan: ConfinementPlan, program: { file: string
       if (written !== folder) args.push("--ro-bind", folder, folder);
       if (written !== null) args.push("--bind", written, written);
     }
+  }
+  // Both the Hermes viewer and its gateway need the same private
+  // socket. Restore only this home and the three read-only install trees
+  // after covering ~/.hermes and the other Desktop homes.
+  if (plan.privateHome) {
+    const { home, runtime, installRead } = plan.privateHome;
+    const roots = ["hermes-agent", "tools", "installs"].map(name => join(canonicalPath(plan.home), ".hermes", name));
+    if (installRead.some(path => !roots.includes(canonicalPath(path))) ||
+        dirname(canonicalPath(home)) !== desktopHermesRoot(canonicalPath(plan.userDataPath)) ||
+        dirname(canonicalPath(runtime)) !== desktopHermesRuntimeRoot(plan.uid, "linux"))
+      throw new Error("Hermes Agent needs its own folders.");
+    for (const path of installRead) args.push("--ro-bind", path, path);
+    for (const path of [home, runtime]) args.push("--bind", path, path);
   }
   // Bound back in after the fresh /tmp: only what this launch needs. The control socket's folder read only, which a
   // connection does not mind: every other chat's connection to Desktop goes through it too.
@@ -966,6 +978,15 @@ export function seatbeltCommand(plan: ConfinementPlan, program: { file: string; 
   const controlRules = control === null || ownFolders.some(own => inside(control, own)) ? [] : [
     `(deny file-write* (subpath ${sbpl(control)}))`, `(allow file-read* (subpath ${sbpl(control)}))`,
     `(allow network-outbound (remote unix-socket (subpath ${sbpl(control)})))`];
+  // Other apps' folders stay whole where they are. This chat's own among them do not: the one it is given back, a home of
+  // its own, and a project the person opened there, unless that is an app's folder itself.
+  const support = join(home, "Library", "Application Support");
+  const project = canonicalPath(plan.cwd);
+  const ownThere = [...back.flatMap(({ written }) => written === null ? [] : [written]),
+    ...(plan.privateHome === undefined ? [] : [plan.privateHome.home, plan.privateHome.runtime].map(path => canonicalPath(path))),
+    ...(project !== support && inside(project, support) && dirname(project) !== support ? [project] : [])];
+  const wholeFolders = (areas: readonly string[], but: readonly string[]): string => `(require-all (vnode-type DIRECTORY) (require-any ` +
+    `${areas.map(area => `(subpath ${sbpl(area)})`).join(" ")})${[...new Set(but)].map(own => ` (require-not (subpath ${sbpl(own)}))`).join("")})`;
   const prefixes = (HARNESSES[plan.harness].projectWallWrites?.prefixes ?? []).map(own => ` (prefix ${sbpl(canonicalPath(join(plan.home, own)))})`);
   const profile = [
     "(version 1)",
@@ -1004,11 +1025,15 @@ export function seatbeltCommand(plan: ConfinementPlan, program: { file: string; 
       ])]),
     // Without this a walled program that may write there gives a denied folder another path (Core's sandbox has the same
     // rule). An app's web sessions have no path of their own above: its folder under Application Support stays in place, and
-    // so does each IDE's.
+    // so does each IDE's, there and in Caches.
     "; Nor rename or remove a folder that holds one of them, which would give what is in it a path no rule names.",
     `(deny file-write-unlink${foldersHolding([wallFile, ...unwritten]).concat(holding).filter((folder, at, all) => all.indexOf(folder) === at)
       .map(folder => ` (literal ${sbpl(folder)})`).join("")})`,
-    ...["[^/]+", MAC_PRODUCTS].map(name => `(deny file-write-unlink (regex ${sbplRegex(`^${regexText(join(home, "Library", "Application Support"))}/${name}$`)}))`),
+    ...["Application Support/[^/]+", `Application Support/${MAC_PRODUCTS}`, `Caches/${MAC_PRODUCTS}`, "Caches/(JetBrains|Google)"]
+      .map(name => `(deny file-write-unlink (regex ${sbplRegex(`^${regexText(join(home, "Library"))}/${name}$`)}))`),
+    // What is private by its name is so where it lies, so the folders around it stay there too, whatever they are called.
+    "; Nor a folder further down in Application Support, but for this chat's own and those of developer tools (privatePlaces.ts).",
+    `(deny file-write-unlink ${wholeFolders([support, join(home, "Library", "HTTPStorages")], [...MAC_TOOL_FOLDERS.map(name => join(support, name)), ...ownThere])})`,
     // Operations of their own, not part of reading or writing; asked for by name so that a macOS without one still starts.
     "; Nor link to a closed file, or copy it or a folder that holds one without reading it (copy-on-write).",
     ...["file-link", "file-clone"].flatMap(operation => {
@@ -1017,6 +1042,9 @@ export function seatbeltCommand(plan: ConfinementPlan, program: { file: string; 
       return Array.from({ length: Math.ceil(places.length / 100) }, (_, part) =>
         `(if (defined? '${operation}) (deny ${operation} ${places.slice(part * 100, (part + 1) * 100).join("\n  ")}))`);
     }),
+    "; Nor a whole folder of an app at once. Its files one by one, and a folder copied file by file, as before.",
+    ...["file-link", "file-clone"].map(operation =>
+      `(if (defined? '${operation}) (deny ${operation} ${wholeFolders([...new Set(PRIVATE_MAC_PATTERNS.map(({ folder }) => join(home, folder)))], ownThere)}))`),
     // A file rule does not stop connect(): a socket inside a denied folder still answered a walled program (measured on
     // macOS 27.2). Core's daemon in ~/.agenc takes any program of the same user as its owner, the wallet's is here too.
     "; Nor connect to a socket in any of them: the wallet's, Core's daemon, an agent of the person's (gpg, Docker).",

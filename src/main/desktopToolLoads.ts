@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { dirname } from "node:path";
 import { DELEGATE_TOOL_NAMES } from "./delegation/delegateTools.js";
 import { MARKET_TOOL_NAMES } from "./market/marketTools.js";
+import { MESSAGE_TOOL_NAMES } from "./messageToolNames.js";
 
 /**
  * The Desktop tools each chat has loaded, kept across app runs.
@@ -41,7 +42,7 @@ export const DESKTOP_TOOL_NAMES: readonly string[] = [
   ...["list", "open", "read", "run", "type", "close"].map(name => `terminal_${name}`),
   ...["state", "settings_update", "settings_open", "session_open", "session_update", "project_select", "window_state", "window", "routines_open"].map(name => `desktop_${name}`),
   ...["list", "get", "create", "update", "delete", "run", "runs", "cancel"].map(name => `desktop_routine_${name}`),
-  ...MARKET_TOOL_NAMES, ...DELEGATE_TOOL_NAMES,
+  ...MARKET_TOOL_NAMES, ...DELEGATE_TOOL_NAMES, ...MESSAGE_TOOL_NAMES,
 ];
 /** A group as Core reads one: at least three characters before the star. */
 const GROUP = /^([A-Za-z][A-Za-z0-9_-]{2,})\*$/u;

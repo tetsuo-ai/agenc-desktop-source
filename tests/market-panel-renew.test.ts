@@ -280,7 +280,8 @@ it.each(["USDC post", "SOL post", "USDC hire"])("keeps the %s draft through a bu
   const currency = 'select[aria-label="Currency"]';
   const reward = usdc ? 'input[aria-label="Reward in USDC"]' : 'input[inputmode="decimal"]';
   if (!hire) {
-    if (usdc) await enter(currency, "USDC");
+    expect(view.querySelector('input[aria-label="Reward in USDC"]')?.value).toBe("2.00");
+    if (!usdc) await enter(currency, "SOL");
     await enter(reward, "1.20");
   }
   await draw(true);

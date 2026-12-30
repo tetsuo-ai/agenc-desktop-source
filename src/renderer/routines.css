@@ -45,6 +45,8 @@ html:root .routines-workspace :is(button, input[type="checkbox"]):focus-visible 
 .routine-local-notice { display: flex; align-items: center; gap: 7px; padding: 9px 11px; margin-bottom: 26px; border-radius: 5px; background: var(--section); color: var(--text-secondary); font-size: 12px; }
 .routine-local-notice svg { flex: 0 0 auto; }
 .routine-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* The first field stands as far from the sentence above it as from the next field. */
+.routine-note + .routine-fields { margin-top: 18px; }
 .routine-field { display: block; margin: 0 0 18px; color: var(--text-secondary); font-size: 12px; }
 .routines-workspace .routine-field > input { padding: 5px 9px; }
 .routine-field > input, .routine-field > .routine-composer { display: block; margin-top: 6px; }

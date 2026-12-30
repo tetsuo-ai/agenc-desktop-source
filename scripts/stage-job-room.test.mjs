@@ -183,16 +183,15 @@ test("every Mac release target prepares the job room before it builds", () => {
   }
 });
 
-test("the signed build leaves vfkit's own signature alone, and nothing else", () => {
+test("the signed build leaves the signatures of vfkit and Tor alone, and nothing else", () => {
   const config = readFileSync(join(repo, "electron-builder.yml"), "utf8");
   const block = config.slice(config.indexOf("\nmac:\n"), config.indexOf("\ndmg:\n"));
   const ignored = [...block.matchAll(/^    - "(.+)"$/gm)].map((match) => match[1]);
-  assert.deepEqual(ignored, ["/Contents/Resources/agenc-wallet/vfkit$"]);
-  const rule = new RegExp(ignored[0]);
-  assert.ok(rule.test("/build/mac-arm64/AgenC.app/Contents/Resources/agenc-wallet/vfkit"));
-  for (const other of ["vfkit-LICENSE.txt", "job-room.mjs", "service.mjs"]) {
-    assert.equal(rule.test(`/build/mac-arm64/AgenC.app/Contents/Resources/agenc-wallet/${other}`), false, other);
-  }
+  assert.deepEqual(ignored, ["/Contents/Resources/agenc-wallet/vfkit$", "/Contents/Resources/agenc-tor/"]);
+  const rules = ignored.map((rule) => new RegExp(rule));
+  const left = (file) => rules.some((rule) => rule.test(`/build/mac-arm64/AgenC.app/Contents/Resources/${file}`));
+  for (const kept of ["agenc-wallet/vfkit", "agenc-tor/tor", "agenc-tor/libevent-2.1.7.dylib"]) assert.ok(left(kept), kept);
+  for (const other of ["agenc-wallet/vfkit-LICENSE.txt", "agenc-wallet/job-room.mjs", "agenc-wallet/service.mjs", "agenc-messages/arc"]) assert.equal(left(other), false, other);
 });
 
 test("a program built with the ChatGPT plan off is staged only for a test build, beside an app built the same way", (t) => {

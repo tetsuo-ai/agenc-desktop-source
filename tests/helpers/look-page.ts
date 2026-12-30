@@ -44,7 +44,7 @@ export async function measureInLook<T>(fixture: string, themes: Readonly<Record<
         ${fixture}
       `, resolveDir: repo, loader: "jsx", sourcefile: "look-page-fixture.jsx" },
       bundle: true, platform: "browser", format: "iife", outfile: join(directory, "page.js"), logLevel: "silent",
-      loader: { ".woff2": "dataurl", ".woff": "dataurl", ".ttf": "dataurl", ".svg": "dataurl", ".png": "dataurl" },
+      loader: { ".worklet.js": "file", ".woff2": "dataurl", ".woff": "dataurl", ".ttf": "dataurl", ".svg": "dataurl", ".png": "dataurl" },
     });
     await writeFile(join(directory, "index.html"), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="page.css"></head><body><div id="root"></div><script src="page.js"></script></body></html>');
     await writeFile(join(directory, "main.cjs"), String.raw`

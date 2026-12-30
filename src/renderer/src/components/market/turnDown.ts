@@ -15,6 +15,7 @@
  */
 
 import { formatWait } from "../../../../vendor/agenc-wallet/format.js";
+import type { ReviewRecord } from "../../../../vendor/agenc-wallet/reviews.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { autoTurnedDownText } from "../../../../shared/deliveryUnread.js";
 import { MarketError, marketDollars, marketMessage } from "../../market.js";
@@ -163,6 +164,23 @@ export function turnDownFacts(job: JobView, now: number): readonly (readonly [st
 /** "the price", or "the reward" of a request the person posted. */
 function what(job: JobView): "price" | "reward" {
   return job.role === "buying" && job.kind === "request" ? "reward" : "price";
+}
+
+/**
+ * The buyer's turn-down as its review record has it. The wallet looks at a turned-down job only every 15 minutes, so
+ * the opened card has the provider's dispute long before the jobs list. Words only, the wallet's own for a dispute.
+ */
+export function disputedView(job: JobView, record: ReviewRecord | null | undefined, now: number): JobView {
+  const turnDown = job.status === "in_review" ? (job.turnDown ?? null) : null;
+  const last = record?.entries.at(-1);
+  if (job.role !== "buying" || turnDown === null || !turnDown.disputable || turnDown.disputed || last?.action !== "dispute") return job;
+  const ends = last.deadline === null ? "" : ` The reviewers' time to rule ends ${formatWait(last.deadline, now)}.`;
+  return {
+    ...job,
+    statusText: `Your turn-down was disputed.${ends} If they rule for you, the ${what(job)} comes back with the bond. If nobody rules, the ${what(job)} comes back.`,
+    reviewEndsAt: last.deadline,
+    turnDown: { ...turnDown, disputed: true, bond: last.bond ?? turnDown.bond },
+  };
 }
 
 /** The first turn-down or cancel of the money that pays starts its record: the sentence that says so, or null. */

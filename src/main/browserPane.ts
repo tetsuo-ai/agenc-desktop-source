@@ -567,11 +567,10 @@ function resolveTarget(url: string): string {
     return input;
   }
   const host = input.split(/[/?#]/)[0] ?? "";
-  const looksLikeHost =
-    !/\s/.test(input) &&
-    // A dotted name, an explicit port (localhost:3000), or bare localhost.
-    (host.includes(".") || /:\d+$/.test(host) || host === "localhost");
-  if (looksLikeHost) return `https://${input}`;
+  // A server on this computer rarely speaks https.
+  const here = /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?::\d+)?$/i.test(host);
+  const looksLikeHost = !/\s/.test(input) && (here || host.includes(".") || /:\d+$/.test(host));
+  if (looksLikeHost) return `${here ? "http" : "https"}://${input}`;
   return `https://duckduckgo.com/?q=${encodeURIComponent(input)}`;
 }
 

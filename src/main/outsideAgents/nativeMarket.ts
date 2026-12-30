@@ -31,6 +31,7 @@ export function nativeMarketConfig(
   const binding = server.marketOnlyBinding({
     label: "AgenC chat",
     nativeSession: id,
+    nativeChat: session,
     market: { agentConnection: () => host.agentConnection(project) },
   });
   const folder = join(directory, "native-market");

@@ -1,6 +1,6 @@
 "use strict";
 
-const { readFileSync, statSync } = require("node:fs");
+const { existsSync, readFileSync, statSync } = require("node:fs");
 const { isDeepStrictEqual } = require("node:util");
 const { basename, join, resolve } = require("node:path");
 const { isPublicSource } = require("./public-source.cjs");
@@ -102,6 +102,15 @@ module.exports = async function stagePrivateCoreAfterPack(context) {
   });
   // A download-page target has no updater YAML but still checks its feed.
   console.log(`[desktop-update] ${target}: ${updateChannel.summary}`);
+  // The update hook above recognizes only the isolated directory pilot.
+  const resources = resourcesDirectory(context);
+  let messages;
+  if (!existsSync(join(resources, "app.asar.unpacked/out/main/messages-assets/arc"))) {
+    const { messagesTarget, stagePackagedMessages } = await import("./stage-messages-helper.mjs");
+    messages = { projectRoot, resourcesDirectory: resources, target: messagesTarget(context),
+      identity: context.packager.config.mac?.identity || context.packager.config.forceCodeSigning };
+    await stagePackagedMessages(messages);
+  }
   const runtime = await import("./stage-private-core-runtime.mjs");
   const release = await import("./fetch-private-core-runtime.mjs");
   const node = await import("./private-core-node.mjs");
@@ -208,7 +217,7 @@ module.exports = async function stagePrivateCoreAfterPack(context) {
     // Whisper stays optional: the app reports the engine as unavailable and
     // an operator can still point AGENC_WHISPER_CLI at a local whisper.cpp.
     console.log(`[whisper-engine] no bundled engine for ${target}; Whisper stays optional`);
-    return { checkFuses };
+    return { checkFuses, messages };
   }
   await whisper.stageWhisperEngine({
     artifactsDirectory: resolve(process.env.AGENC_WHISPER_ENGINE_ARTIFACTS_DIR ||
@@ -218,7 +227,7 @@ module.exports = async function stagePrivateCoreAfterPack(context) {
     arch,
   });
   console.log(`[whisper-engine] staged bundled engine for ${platform}-${arch}`);
-  return { checkFuses };
+  return { checkFuses, messages };
 };
 module.exports.checkPackedEdition = checkPackedEdition;
 module.exports.setPackedFuses = setPackedFuses;

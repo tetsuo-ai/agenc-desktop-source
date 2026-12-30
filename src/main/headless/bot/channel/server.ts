@@ -10,7 +10,7 @@ export interface Caller { readonly id: number; readonly role: ClientRole; readon
 export type Handle = (caller: Caller, method: ChannelMethod, params: Record<string, unknown>) => Promise<unknown>;
 
 /** A connector passes on what a chat asks. It never gets further than this. */
-const FOR_CONNECTORS: readonly ChannelMethod[] = ["status", "tool.call", "news", "notice.shown"];
+const FOR_CONNECTORS: readonly ChannelMethod[] = ["status", "tool.call", "news", "notice.shown", "money.ready"];
 const FOR_COMMANDS: readonly ChannelMethod[] = ["status", "stop", "limits.off", "limits.get", "events.since"];
 
 export function allowed(role: ClientRole, method: string): boolean {

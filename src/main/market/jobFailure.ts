@@ -10,6 +10,8 @@
 import { lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, closeSync, fstatSync, constants } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
+import { cleanFailureLine } from "../logRedaction.js";
+import { isProbeSentence } from "./roomCheckWords.js";
 import { repositoryUnread } from "./jobRoom/repository.js";
 import { CHOOSE_MODEL_AGAIN, CODEX_PLAN_PAID_JOBS, CODEX_PLAN_UNAVAILABLE, isRoomLoginLine, paidJobsOff, roomLoginWords, type PaidRoomAgent } from "../../shared/paidAgent.js";
 
@@ -17,7 +19,7 @@ import { CHOOSE_MODEL_AGAIN, CODEX_PLAN_PAID_JOBS, CODEX_PLAN_UNAVAILABLE, isRoo
 export const JOB_FAILURE_SUFFIX = ".last-failure";
 /** The most lines kept, and the most characters of one. */
 export const JOB_FAILURE_LINES = 20;
-export const JOB_FAILURE_LINE_CHARS = 300;
+export { cleanFailureLine, JOB_FAILURE_LINE_CHARS } from "../logRedaction.js";
 
 /** How the job program begins its line for a job it did not deliver (jobRoom/main.ts), which Desktop reads. */
 export const NO_DELIVERY = "job-room: no delivery: ";
@@ -84,12 +86,6 @@ export const ORDER_INPUT_JOB_FAILURE = "something that the order names could not
 export function stoppedJobLine(line: string): { readonly agent: string; readonly task: string } | null {
   const said = /^(?:\S+ )?earn ([A-Za-z0-9_-]{1,80}): (?:gave up ([1-9A-HJ-NP-Za-km-z]{32,44})|kept ([1-9A-HJ-NP-Za-km-z]{32,44}) for the owner) \(attempts\)/.exec(line);
   return said === null ? null : { agent: said[1]!, task: (said[2] ?? said[3])! };
-}
-
-/** One line as it may reach a log: no control characters or escapes, bounded. */
-export function cleanFailureLine(line: string): string {
-  // eslint-disable-next-line no-control-regex
-  return line.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, JOB_FAILURE_LINE_CHARS);
 }
 
 /** The last lines of `text` worth keeping, cleaned. */
@@ -313,7 +309,7 @@ export function plainJobFailure(lines: readonly string[], name: (provider: strin
   for (const line of lines) {
     const login = /^job-room: no delivery: (.{1,300})$/.exec(line)?.[1];
     if (login === undefined) continue;
-    if (isRoomLoginLine(login)) return login;
+    if (isRoomLoginLine(login) || isProbeSentence(login)) return login;
     const agent = previousSignInAgents.get(login);
     if (agent !== undefined) return roomLoginWords({ code: "sign-in", agent });
   }

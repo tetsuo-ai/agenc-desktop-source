@@ -91,6 +91,8 @@ export class MiniNode extends MiniEventTarget {
   removeChild<T extends MiniNode>(child: T): T {
     const index = this.childNodes.indexOf(child);
     if (index < 0) throw new Error("removeChild: not a child");
+    const doc = this.ownerDocument;
+    if (doc && child.contains(doc.activeElement)) doc.activeElement = doc.body;
     this.childNodes.splice(index, 1);
     child.parentNode = null;
     return child;
@@ -168,6 +170,10 @@ export class MiniElement extends MiniNode {
 
   focus(): void { if (this.ownerDocument !== null) this.ownerDocument.activeElement = this; }
   blur(): void { if (this.ownerDocument?.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
+  get open(): boolean { return this.hasAttribute("open"); }
+  set open(value: boolean) { if (value) this.setAttribute("open", ""); else this.removeAttribute("open"); }
+  showModal(): void { this.setAttribute("open", ""); }
+  close(): void { this.removeAttribute("open"); }
   /** A text field's selection: there is none to see here. */
   select(): void {}
   getBoundingClientRect(): typeof emptyRect { return emptyRect; }
@@ -192,7 +198,9 @@ export class MiniElement extends MiniNode {
 function selectorMatches(element: MiniElement, selector: string): boolean {
   const pattern = /^([a-z0-9-]*)((?:\.[\w-]+)*)((?:\[[\w-]+(?:="[^"]*")?\])*)$/iu;
   return selector.split(",").some(part => {
-    const match = pattern.exec(part.trim());
+    const enabled = part.trim().endsWith(":not(:disabled)");
+    if (enabled && element.hasAttribute("disabled")) return false;
+    const match = pattern.exec(part.trim().replace(/:not\(:disabled\)$/, ""));
     if (match === null) throw new Error(`mini-dom cannot match the selector ${part}`);
     const [, tag = "", classes = "", attributes = ""] = match;
     if (tag !== "" && element.localName !== tag.toLowerCase()) return false;

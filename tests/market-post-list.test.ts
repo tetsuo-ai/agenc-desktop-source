@@ -128,7 +128,7 @@ async function setup(fake = fakeWallet()) {
     const render = async (walletScope = scope, shown = true) => {
       await act(async () => root.render(createElement(MarketHire, {
         key: walletScope, walletScope, shown, offline: fake.balance.offline, rpcBusy: fake.wallet.balance.rpcBusy, usdcEnabled: fake.wallet.balance.usdcEnabled, onHired: vi.fn(), onJobs: jobs, refresh() {}, postCost: null,
-        agents: [], chatAgentId: null,
+        main: { ...fake.balance.main, spent: sol(0n) }, agents: [], chatAgentId: null,
         search: { services: [], query: "", filters: {}, fee: null, error: null, hold() {}, readAt: null, total: 0, nextOffset: 0,
           loading: false, loadingMore: false, pending: false, recordsUnavailable: false, setFilters() {}, setQuery() {}, reload() {}, more() {}, refreshShown() {}, refreshNow() {}, attend() {} },
       })));
@@ -150,7 +150,8 @@ async function setup(fake = fakeWallet()) {
     const fill = async (name: string, amount = "1.00", token = true) => {
       await start();
       await enter(brief(), name);
-      if (token) await enter(field("Currency"), "USDC");
+      const currency = token ? "USDC" : "SOL";
+      if (field("Currency")?.value !== currency) await enter(field("Currency"), currency);
       await enter(token ? field("Reward in USDC") : box.querySelector(".market-dollar")!.querySelector("input")!, amount);
       await tick();
     };
@@ -164,6 +165,82 @@ async function setup(fake = fakeWallet()) {
   }
   return { ...fake, dom, view, jobs, ...await view() };
 }
+
+it("starts each request in USDC, shows the exact shortfall and edits a saved SOL row in dollars", async () => {
+  const f = await setup();
+  f.balance.main.usdcBalance = usdc("0");
+  await f.render();
+  await f.start();
+  expect(f.field("Currency").value).toBe("USDC");
+  expect(f.field("Reward in USDC")?.value).toBe("2.00");
+  expect(f.box.textContent).toContain("Add 2.00 USDC to your main balance.");
+  await enter(f.brief(), "Report");
+  await tick();
+  expect(f.quotes.at(-1)?.reward).toEqual({ mint: USDC_MINT, decimals: 6, units: "2000000" });
+  expect(f.decisions).toEqual([]);
+  await enter(f.field("Currency"), "SOL");
+  const dollars = () => f.box.querySelector(".market-dollar")!.querySelector("input")!;
+  expect(dollars().value).toBe("");
+  await enter(dollars(), "3.25");
+  await tick();
+  await click(f.button("Add to list"));
+  expect(f.field("Currency").value).toBe("USDC");
+  await click(f.button("Edit"));
+  expect(f.field("Currency").value).toBe("SOL");
+  expect(dollars().value).toBe("3.25");
+  await tick();
+  expect(f.quotes.at(-1)?.reward).toEqual({ usdCents: 325 });
+});
+
+it("follows late availability until the first edit, even if the person clears it", async () => {
+  const f = await setup();
+  const available = async (enabled: boolean) => {
+    f.balance.usdcEnabled = enabled;
+    await f.render();
+  };
+  await available(false);
+  await f.start();
+  const dollars = () => f.box.querySelector(".market-dollar")!.querySelector("input")!;
+  expect(dollars().value).toBe("");
+  expect(f.field("Currency")).toBeNull();
+  expect(f.box.querySelector(".market-post")!.textContent).not.toContain("USDC");
+  await available(true);
+  expect(f.field("Reward in USDC")?.value).toBe("2.00");
+  await available(false);
+  expect(disk.books.get(scope)?.drafts.post).toBeUndefined();
+  await enter(f.brief(), "a");
+  await enter(f.brief(), "");
+  await available(true);
+  expect(f.field("Currency").value).toBe("SOL");
+  await enter(dollars(), "4");
+  await f.leave();
+  await f.render();
+  await f.start();
+  expect(f.field("Currency").value).toBe("SOL");
+  expect(dollars().value).toBe("4");
+});
+
+it("switches openly to SOL for a contest and drops the previous reward and quote", async () => {
+  const f = await setup();
+  await f.fill("A contest", "4.50");
+  expect(f.field("Who is paid").hasAttribute("disabled")).toBe(false);
+  await enter(f.field("Who is paid"), "3");
+  expect(f.field("Currency").value).toBe("SOL");
+  expect(f.field("Currency").hasAttribute("disabled")).toBe(true);
+  expect(f.box.textContent).toContain("Contests use SOL. Enter a new reward in dollars.");
+  const dollars = f.box.querySelector(".market-dollar")!.querySelector("input")!;
+  expect(dollars.value).toBe("");
+  await tick();
+  expect(f.quotes).toHaveLength(1);
+  expect(f.box.querySelector(".market-purchase-decision")!.hasAttribute("disabled")).toBe(true);
+  await enter(dollars, "2");
+  await tick();
+  expect(f.quotes.at(-1)).toMatchObject({ reward: { usdCents: 200 }, contestEntries: 3 });
+  await enter(f.field("Who is paid"), "1");
+  expect(f.field("Currency").value).toBe("SOL");
+  expect(dollars.value).toBe("2");
+  expect(f.decisions).toEqual([]);
+});
 
 it("moves just the quoted draft, restores every setting on Edit and removes without posting", async () => {
   const f = await setup();
@@ -1453,4 +1530,112 @@ it("accepts a matching late Check result after releasing the list", async () => 
   expect(disk.books.get(scope)?.posts?.pending).toBeUndefined();
   expect(f.box.textContent).not.toContain("Check result");
   expect(f.decisions).toEqual(["purchase-2"]);
+});
+
+const warnings = (list: MiniElement) => [...list.querySelectorAll("li")].map(row => ({
+  title: row.querySelector("strong")?.textContent ?? "",
+  warned: [...row.querySelectorAll(".market-warn")].some(node => node.textContent === "Repeated title"),
+}));
+
+it("flags both waiting rows whose trimmed titles match, ignoring case, and still allows posting", async () => {
+  const f = await setup();
+  await f.add("Build a map", "1.00");
+  await f.add("  build A MAP  ", "2.00");
+  await f.add("Write notes", "3.00");
+  const shown = warnings(f.list());
+  expect(shown.map(item => item.warned)).toEqual([true, true, false]);
+  expect(f.list().querySelectorAll("strong").map(title => title.textContent)).toEqual(["Build a map", "build A MAP", "Write notes"]);
+  expect(f.list().textContent).toContain("1.00 USDC");
+  expect(f.list().textContent).toContain("2.00 USDC");
+  expect(f.list().textContent).toContain("3.00 USDC");
+  expect(f.button("Edit").hasAttribute("disabled")).toBe(false);
+  expect(f.button("Remove").hasAttribute("disabled")).toBe(false);
+  const post = f.button("Post all 3");
+  expect(post.hasAttribute("disabled")).toBe(false);
+  expect(f.decisions).toEqual([]);
+});
+
+it("leaves different titles unmarked when only their shortened display prefix matches", async () => {
+  const f = await setup();
+  const prefix = "Shared visible prefix " + "x".repeat(110);
+  await f.add(prefix + " alpha");
+  await f.add(prefix + " beta");
+  const titles = f.list().querySelectorAll("strong").map(title => title.textContent);
+  expect(titles[0]).toBe(titles[1]);
+  expect(titles[0]?.endsWith("…")).toBe(true);
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([false, false]);
+  await f.add(prefix + " ALPHA");
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([true, false, true]);
+});
+
+it("recomputes the warning when a repeated request is edited or removed", async () => {
+  const f = await setup();
+  await f.add("Twin request");
+  await f.add("twin request");
+  await f.add("Unique request");
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([true, true, false]);
+  await click(f.button("Remove", 1));
+  expect(warnings(f.list()).map(item => item.title)).toEqual(["Twin request", "Unique request"]);
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([false, false]);
+
+  await f.add("TWIN REQUEST");
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([true, false, true]);
+  await click(f.button("Edit", 0));
+  expect(warnings(f.list()).map(item => item.title)).toEqual(["Unique request", "TWIN REQUEST"]);
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([false, false]);
+  await enter(f.brief(), "Unique request");
+  await tick();
+  await click(f.button("Add to list"));
+  const afterEdit = warnings(f.list());
+  expect(afterEdit.map(item => item.title).sort()).toEqual(["TWIN REQUEST", "Unique request", "Unique request"]);
+  expect(afterEdit.filter(item => item.title === "Unique request").every(item => item.warned)).toBe(true);
+  expect(afterEdit.find(item => item.title === "TWIN REQUEST")?.warned).toBe(false);
+});
+
+it("does not flag a waiting request that only matches a posted row", async () => {
+  const f = await setup();
+  await f.add("Posted twin");
+  await f.add("posted twin");
+  expect(warnings(f.list()).map(item => item.warned)).toEqual([true, true]);
+  await click(f.button("Post all 2"));
+  expect(f.posted()).toMatch(/requests? (?:is|are) posted/);
+  await f.add("Posted twin");
+  const list = f.list();
+  expect(warnings(list).some(item => item.warned)).toBe(false);
+  expect(f.decisions).toHaveLength(2);
+});
+
+it("previews public text locally and keeps private inputs, the draft and the quoted purchase separate", async () => {
+  const f = await setup();
+  const request = "  Email pat@example.test about /Users/pat/demo.txt  ";
+  await f.fill(request, "1.00");
+  const checks = f.box.querySelectorAll("textarea")[1]!;
+  await enter(checks, "See /home/lee/report.txt\nUse headings");
+  const picker = f.field("Add private files");
+  Object.assign(picker, { files: [new File(["hidden@example.test"], "private.csv")] });
+  await act(async () => { picker.dispatchEvent(new MiniEvent("change")); });
+  await tick();
+  const calls = f.call.mock.calls.length;
+  const before = JSON.stringify(disk.books.get(scope));
+  await click(f.button("Preview public request"));
+  const preview = () => f.box.querySelector(".market-privacy-preview");
+  expect(preview()!.querySelectorAll("mark").map(mark => mark.textContent)).toEqual([
+    "pat@example.test", "/Users/pat/demo.txt", "/home/lee/report.txt",
+  ]);
+  expect(preview()!.textContent).not.toMatch(/hidden@|private.csv/);
+  expect(preview()!.textContent).toContain("Use headings");
+  await click(f.button("Return to edit"));
+  expect(preview()).toBeNull();
+  expect(f.brief().value).toBe(request);
+  expect(checks.value).toBe("See /home/lee/report.txt\nUse headings");
+  expect(f.call.mock.calls).toHaveLength(calls);
+  expect(JSON.stringify(disk.books.get(scope))).toBe(before);
+  await enter(f.brief(), "Prepare a report");
+  await enter(checks, "Use headings");
+  await tick();
+  await click(f.button("Preview public request"));
+  expect(preview()!.querySelectorAll("mark")).toHaveLength(0);
+  expect(preview()!.textContent).toContain("Prepare a report");
+  expect(f.quotes.at(-1)).toMatchObject({ request: "Prepare a report", acceptance: ["Use headings"] });
+  expect(f.decisions).toEqual([]);
 });

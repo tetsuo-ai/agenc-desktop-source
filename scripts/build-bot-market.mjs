@@ -6,10 +6,12 @@
  *   agenc-market.mjs   connector, background part and owner's screen (src/main/headless/bot/main.ts)
  *   setup.mjs          --check, update and remove (src/main/headless/bot/package/main.ts)
  *   service.mjs        the wallet service with the worker inside, the build packaging/wallet-service.json pins
+ *   agenc-messages/    only for builds that explicitly ship the Grok chat helper
  *   README.md, legal/, components.cdx.json, build.json, SHA256SUMS
  *
  * It needs AGENC_PROTOCOL_DIR at the pinned agenc-protocol commit with its packages built, and
- * vendor/agenc-wallet-service.mjs (`npm run vendor:wallet:service`). A release is only built from
+ * vendor/agenc-wallet-service.mjs (`npm run vendor:wallet:service`) and, only with chat enabled,
+ * the pinned files in vendor/messages/linux-x64. A release is only built from
  * origin/main with an approved wallet pin. The same sources give the same bytes.
  *
  *   node scripts/build-bot-market.mjs                 the release archive, its checksum and its channel file
@@ -36,6 +38,9 @@ import { readDesktopUpdateSource } from "./desktop-update-source.mjs";
 import { planPaidJobsOn } from "./plan-paid-jobs.mjs";
 import { readWalletServicePin, sha256, verifyWalletService } from "./stage-wallet-service.mjs";
 import { guide } from "./bot-guide.mjs";
+import { FILES as MESSAGE_FILES, TARGET } from "../packaging/bot/messages.mjs";
+import { grokTexts, grokEnabled, grokFiles, grokInstaller, grokRelease } from "./bot-messages.mjs";
+import { checkGrokConnectorInputs, checkGrokFile, checkHeadlessInputs } from "./exclude-headless-messages.mjs";
 import { collectPackages, OWN_FILES, renderThirdPartyLicenses } from "./write-legal-notices.mjs";
 
 const PRODUCT = "AgenC Market for Grok Bot";
@@ -61,6 +66,9 @@ const version = count === undefined ? manifest.version : `${manifest.version}-pr
 const pin = readWalletServicePin(cwd);
 if (!preview && !pin.ship) throw Error("Review and approve the pinned service before releasing.");
 const service = verifyWalletService({ projectRoot: cwd, pin });
+const messages = grokEnabled(cwd) ? grokRelease(cwd) : null;
+const texts = grokTexts(!!messages);
+const helper = messages ? grokFiles(messages) : {};
 if (git(protocol, "rev-parse", "HEAD") !== pin.source.commit || git(protocol, "status", "--porcelain"))
   throw Error("The wallet's source must be the clean, pinned protocol commit.");
 const source = { desktop: git(cwd, "rev-parse", "HEAD"), protocol: pin.source.commit, revision: pin.surfaceRevision };
@@ -77,10 +85,11 @@ const PRIVATE = /(?:^|\/)(?:tools|tests?|tests-e2e|testing|testing-assets|fixtur
 const OF_OTHERS = /^src\/(?:vendor\/(?!agenc-wallet\/)|main\/third-party\/)/;
 
 /** One program from its entry, with the files that are really in it. */
-async function bundle(options) {
+async function bundle(options, checkInputs = checkHeadlessInputs) {
   const { outputFiles, metafile } = await build({ bundle: true, format: "esm", platform: "node", metafile: true, write: false, logLevel: "warning",
     logOverride: { "ignored-bare-import": "silent" }, ...options });
   const [output] = Object.values(metafile.outputs);
+  checkInputs(metafile.inputs);
   const root = options.absWorkingDir;
   const inputs = Object.keys(output.inputs).filter(name => output.inputs[name].bytesInOutput > 0).map(name => resolve(root, name));
   return { bytes: Buffer.from(outputFiles[0].contents), inputs, imports: [...new Set(output.imports.map(({ path }) => path))].sort() };
@@ -88,17 +97,22 @@ async function bundle(options) {
 const program = (entry, file) => bundle({
   plugins: [{ name: "version", setup(b) {
     b.onLoad({ filter: /package\.json$/ }, ({ path }) => path === join(cwd, "package.json") ? { contents: JSON.stringify({ ...manifest, version }), loader: "json" } : undefined);
-  } }],
+  } }, ...(!messages ? [] : [file === "setup.mjs" ? grokInstaller(cwd) : { name: "grok-messages", setup(b) {
+    b.onLoad({ filter: /messages-helper\.json$/ }, ({ path }) => path === join(cwd, "packaging/messages-helper.json")
+      ? { contents: JSON.stringify({ ship: true, unsigned: { [TARGET]: messages.release.expected } }), loader: "json" } : undefined);
+  } }])],
   absWorkingDir: cwd, entryPoints: [entry], outfile: join(cwd, "out", file), target: "node24", legalComments: "inline", minify: true,
   alias: { "agenc-catalog": join(protocol, "packages/agenc-wallet/src") },
   banner: { js: 'import { createRequire as agencRequire } from "node:module"; const require = agencRequire(import.meta.url);' },
   define: {
     __AGENC_MARKET_VERSION__: JSON.stringify(version), __AGENC_RELEASE_FEED__: JSON.stringify(feed),
+    "import.meta.agencMarketOnly": String(!messages),
+    ...messages && file === "setup.mjs" && { __AGENC_GROK_MESSAGES__: JSON.stringify(messages.pins) },
     __AGENC_CODEX_PLAN_PAID_JOBS__: JSON.stringify(planPaidJobsOn()),
     // Use ws built-in JS paths. The two optional native accelerators are absent from Grok.
     "process.env.WS_NO_BUFFER_UTIL": "true", "process.env.WS_NO_UTF_8_VALIDATE": "true",
   },
-});
+}, messages && file === "agenc-market.mjs" ? checkGrokConnectorInputs : checkHeadlessInputs);
 /** The pinned service again, as scripts/vendor-agenc-wallet.mjs bundles it. Equal bytes prove the list of what is in it. */
 const wallet = await bundle({
   absWorkingDir: protocol, entryPoints: [join(protocol, "packages/agenc-wallet/dist/cli.js")], outfile: join(cwd, "vendor/agenc-wallet-service.mjs"),
@@ -160,8 +174,10 @@ const root = join(temp, FOLDER);
 const name = preview && count === undefined ? botArchiveName(version).replace(".tar.gz", "-preview.tar.gz") : botArchiveName(version);
 try {
   mkdirSync(join(root, "legal"), { recursive: true });
+  if (messages) mkdirSync(join(root, "agenc-messages"), { mode: 0o700 });
   const files = [];
   const put = (file, value, mode = 0o644) => {
+    checkGrokFile(file, value, messages?.pins);
     writeFileSync(join(root, file), value, { flag: "wx", mode });
     chmodSync(join(root, file), mode);
     files.push(file);
@@ -169,8 +185,9 @@ try {
   put("agenc-market", readFileSync(join(cwd, "packaging/bot/agenc-market")), 0o755);
   for (const [file, { bytes }] of Object.entries(programs)) put(file, bytes);
   put("service.mjs", service);
-  put("README.md", guide(readFileSync(join(cwd, "docs/bot/README.md"), "utf8"), count !== undefined));
-  put("legal/NOTICE.txt", readFileSync(join(cwd, "packaging/bot/NOTICE.md")));
+  for (const [file, bytes] of Object.entries(helper)) put(file, bytes, MESSAGE_FILES[file].mode);
+  put("README.md", guide(readFileSync(join(cwd, texts.guide), "utf8"), count !== undefined));
+  put("legal/NOTICE.txt", readFileSync(join(cwd, texts.notice)));
   for (const [file, to] of OWN_FILES) if (to !== "NOTICE.txt") put("legal/" + to, readFileSync(join(cwd, file)));
   for (const folder of own) put(`legal/${basename(folder)}-LICENSE.txt`, readFileSync(join(folder, "LICENSE")));
   put("legal/THIRD-PARTY-LICENSES.txt", renderThirdPartyLicenses(packages, { product: PRODUCT, version }));
@@ -182,6 +199,7 @@ try {
     bomFormat: "CycloneDX", specVersion: "1.6", version: 1,
     metadata: { component: { type: "application", "bom-ref": FOLDER, name: PRODUCT, version, licenses: [{ license: { id: json(join(cwd, "package.json")).license } }] } },
     components: [
+      ...(messages ? [messages.component] : []),
       ...own.map(folder => json(join(folder, "package.json"))).map(({ name, version, license }) =>
         ({ type: "library", "bom-ref": `${name}@${version}`, name, version, licenses: [{ license: { id: license } }],
           externalReferences: [{ type: "vcs", url: `https://github.com/${pin.source.repository}`, comment: pin.source.commit }] })),
@@ -191,6 +209,7 @@ try {
   put("build.json", JSON.stringify({
     version, preview, dirty, source, node: NODE, feed,
     wallet: { version: pin.version, sha256: pin.bundle.sha256, ship: pin.ship },
+    messages: messages?.pins,
     programs: Object.fromEntries(Object.entries(programs).map(([file, { bytes, imports }]) => [file, { sha256: sha256(bytes), imports }])),
   }, null, 2) + "\n");
   put("SHA256SUMS", files.sort().map(file => `${sha256(readFileSync(join(root, file)))}  ${file}\n`).join(""));

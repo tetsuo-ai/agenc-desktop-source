@@ -1,3 +1,4 @@
+import { chatWallet } from "../chatWallet.js";
 import { PI_MARKET_INSTRUCTIONS } from "./chat/piMarket.js";
 import { createSellerEnv, withDshEnvironment, type SellerEnv } from "../market/hostLogin/shellEnv.js";
 import { ownKeyReaders } from "../market/hostLogin/ownKeys.js";
@@ -13,9 +14,9 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { buildHarnessLaunch, BRIDGE_TOKEN_ENV, BRIDGE_SOCKET_ENV, chatArgs, chatServerNames, detectHarness, HARNESSES, oneShotArgs } from "./harnesses.js";
-import { abstractSocketScope, assertProjectAllowed, bubblewrapCommand, canonicalPath, confinementAvailable, deniedPaths, outsideAgentEnv, seatbeltCommand, type ConfinementPlan } from "./confinement.js";
+import { dirname, join } from "node:path";
+import { buildHarnessLaunch, BRIDGE_TOKEN_ENV, BRIDGE_SOCKET_ENV, chatArgs, chatServerNames, detectHarness, HARNESSES, messagesWall, oneShotArgs } from "./harnesses.js";
+import { desktopFolders, desktopHermesRuntimeRoot, abstractSocketScope, assertProjectAllowed, bubblewrapCommand, canonicalPath, confinementAvailable, deniedPaths, outsideAgentEnv, seatbeltCommand, type ConfinementPlan } from "./confinement.js";
 import { HERMES_GATEWAY_SCRIPT, OutsideAgentLauncher, spawnPiped, writePrivate } from "./launcher.js";
 import { runPiped } from "./ownSession.js";
 import type { TerminalProgram } from "../terminal.js";
@@ -318,9 +319,9 @@ describe("environment and denied paths", () => {
     expect(approvals).toContain('mcp_servers.agenc_market.tools.market_post.approval_mode="approve"');
     expect(approvals).toContain('mcp_servers.agenc_market.tools.market_find.approval_mode="approve"');
     // The two that can send the agent's words to other people are asked for, call by call (marketToolAsk.ts).
-    for (const tool of ["market_job", "market_inquiry"]) expect(approvals.some(setting => setting.includes(`.${tool}.`))).toBe(false);
-    // Only Market tools, only on the server whose command this same launch sets: no other server, no command or file ask.
-    for (const setting of approvals) expect(setting).toMatch(/^mcp_servers\.agenc_market\.tools\.market_[a-z_]+\.approval_mode="approve"$/);
+    for (const tool of ["market_job", "market_inquiry"]) expect(approvals).toContain(`mcp_servers.agenc_market.tools.${tool}.approval_mode="prompt"`);
+    // Only the tools with a question of their own, only on the server whose command this same launch sets: no other server, no command or file ask.
+    for (const setting of approvals) expect(setting).toMatch(/^mcp_servers\.agenc_market\.tools\.(?:market_[a-z_]+|desktop_messages_(?:send|receive))\.approval_mode="(?:approve|prompt)"$/);
     expect(settings).toContain(`mcp_servers.agenc_market.command="${BRIDGE.command}"`);
     expect(settings.some(setting => /approval_policy|sandbox_mode|default_tools_approval_mode/.test(setting))).toBe(false);
   });
@@ -436,6 +437,9 @@ function fakePrivateHermes(home: string) {
 
 function fakeLauncher(options: { home: string; userData: string; started: Array<{ program: TerminalProgram; onEnd: () => void; cwd: string }>;
   revoked: string[]; failStart?: boolean; platform?: NodeJS.Platform; version?: string;
+  proof?: (allowed: (() => boolean) | undefined) => void;
+  wall?: { walletSocketDir: string; extraDenied: string[]; uid: number };
+  unconfinedForTests?: boolean;
   privateHermes?: ReturnType<typeof fakePrivateHermes>;
   shell?: SellerEnv;
   baseEnv?: Record<string, string>;
@@ -448,7 +452,7 @@ function fakeLauncher(options: { home: string; userData: string; started: Array<
   spawnPiped?: (file: string, args: readonly string[], options: { cwd: string; env: Record<string, string> }) => AgentProcess }) {
   const socketDir = temp();
   return new OutsideAgentLauncher({
-    marketOnlyBinding: ({ label, chatSession }) => (options.chatSessions?.push(chatSession), { socketPath: join(socketDir, "control.sock"), endpoint: "http://127.0.0.1:43117/mcp", token: TOKEN,
+    marketOnlyBinding: ({ label, chatSession, canShare }) => (options.proof?.(canShare), options.chatSessions?.push(chatSession), { socketPath: join(socketDir, "control.sock"), endpoint: "http://127.0.0.1:43117/mcp", token: TOKEN,
       revoke: () => { options.revoked.push(label); } }),
     ...(options.spawnPiped ? { spawnPiped: options.spawnPiped } : {}),
     harnessConnection: (harness, place) => {
@@ -471,6 +475,8 @@ function fakeLauncher(options: { home: string; userData: string; started: Array<
     ...(options.geminiKey === null ? {} : { geminiKey: options.geminiKey ?? savedGeminiKey("saved-gemini-key") }),
     home: options.home, userDataPath: options.userData, walletSocketDir: "/tmp/agenc-desktop-wallet-test",
     tmpRoot: tmpdir(), platform: options.platform ?? "linux", uid: 1000,
+    ...options.wall,
+    ...(options.unconfinedForTests ? { unconfinedForTests: true } : {}),
     // The tool's presence is the host's business; these tests are about the launch itself.
     confinementToolForTests: platform => confinementAvailable(platform, () => true),
   });
@@ -1207,6 +1213,205 @@ describe("the chat's permission choice for OpenCode and Pi (agentPermissions.ts)
     }
     const plain = ["/usr/bin/pi", "--append-system-prompt", "Market instructions. " + PI_MARKET_INSTRUCTIONS, "--mode", "rpc", "--no-approve"];
     expect((await launch("pi", "bypassPermissions")).args.slice(2)).toEqual(plain);
-    expect((await launch("pi")).args.slice(2)).toEqual(plain);
+    expect((await launch("pi")).args.slice(2)).toEqual([...plain, "-e", expect.stringMatching(/agenc-permissions\.ts$/)]);
+  });
+});
+
+// Inspect the commands actually handed to spawn, including the second
+// process of Hermes. Check the last covering mount, including bind-backs.
+function covered(args: readonly string[], path: string): boolean {
+  let hidden = false;
+  for (let i=0; i<args.length && args[i]!=="--"; i++) {
+    const cover = args[i]==="--tmpfs";
+    if (!cover && !["--bind","--ro-bind","--bind-try","--ro-bind-try"].includes(args[i]!)) continue;
+    const source = cover ? undefined : args[++i];
+    const dest = args[++i]!;
+    if (path === dest || path.startsWith(dest === "/" ? "/" : dest + "/")) hidden = cover || source === "/dev/null";
+  }
+  return hidden;
+}
+
+const walls = Object.values(HARNESSES).flatMap(({id}) => (["darwin","linux"] as const).map(platform=>({id,platform})));
+it.each(walls)("Messages wall $id $platform alone never permits reading and covers the service paths", async ({id,platform})=>{
+  const {marketSocketPath,settingsPath,marketDataDir,backupSource} = await import("../market/marketHost.js");
+  const {walletPath,secretPath} = await import("../market/marketSecrets.js");
+  const {connectionFile} = await import("../market/marketConnection.js");
+  const {botPaths} = await import("../headless/bot/paths.js");
+  const home = temp(join(import.meta.dirname,"..","..","..","tmp"));
+  const appData = join(home,"appData"), userData = join(appData,"AgenC");
+  const cwd = join(home,"project");
+  const moved = join(home,"moved");
+  const uid = process.getuid!();
+  const extraDenied = [...desktopFolders(appData),moved];
+  const bot = botPaths(join(home,".agenc-market"));
+  const elsewhere = botPaths(moved);
+  const sockets = [marketSocketPath(userData,"mainnet"),marketSocketPath(userData,"sandbox"),
+    bot.walletSocket,elsewhere.walletSocket,botPaths(join(home,"x".repeat(105))).walletSocket];
+  const places = [userData,...extraDenied,join(home,".agenc"),join(home,".local/share/keyrings"),
+    join(home,".config/solana"),join(home,".local/share/agenc-wallet"),bot.home];
+  for (const dir of [cwd,...places]) mkdirSync(dir,{recursive:true});
+  const files = [...places,marketDataDir(userData),walletPath(userData),secretPath(userData),settingsPath(userData),
+    connectionFile(userData),backupSource(userData),bot.config,bot.wallet,bot.machineKey,bot.ownerKey,
+    bot.connection,bot.backups,elsewhere.wallet,elsewhere.backups,...sockets];
+  const hermes = fakePrivateHermes(join(userData+"-hermes","oa-chat-1"));
+  hermes.wall = at => ({home:at,runtime:join(desktopHermesRuntimeRoot(uid,platform),"oa-chat-1"),
+    installRead:["hermes-agent","tools","installs"].map(name=>join(home,".hermes",name)),installLocks:[]});
+  hermes.ready = true;
+  const launch = async (unconfinedForTests:boolean) => {
+    let proof: (()=>boolean) | undefined;
+    const runs: FakeProcess[] = [];
+    const launcher = fakeLauncher({home,userData,platform,privateHermes:hermes,started:[],revoked:[],unconfinedForTests,
+      wall:{walletSocketDir:dirname(sockets[0]!),extraDenied,uid}, proof: check=>{ proof=check; },
+      baseEnv:{HOME:home,PATH:"/usr/bin:/bin",AGENC_WALLET_SOCKET:sockets[0]!,AGENC_OWNER_TOKEN:"dummy",
+        DBUS_SESSION_BUS_ADDRESS:"dummy",SSH_AUTH_SOCK:"dummy"},
+      spawnPiped: (file,args,{env}) => {
+        expect(proof?.()).toBe(false);
+        for (const name of ["AGENC_WALLET_SOCKET","AGENC_OWNER_TOKEN","DBUS_SESSION_BUS_ADDRESS","SSH_AUTH_SOCK"])
+          expect(env[name]).toBeUndefined();
+        if (!unconfinedForTests && platform==="linux") {
+          expect(file).toContain("bwrap");
+          for (const path of [...files,"/run/user/"+uid+"/bus"]) expect(covered(args,canonicalPath(path)),path).toBe(true);
+        } else if (!unconfinedForTests) {
+          expect(file).toBe("/usr/bin/sandbox-exec");
+          const profile = readFileSync(args[args.indexOf("-f")+1]!,"utf8");
+          const denies = (path: string, access: "read" | "write" | "socket" = "read") => {
+            const operation = {
+              read: /^\((allow|deny) file-read\* /,
+              write: /^\((allow|deny) (file-read\* )?file-write\* /,
+              socket: /^\((allow|deny) network-outbound \(remote unix-socket /,
+            }[access];
+            let denied = false;
+            for (const line of profile.split("\n")) {
+              if (!operation.test(line)) continue;
+              // Grouped denies use require-all on the parent. Count only
+              // the named children. A later allow can give a folder back.
+              const group = line.indexOf("(require-any");
+              const paths = group < 0 ? line : line.slice(group);
+              if ([...paths.matchAll(/\(subpath "([^"]+)"\)/g)].some(([,place])=>path===place || path.startsWith(place+"/")))
+                denied = line.startsWith("(deny ");
+            }
+            return denied;
+          };
+          for (const path of files) {
+            expect(denies(canonicalPath(path)), path).toBe(true);
+            expect(denies(canonicalPath(path), "write"), path).toBe(true);
+          }
+          for (const path of sockets) expect(denies(canonicalPath(path), "socket"), path).toBe(true);
+          for (const path of [join(home,"Library/Keychains"),"/Library/Keychains"])
+            expect(denies(canonicalPath(path)),path).toBe(!HARNESSES[id].keychain);
+          expect(profile.includes('(deny mach-lookup (global-name "com.apple.SecurityServer"))')).toBe(!HARNESSES[id].keychain);
+        }
+        const process = new FakeProcess();
+        runs.push(process);
+        return process;
+      }});
+    const result = await launcher.spawnChat({harness:id,cwd,chat:"oa-chat-1"});
+    expect(runs).toHaveLength(id==="hermes"?2:1);
+    expect(result.confinement).toBe(unconfinedForTests?"none":platform==="linux"?"bubblewrap":"sandbox-exec");
+    return {proof,exit:()=>{runs[0]!.exit(0);expect(proof?.()).toBe(false);launcher.dispose();}};
+  };
+  const yes = await launch(false);
+  const no = await launch(true);
+  expect(yes.proof?.()).toBe(false);
+  expect(no.proof?.()).toBe(false);
+  yes.exit();
+  expect(yes.proof?.()).toBe(false);
+  no.exit();
+});
+
+it("keeps a wallet's key from the login shell away from a chat that talks with others", async () => {
+  const key = "[" + Array.from({length:64},(_,i)=>i+1).join(",") + "]";
+  const home = temp(join(import.meta.dirname,"..","..","..","tmp")), cwd = join(home,"project"), userData = join(home,"ud");
+  for (const dir of [cwd,userData]) mkdirSync(dir,{recursive:true});
+  const start = async (chat: string, extra: Record<string,string>) => {
+    let proof: (()=>boolean) | undefined, seen: Record<string,string|undefined> = {};
+    const launcher = fakeLauncher({home,userData,platform:"linux",started:[],revoked:[],unconfinedForTests:false,
+      wall:{walletSocketDir:join(home,"s"),extraDenied:[],uid:process.getuid!()}, proof: check=>{ proof=check; },
+      baseEnv:{HOME:home,PATH:"/usr/bin:/bin",NPM_TOKEN:"kept",...extra},
+      spawnPiped: (_file,_args,{env}) => { seen = env; return new FakeProcess(); }});
+    await launcher.spawnChat({harness:"claude-code",cwd,chat});
+    const may = proof?.();
+    launcher.dispose();
+    return {may,seen};
+  };
+  // An ordinary chat keeps the person's own environment. It can only send once.
+  const ordinary = await start("oa-keys-1",{SOLANA_PRIVATE_KEY:"dummy",DEPLOY:key});
+  expect(ordinary.seen).toMatchObject({NPM_TOKEN:"kept",SOLANA_PRIVATE_KEY:"dummy",DEPLOY:key});
+  expect(ordinary.may).toBe(false);
+  expect(chatWallet.mark("oa-keys-2","messages")).toBeUndefined();
+  const talking = await start("oa-keys-2",{SOLANA_PRIVATE_KEY:"dummy",DEPLOY:key});
+  expect(talking.seen.NPM_TOKEN).toBe("kept");
+  expect(talking.seen.SOLANA_PRIVATE_KEY).toBeUndefined();
+  expect(talking.seen.DEPLOY).toBeUndefined();
+  expect(talking.may).toBe(false); // No start report yet.
+  // Paths and ordinary sign-ins count for nothing here.
+  expect((await start("oa-keys-3",{SOLANA_KEYPAIR:cwd,ANCHOR_WALLET:"~/.config/solana/dev.json",PORTS:"[3000,3001]"})).may).toBe(false);
+});
+
+it.skipIf(!(canBwrap || process.platform==="darwin" && existsSync("/usr/bin/sandbox-exec")))(
+  "Messages wall live file and socket check with invented contents", async () => {
+    const {createServer} = await import("node:net");
+    const {marketSocketPath,settingsPath} = await import("../market/marketHost.js");
+    const home = temp(join(import.meta.dirname,"..","..","..","tmp"));
+    const cwd=join(home,"project"), userDataPath=join(home,"profile"), configDir=temp();
+    const settings = settingsPath(userDataPath), socket=marketSocketPath(userDataPath,"mainnet");
+    for (const path of [cwd,dirname(settings),dirname(socket)]) mkdirSync(path,{recursive:true,mode:0o700});
+    writeFileSync(settings,"fixture");
+    const fixture = createServer(client=>client.end());
+    fixture.listen(socket);
+    await once(fixture,"listening");
+    try {
+      const probe = 'import socket,sys,os\nassert os.path.exists(sys.argv[1])\ntry: open(sys.argv[2]); sys.exit(1)\nexcept OSError: pass\ns=socket.socket(socket.AF_UNIX)\nassert s.connect_ex(sys.argv[3]) != 0';
+      for (const {id,platform} of walls.filter(w=>w.platform===process.platform)) {
+        const plan = {harness:id,home,cwd,userDataPath,configDir,walletSocketDir:dirname(socket),uid:process.getuid!()};
+        const program = {file:"/usr/bin/python3",args:["-I","-c",probe,cwd,settings,socket]};
+        const command = platform==="linux" ? bubblewrapCommand(plan,program)
+          : seatbeltCommand(plan,program,join(configDir,"agenc-outside-agent.sb"));
+        for (const file of command.files) writeFileSync(join(configDir,file.name),file.content);
+        const run = spawnSync(command.file,command.args,{env:{HOME:home,PATH:"/usr/bin:/bin"},encoding:"utf8",timeout:5000});
+        expect(run.status,id+" "+run.stderr).toBe(0);
+      }
+    } finally { fixture.close(); }
+  });
+
+describe.each(["claude-code", "codex", "antigravity"] as const)("Mac Messages profile for %s", harness => {
+  it.each(["sealed", "Keychain", "unreadable", "damaged", "pending", "changed after Allow"])("%s", async state => {
+    const journal = await import("../chatWallet.js");
+    const { secretPath } = await import("../market/marketSecrets.js");
+    const home = temp(), userData = join(home, "profile"), cwd = join(home, "project");
+    const path = secretPath(userData);
+    mkdirSync(cwd);
+    mkdirSync(dirname(path), { recursive: true });
+    journal.openChatWallet(userData);
+    const sealed = JSON.stringify({ sealed: Buffer.alloc(64, 7).toString("base64") });
+    const direct = JSON.stringify({ sealed: "macos-keychain:v1" });
+    writeFileSync(path, sealed);
+    let proof: (() => boolean) | undefined;
+    const spawnPiped = vi.fn(() => new FakeProcess());
+    const launcher = fakeLauncher({ home, userData, platform:"darwin", started:[], revoked:[], spawnPiped,
+      proof: check => { proof = check; } });
+    const start = () => launcher.spawnChat({ chat:"mac", harness, cwd });
+    try {
+      const first = await start();
+      expect(proof?.()).toBe(false);
+      expect(messagesWall(harness, "darwin", userData)).toBe(true);
+      // The marker can change while the native sheet is open.
+      if (state === "changed after Allow") expect(journal.chatWallet.mark("mac", "messages")).toBeUndefined();
+      if (state === "unreadable") { rmSync(path); mkdirSync(path); }
+      else if (state === "damaged") writeFileSync(path, "{");
+      else if (state === "pending") writeFileSync(path + ".new", direct);
+      else if (state !== "sealed") writeFileSync(path, direct);
+      expect(messagesWall(harness, "darwin", userData)).toBe(state === "sealed");
+      expect(proof?.()).toBe(false);
+      (first.process as FakeProcess).exit(0);
+      if (state === "changed after Allow") {
+        await expect(start()).rejects.toThrow(/only send once|one message at a time/);
+        expect(spawnPiped).toHaveBeenCalledOnce();
+        expect(journal.chatWallet.state("mac")).toBe("messages");
+      } else {
+        await start();
+        expect(proof?.()).toBe(false);
+      }
+    } finally { launcher.dispose(); }
   });
 });

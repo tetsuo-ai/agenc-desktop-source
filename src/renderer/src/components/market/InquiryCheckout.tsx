@@ -5,7 +5,6 @@ import { useNow } from "../../market.js";
 import { JobQuoteDetails, focusOnLoss } from "./parts.js";
 import { usePanelQuote, type QuotePress } from "./panelQuote.js";
 import { useKeptFields, type FormSlot } from "./purchaseJournal.js";
-import { hireLimit } from "./hirePriceLimit.js";
 
 /** Verify the terms returned on the card before enabling either hire form. */
 export function useVerifiedHireTerms(agreement: ListingAgreement | undefined, buyer: string | undefined, listing: string,
@@ -44,11 +43,10 @@ export function InquiryCheckout({ agreement, service, inquiries, buyer, maxPrice
   const heading = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // Never below the listing's exact price: a shown price is rounded (0.1.19 D3).
-  const ceiling = hireLimit(maxPriceCents, service);
+  // Only a limit the person set binds in dollars, as in the hire form.
   const params = { agentId: buyer.id, listing: service.listing, request: request.trim(), listingAgreement: agreement,
-    expectedPriceLamports: service.price.lamports, ...(service.price.mint && {expectedMint:service.price.mint}), expectedSpecHash: service.specHashHex, maxPriceCents: ceiling ?? undefined };
-  const draft = usePanelQuote(request.trim() && ceiling != null ? { method: "wallet.quoteHire", params } : null, { shown, paused: busy || paused });
+    expectedPriceLamports: service.price.lamports, ...(service.price.mint && {expectedMint:service.price.mint}), expectedSpecHash: service.specHashHex, maxPriceCents };
+  const draft = usePanelQuote(request.trim() && (maxPriceCents ?? service.price.usdCents) != null ? { method: "wallet.quoteHire", params } : null, { shown, paused: busy || paused });
   const terms = agreement.selected.map(i => agreement.reply.message.terms[i]);
   // An older wallet could ignore an unfamiliar attachment. Require the authenticated agreement digest in the card.
   const quote = draft.quote;

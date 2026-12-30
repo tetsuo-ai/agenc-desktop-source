@@ -24,6 +24,12 @@ describe("the history's words (w13 2)", () => {
   });
 });
 
+it("says when no money has moved yet, and not while it is still reading", () => {
+  expect(draw({})).toContain("No money has moved yet.");
+  expect(draw({ catchingUp: true })).not.toContain("No money has moved yet.");
+  expect(draw({ rows: [row("rent", "12700000")] })).not.toContain("No money has moved yet.");
+});
+
 describe("a history that is behind Home (w13 1)", () => {
   it("says it is still catching up", () => {
     expect(draw({ rows: [row("deposit", "100")], catchingUp: true })).toContain("Still catching up.");

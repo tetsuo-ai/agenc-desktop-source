@@ -15,10 +15,11 @@ export interface CheckedDeliveryFiles {
 
 const ANY_FILE = "at least one file";
 
-export function MissingDeliveryFiles({ acceptance, files, checked }: {
+export function MissingDeliveryFiles({ acceptance, files, checked, bareFile }: {
   acceptance: readonly string[] | undefined;
   files: readonly DeliveryFile[] | undefined;
   checked: CheckedDeliveryFiles | undefined;
+  bareFile?: boolean;
 }) {
   if (checked?.fileCheckUnavailable) return <p className="market-warn" role="status">
     {checked.verifiedFiles?.length ? `Market verified ${checked.verifiedFiles.join(", ")} earlier. ` : ""}
@@ -26,6 +27,9 @@ export function MissingDeliveryFiles({ acceptance, files, checked }: {
   </p>;
   const missing = checked?.missingRequiredFiles ?? missingFromDelivery(acceptance, files);
   if (missing.length === 0) return null;
+  if (bareFile) return missing[0] === ANY_FILE ? null : <p className="market-warn" role="status">
+    Missing: {missing.join(", ")}. Check whether the file below is what you ordered.
+  </p>;
   if (missing[0] === ANY_FILE) return <p className="market-warn" role="status">
     This job asks for a file. The delivery has none.{checked?.textAsFile && " The text below may be that file. Read it before you pay."}
   </p>;

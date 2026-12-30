@@ -6,10 +6,10 @@
  * changes a service. So the chat asks the person, and shows the words. A call
  * whose words cannot be shown gets no yes.
  */
-import { shownWords } from "../../shared/strangersWords.js";
+import { onlyVisible } from "../../shared/strangersWords.js";
 
 /** What the two tools that can send words do without sending any. */
-const SENDS_NO_WORDS: Readonly<Record<string, readonly unknown[]>> = {
+export const SENDS_NO_WORDS: Readonly<Record<string, readonly unknown[]>> = {
   market_job: ["status", "history", "refresh", "join", "retryMessages", "collect", "readDeliveryChunk", "acknowledgeDeliveryChunk"],
   market_inquiry: ["list", "select"],
 };
@@ -43,9 +43,31 @@ export function marketWordsOut(tool: string, input: unknown): MarketWords | null
   const text = inJob ? isRecord(call.message) ? call.message.body : null : call.text;
   const terms = call.action === "reply" && call.terms !== undefined ? call.terms : [];
   if (!SENDS_WORDS[tool]!.includes(call.action) || !isText(text) || !Array.isArray(terms) || !terms.every(isText)) return WORDS_NOT_SHOWN;
+  const target = inJob ? call.jobId : call.listing;
+  const parent = inJob && isRecord(call.message) ? call.message.parent : null;
+  const question = call.action === "reply" ? call.question_id : parent ?? null;
+  if (!isText(target) || ((call.action === "reply" || question !== null) && !isText(question))) return WORDS_NOT_SHOWN;
+  const visibleId = (id: string) => onlyVisible(id) && !/\s/u.test(id);
+  if (!visibleId(target) || (question !== null && !visibleId(question)) || !onlyVisible(text) || !terms.every(onlyVisible)) {
+    return { onceOnly: true, cannotAllow: true, reason: "Remove hidden characters from the message, terms or destination and try again." };
+  }
   return { onceOnly: true, reason: [
+    inJob ? `Job ${target}` : `Listing ${target}`,
+    ...(question ? [`Reply to ${inJob ? "message" : "question"} ${question}`] : []),
     inJob ? "Sends this message to the other side of the job:" : "Posts this where anyone can read it:",
-    shownWords(text),
-    ...(terms.length > 0 ? ["", "Terms a buyer can hire on:", ...terms.map((term, at) => `${at + 1}. ${shownWords(term)}`)] : []),
+    inJob ? text : text.trim(),
+    ...(terms.length > 0 ? ["", "Terms a buyer can hire on:", ...terms.map((term, at) => `${at + 1}. ${term.trim()}`)] : []),
   ].join("\n") };
+}
+
+/** Match the fields Market sends, independent of JSON key order. Public inquiries trim text and terms. */
+export function wordsKey(tool: string, input: unknown): string | undefined {
+  const card = marketWordsOut(tool, input);
+  if (!card || card.cannotAllow || !isRecord(input)) return;
+  if (tool === "market_job" && isRecord(input.message)) {
+    const { kind, id, parent, body } = input.message;
+    return JSON.stringify([tool, input.jobId, kind, id, parent, body]);
+  }
+  return JSON.stringify([tool, input.action, input.listing, (input.text as string).trim(),
+    ...(input.action === "reply" ? [input.question_id, (input.terms as string[] | undefined)?.map(t => t.trim()) ?? []] : [])]);
 }

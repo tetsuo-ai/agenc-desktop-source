@@ -1,3 +1,4 @@
+import { messagesRestricted } from "../money-policy.js";
 /**
  * What the owner decides about orders: hire, post, pay, ask for changes, turn down.
  *
@@ -9,8 +10,8 @@ import type { ApprovalView, JobResult, JobView } from "../../../../vendor/agenc-
 import { BotFailure, NoAnswer, type Amount, type Ask, type AskHandler, type BotContext, type Quote, type QuoteAnswer } from "../contract.js";
 import { amountOf, sol, sumWords, words as amountText } from "../money.js";
 import { plain, quoted, when } from "../words.js";
-import { ASKED, brief, costsOf, FOR_A_DECISION, FOR_AN_ORDER, failure, moreSol, needsMore, orderPrint, reviewPrint, whenIn, type Desk, type ReviewKind } from "./desk.js";
-import { digestOf, type Order } from "./orders.js";
+import { ASKED, providerFile, requireTextReview, brief, costsOf, FOR_A_DECISION, FOR_AN_ORDER, failure, moreSol, needsMore, orderPrint, reviewPrint, whenIn, type Desk, type ReviewKind } from "./desk.js";
+import { digestOf, isContest, type Order } from "./orders.js";
 
 export interface OrderAsk { order: string }
 export interface ReviewAsk extends OrderAsk {
@@ -45,12 +46,31 @@ function record(service: NonNullable<ApprovalView["service"]>): string {
   return service.rating === null ? jobs : `${service.rating.toFixed(1)} of 5 from ${count(service.ratingCount, "rating", "ratings")}, ${jobs}`;
 }
 
+// Restricted questions include what was shown in their approval identity.
+// Preserve seconds and the year. A relative countdown changes while the person reads.
+function deadline(ctx: BotContext, ms: number) {
+  if (!messagesRestricted(ctx.paths)) return whenIn(ms, ctx.now());
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 8_640_000_000_000_000)
+    throw new BotFailure("changed", "Check the deadline again before approving.");
+  return new Date(ms).toISOString().replace("T", " ").replace(/(\.000)?Z$/, " UTC");
+}
+
 async function orderQuote(ctx: BotContext, desk: Desk, order: Order, approval: ApprovalView): Promise<Quote> {
   const { wish } = order;
   const { service, terms } = approval;
   const price = amountOf(approval.price);
   const costs = costsOf(approval), total = costs.at(-1)!;
   const beside = sol(BigInt(total.units) - (price.asset === "SOL" ? BigInt(price.units) : 0n));
+  // The pinned wallet includes creation, pinning, moderation, settlement or
+  // cancellation, and cleanup in deposits. Do not count those fees twice.
+  if (messagesRestricted(ctx.paths)) {
+    const deposit = BigInt(approval.deposits.lamports);
+    if (approval.terms?.contest || approval.contestCosts ||
+        !approval.total || deposit !== BigInt(beside.units) || deposit <= 0n ||
+        !approval.networkFees || BigInt(approval.networkFees.lamports) <= 0n ||
+        BigInt(approval.networkFees.lamports) > deposit || BigInt(price.units) <= 0n)
+      throw new BotFailure("off", "No complete job quote including later network fees. Nothing was sent.");
+  }
   const back = BigInt(approval.refundableDeposit?.lamports ?? "0");
   const checks = own(approval.acceptance);
   const lacks = await desk.lacks(costs, FOR_AN_ORDER);
@@ -71,7 +91,7 @@ async function orderQuote(ctx: BotContext, desk: Desk, order: Order, approval: A
       ...line("Network", `up to ${amountText(sol(approval.fees.lamports))} for fees and for the job's record, not returned`),
       ...line("Registration", once > 0n ? `${amountText(sol(once))} once, the same that the bot needs for paid work` : null),
       ...line("Deposit", back > 0n ? `${amountText(sol(back))}, comes back when the ${contest ? "contest is over" : "job is done"}` : null),
-      ...line("Deliver by", terms && whenIn(terms.deadline * 1_000, ctx.now())),
+      ...line("Deliver by", terms && deadline(ctx, terms.deadline * 1_000)),
       ...line("Your review", contest ? null : `${span(wish.reviewSecs)} after the delivery. Then it is paid by itself.`),
       ...line("Files", wish.files.join(", ")),
       ...line("Public", wish.kind === "post" ? "Everybody can read the text and take the job." : null),
@@ -83,6 +103,46 @@ async function orderQuote(ctx: BotContext, desk: Desk, order: Order, approval: A
     ...(lacks && { warning: lacks }),
     // The bot wrote it, and everybody can read it once it is sent.
     ...({ textBy: "bot" } as const),
+  };
+}
+
+export function cancelAsk(deskOf: DeskOf): AskHandler<{ order: string; job: string }> {
+  return {
+    kind: "cancel",
+    quote: (ctx, ask) => deskOf(ctx).turn(ask.data.order, async order => {
+      const unavailable = { gone: "This job is no longer waiting for a worker. Nothing was cancelled." };
+      if (order.state !== "placed" || isContest(order) || order.tries.at(-1)?.job !== ask.data.job) return unavailable;
+      const job = await deskOf(ctx).job(order);
+      if (job.id !== ask.data.job || job.status !== "waiting") return unavailable;
+      const back = job.refund;
+      if (!job.canRefund || !job.refundQuote || job.refundUnread || !back ||
+          back.fees.mint || back.record?.mint || BigInt(back.fees.lamports) <= 0n ||
+          BigInt(back.record?.lamports ?? 0) < 0n || !["agent", "main"].includes(back.to))
+        throw new BotFailure("off", "No confirmed refund and cancellation costs. Nothing was cancelled.");
+      const amount = amountOf(back.back);
+      if (amount.asset !== order.wish.price.asset || amount.units !== order.wish.price.units)
+        throw new BotFailure("changed", "The refund changed. Nothing was cancelled.");
+      const costs = [sol(BigInt(back.fees.lamports) + BigInt(back.record?.lamports ?? 0))];
+      return {
+        heading: "Cancel " + quoted(order.wish.title) + "?",
+        quoteId: digestOf(ask.id, job.id, back.to, amount, costs), expiresAt: ctx.now() + 60_000,
+        fingerprint: digestOf("cancel", order.id, job.id, amount, back.to, back.record?.lamports),
+        lines: [{ label: "Order", value: order.id }, { label: "Job", value: job.id },
+          { label: "Back", value: amountText(amount) + (back.to === "main" ? " to the main balance" : " to the paying agent") },
+          { label: "Network", value: "up to " + amountText(amountOf(back.fees)) + " to cancel and close" },
+          ...line("Record", back.record && amountText(amountOf(back.record)))],
+        costs, total: sumWords(costs), paidBy: "bot" as const,
+      };
+    }),
+    approve: (ctx, ask, _quote, run) => deskOf(ctx).turn(ask.data.order, order =>
+      deskOf(ctx).cancelApproved(order, ask.data.job, run)),
+    decline: async () => ({ state: "declined", outcome: "The order was left open." }),
+    settle: async (ctx, ask) => {
+      const desk = deskOf(ctx), order = desk.order(ask.data.order);
+      if (order.tries.at(-1)?.job !== ask.data.job) return null;
+      const job = await desk.job(order);
+      return job.id === ask.data.job && job.status === "refunded" ? { state: "done", outcome: "Refund confirmed." } : null;
+    },
   };
 }
 
@@ -174,6 +234,8 @@ export function reviewAsk(kind: ReviewKind, deskOf: DeskOf): AskHandler<ReviewAs
     if ("gone" in seen) return seen;
     const { order, job, terms, delivery, unread } = seen;
     const price = order.wish.price, reason = reasonOf(ask);
+    const file = providerFile(delivery) ?? providerFile(job.result);
+    if (kind === "pay") requireTextReview(file);
     if (kind === "pay" && (!delivery || terms.canPay !== true)) {
       const why = unread ?? (terms.missingRequiredFiles?.length ? `A required file is missing: ${terms.missingRequiredFiles.join(", ")}.` : terms.paymentBlockedReason ?? "The files of this delivery are still being checked.");
       throw new BotFailure(terms.canPay === null ? "busy" : "failed", `${why} It cannot be paid from here now. ${desk.payLine(order)}`, terms.canPay === null ? "later" : "never");
@@ -182,7 +244,7 @@ export function reviewAsk(kind: ReviewKind, deskOf: DeskOf): AskHandler<ReviewAs
     const worker = job.parties?.workerWallet;
     const cost = sol((kind === "turn_down" ? terms.rejectionTotal : terms.fee).lamports);
     const files = delivery?.files ?? [];
-    const possible = { pay: delivery !== null && terms.canPay === true, turn_down: terms.actions.includes("reject"), changes: terms.actions.includes("change") };
+    const possible = { pay: !file && delivery !== null && terms.canPay === true, turn_down: terms.actions.includes("reject"), changes: terms.actions.includes("change") };
     const instead = WAYS.filter(({ choice }) => choice !== kind && possible[choice]).map(way => ({ ...way }));
     const whole = delivery ? plain(delivery.text, 300_000) : "", text = kind === "pay" ? whole : beginning(whole);
     // With its terms the wallet service says what the bot's wallet lacks for each decision. An older one does not.
@@ -202,10 +264,14 @@ export function reviewAsk(kind: ReviewKind, deskOf: DeskOf): AskHandler<ReviewAs
         ...line("Network", `up to ${amountText(cost)}`),
         ...line("Your words", reason && `${reason} (Everybody can read this.)`),
         ...line("What follows", FOLLOWS[kind]),
-        ...line("Without a decision", `${amountText(price)} is paid by itself on ${whenIn(terms.reviewEndsAt, ctx.now())}`),
+        ...line("Without a decision", `${amountText(price)} is paid by itself on ${deadline(ctx, terms.reviewEndsAt)}`),
         // One text in place of a file is sent back by the wallet itself, if the owner does not take it.
         ...line("At a no", kind !== "pay" ? null : terms.textAsFile ? "Nothing is paid now. AgenC asks for the missing file by itself."
           : `Nothing is paid now. Without another decision it is paid by itself on ${when(terms.reviewEndsAt)}.`),
+        ...(file ? [
+          { label: "Provider file", value: file.kind + ", " + file.bytes.toLocaleString("en-US") + " bytes. AgenC did not open it." },
+          { label: "Address", value: file.uri, theirs: true as const },
+        ] : []),
         ...line("Delivery", terms.submissionCount > 1 ? `number ${terms.submissionCount}` : null),
         ...line("Below", text === whole ? null : "only the beginning of the delivery. Your bot can read you the rest."),
         ...line("Checks", own(job.acceptance).join(" | ")),
@@ -215,6 +281,7 @@ export function reviewAsk(kind: ReviewKind, deskOf: DeskOf): AskHandler<ReviewAs
       text,
       total: kind === "pay" ? `${amountText(price)} and up to ${amountText(cost)}` : `up to ${sumWords([cost])}`,
       costs: kind === "pay" ? [price, cost] : [cost], paidBy: "bot",
+      ...(kind === "pay" && messagesRestricted(ctx.paths) && { fundedJob: seen.job.id }),
       ...(warning && { warning }), ...(instead.length > 0 && { instead }),
     };
   }
@@ -225,6 +292,7 @@ export function reviewAsk(kind: ReviewKind, deskOf: DeskOf): AskHandler<ReviewAs
       const desk = deskOf(ctx);
       const seen = await review(ctx, desk, ask.data.order, kind === "pay" ? Infinity : 0);
       if ("gone" in seen) return { state: "gone", outcome: seen.gone };
+      if (kind === "pay") requireTextReview(providerFile(seen.job.result) ?? providerFile(seen.delivery));
       const reason = reasonOf(ask);
       if (reviewId(kind, seen, reason) !== seenQuote.quoteId) throw new BotFailure("changed", "The delivery or its terms changed. Nothing was sent.", "now");
       const { terms, job: { id: jobId } } = seen;

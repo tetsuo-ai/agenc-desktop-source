@@ -15,6 +15,7 @@ import { WalletClientError, type WalletClient } from "../../vendor/agenc-wallet/
 import { USDC_MINT } from "../../vendor/agenc-wallet/format.js";
 import { MARKET_TOOLS } from "../../vendor/agenc-wallet/tools.js";
 import type { JobStatus, JobView, ServiceView } from "../../vendor/agenc-wallet/types.js";
+import { sellerNames } from "./marketContacts.js";
 import {
   MARKET_BALANCE_TOOL,
   MARKET_OFFER_TOOL,
@@ -28,7 +29,7 @@ import {
   spendAsk,
   type MarketToolHost,
 } from "./marketTools.js";
-import { MAX_OPEN_CALLS, type MarketOffersApi, type OfferToolArgs } from "./marketOffers.js";
+import { MAX_OPEN_CALLS, offerAsk, type MarketOffersApi, type OfferToolArgs } from "./marketOffers.js";
 import { BOOK_FULL, BOOK_UNREADABLE, callKey, MarketCallBook, NOT_SAVED } from "./marketCalls.js";
 import { repositoryUnread } from "./jobRoom/repository.js";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -75,7 +76,7 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-async function session(host: MarketToolHost, options: { readonly guidanceInDescriptions?: boolean; readonly bindingValid?: () => boolean; readonly sessionId?: string; readonly chatSession?: string } = {}) {
+async function session(host: MarketToolHost, options: { readonly guidanceInDescriptions?: boolean; readonly bindingValid?: () => boolean; readonly sessionId?: string; readonly chatSession?: string; readonly sellerNames?: typeof sellerNames } = {}) {
   const server = new McpServer({ name: "agenc-desktop-control", version: "1.0.0" });
   installDesktopSchemaBoundary(server);
   registerMarketTools(server, host, null, options);
@@ -86,9 +87,9 @@ async function session(host: MarketToolHost, options: { readonly guidanceInDescr
   return client;
 }
 
-function walletWith(call: (method: string, params: unknown) => Promise<unknown>): MarketToolHost {
+function walletWith(call: (method: string, params: unknown) => Promise<unknown>, usdcEnabled?: boolean): MarketToolHost {
   const client = { role: "agent", agentId: "agent_1", call, close: () => {} } as unknown as WalletClient;
-  return { supportsChosenWork: () => true, agentConnection: async () => ({ client, agentId: "agent_1" }) };
+  return { supportsChosenWork: () => true, agentConnection: async () => ({ client, agentId: "agent_1", usdcEnabled }) };
 }
 
 const textOf = (result: unknown): Record<string, unknown> =>
@@ -105,7 +106,7 @@ describe("market tools on the session tool server", () => {
         pairedServicePin:async()=>pin, verifyPairedService:async()=>{if(!online) throw new Error("offline");},
         offers:{run} as unknown as MarketOffersApi});
       const result = textOf(await client.callTool({name:"market_offer",arguments:{action:"create",name:"Review",description:"Correct the supplied text.",price_usd:1}}));
-      expect(result).toMatchObject({ok:true,outcome:"draft",draft:{terms:{service_pin:pin}}});
+      expect(result).toMatchObject({ok:true,outcome:"draft",draft:{terms:{service_pin:pin,price_usd:1}}});
       expect(existsSync(String(result.draft_path))).toBe(true);
       expect(run).not.toHaveBeenCalled();
       online = true;
@@ -158,6 +159,141 @@ describe("market tools on the session tool server", () => {
       expect((await client.callTool({ name: "market_post", arguments: { ...args, ...change } })).isError).toBe(true);
     }
     expect(calls).toHaveLength(1);
+  });
+
+  it("uses the same number in USDC when available, otherwise SOL, without overriding exact or conflicting terms", async () => {
+    for (const enabled of [false, true]) {
+      const call = vi.fn(async (_method: string, _params: unknown) => ({ job: { ...job("a", "waiting", 125), kind: "request" }, approval: null }));
+      const client = await session({ ...walletWith(call, enabled), calls: new MarketCallBook(null) });
+      const post = (values: object) => client.callTool({ name: "market_post", arguments: { request: "Note " + call.mock.calls.length, ...values } });
+      await post({ reward_usd: 1.25 });
+      await post({ currency: "SOL", reward_usd: 2 });
+      await post({ contest_entries: 3, reward_usd: 4 });
+      await post({ reward_usdc: "2.000001" });
+      const token = (units: string) => ({ mint: USDC_MINT, decimals: 6, units });
+      expect(call.mock.calls.map(([method, params]) => [method, params])).toEqual([
+        ["market.post", expect.objectContaining({ reward: enabled ? token("1250000") : { usdCents: 125 } })],
+        ["market.post", expect.objectContaining({ reward: { usdCents: 200 } })],
+        ["market.postContest", expect.objectContaining({ reward: { usdCents: 400 }, contestEntries: 3 })],
+        ["market.post", expect.objectContaining({ reward: token("2000001") })],
+      ]);
+      for (const args of [{ reward_usd: 1, reward_usdc: "1" }, { currency: "SOL", reward_usdc: "1" },
+        { reward_usdc: "1", contest_entries: 2 }, { reward_usd: 1, reward_lamports: "1" }, { reward_usd: 1, reward_mint: "other" }]) {
+        expect((await post(args)).isError).toBe(true);
+      }
+      if (enabled) expect((await post({ reward_usd: 1.0000001 })).isError).toBe(true);
+      expect(call).toHaveBeenCalledTimes(4);
+    }
+  });
+
+  it("shows a SOL-only agent's USDC request and SOL costs on the main balance approval without paying", async () => {
+    const calls: string[] = [];
+    const price = usdc("2500000");
+    const waiting = { ...job("j", "needs_approval", null), kind: "request", price, approvalInMarket: true };
+    const approval = { id: "card", agentId: "agent_1", agentName: "Ada", price, service: null, deposits: usd(1), fromMain: usd(1), spendLimitExceeded: true };
+    const client = await session({ ...walletWith(async (method, params) => {
+      calls.push(method);
+      if (method === "approvals.wait") return { job: waiting, decided: false };
+      // The agent can cover a SOL order. Paying the token reward needs the owner's approval.
+      return (params as { reward: { mint?: string } }).reward.mint === USDC_MINT ? { job: waiting, approval }
+        : { job: job("other", "waiting", 250), approval: null };
+    }, true), calls: new MarketCallBook(null) });
+    const result = textOf(await client.callTool({ name: "market_post", arguments: { request: "A report", reward_usd: 2.5 } }));
+    expect(result).toMatchObject({ ok: true, paid_from: "main_balance", job: { status: "needs_approval" },
+      card_figures: { moves: "2.50 USDC + 0.0001 SOL", from: "your main balance" } });
+    expect(result.message).toMatch(/approve 2\.50 USDC.*spend limit.*Waiting for you in Market/);
+    expect(calls).toEqual(["market.post", "approvals.wait"]);
+  });
+
+  it("retains the first reward across availability changes and rejects a different unit on retry", async () => {
+    const calls: [string, unknown][] = [];
+    const book = new MarketCallBook(null);
+    const send = async (usdcEnabled: boolean, reward_usd: number) => {
+      const client = await session({ ...walletWith(async (method, params) => {
+        calls.push([method, params]);
+        return { job: { ...job("one", "waiting", null), price: usdc("2000001"), kind: "request" }, approval: null };
+      }, usdcEnabled), calls: book }, { sessionId: "poem" });
+      return client.callTool({ name: "market_post", arguments: { request: "A poem", reward_usd }, _meta: { "agenccode/toolUseId": "buy" } });
+    };
+    expect(textOf(await send(true, 2.000001)).ok).toBe(true);
+    expect(textOf(await send(false, 2.000001)).ok).toBe(true);
+    expect((await send(true, 2.000002)).isError).toBe(true);
+    expect(calls).toEqual([
+      ["market.post", expect.objectContaining({ reward: { mint: USDC_MINT, decimals: 6, units: "2000001" } })],
+      ["jobs.callOutcome", expect.objectContaining({ key: "chat:poem:buy" })],
+    ]);
+  });
+
+  it("keeps one anonymous job when a retry names the default USDC reward or availability changes", async () => {
+    const wallet = keyedWallet();
+    const calls = new MarketCallBook(null);
+    const post = async (enabled: boolean, amount: object) => {
+      const client = await session({ ...walletWith(wallet.call, enabled), calls });
+      return client.callTool({ name: "market_post", arguments: { request: "A poem", ...amount } });
+    };
+    const price = { reward_usd: 2.000001 };
+    for (const result of [await post(true, price), await post(true, { reward_usdc: "2.000001" }), await post(false, price)])
+      expect(textOf(result)).toMatchObject({ ok: true, job: { job_id: "job_1" } });
+    expect(wallet.posts()).toEqual([expect.objectContaining({ reward: { mint: USDC_MINT, decimals: 6, units: "2000001" } })]);
+  });
+
+  it("keeps the posted currency in an installation's journal and never switches on a refusal", async () => {
+    const journal = mkdtempSync(join(tmpdir(), "market-currency-"));
+    closers.push(async () => rmSync(journal, { recursive: true, force: true }));
+    const options = { sessionId: "chat", installation: { id: "agent", project: "shared", journal } };
+    const wallet = keyedWallet();
+    const connect = (enabled: boolean, call = wallet.call) => session({ ...walletWith(call, enabled), callScope: () => "mainnet" }, options);
+    const post = { name: "market_post", arguments: { request: "A poem", reward_usd: 2.5 } };
+    const first = textOf(await (await connect(true)).callTool(post));
+    expect(first).toMatchObject({ ok: true, operation_id: expect.any(String) });
+    const retry = await connect(false);
+    expect(textOf(await retry.callTool(post))).toEqual(first);
+    expect((await retry.callTool({ ...post, arguments: { ...post.arguments, currency: "SOL" } })).isError).toBe(true);
+    expect(wallet.posts()).toEqual([expect.objectContaining({ reward: { mint: USDC_MINT, decimals: 6, units: "2500000" } })]);
+    const refused = keyedWallet({ refuse: "Not enough USDC." });
+    const next = await connect(true, refused.call);
+    expect((await next.callTool({ ...post, arguments: { ...post.arguments, operation_id: "6f1c2a8e-7b9d-4c3e-9a1f-2b3c4d5e6f70" } })).isError).toBe(true);
+    expect(refused.posts()).toEqual([expect.objectContaining({ reward: { mint: USDC_MINT, decimals: 6, units: "2500000" } })]);
+  });
+
+  it("defaults a connected agent's new price to USDC and leaves SOL, exact prices, edits and imports alone", async () => {
+    const run = vi.fn(async (_agent: string, _terms: unknown) => ({ ok: true as const, outcome: "waiting" as const, message: "Review the price." }));
+    const root = mkdtempSync(join(tmpdir(), "market-prices-"));
+    try {
+      const offer = { name: "Review", description: "Correct the supplied text." };
+      const client = await session({ ...walletWith(async () => ({}), true), offers: { run }, portableOffers: new PortableOffers(root) });
+      const create = (terms: object) => client.callTool({ name: "market_offer", arguments: { action: "create", ...offer, ...terms } });
+      await create({ price_usd: 2.25 });
+      await create({ currency: "SOL", price_usd: 2 });
+      await create({ price_lamports: "12345" });
+      await create({ price_usdc: "2.000001" });
+      expect((await create({ currency: "SOL", price_usdc: "2" })).isError).toBe(true);
+      expect((await create({ currency: "USDC", price_lamports: "12345" })).isError).toBe(true);
+      const saved = await client.callTool({ name: "market_offer", arguments: { action: "save_draft", ...offer, price_usd: 2.25 } });
+      expect(textOf(saved)).toMatchObject({ outcome: "draft", draft: { terms: { price_usdc: "2.25" } } });
+      const change = { action: "change", service: "s1", price_usd: 4 };
+      await client.callTool({ name: "market_offer", arguments: change });
+      await client.callTool({ name: "market_offer", arguments: { action: "import_draft", draft: { version: 1, terms: { ...offer, price_usd: 3 } } } });
+      expect(run.mock.calls.map(([, terms]) => terms)).toEqual([
+        { action: "create", ...offer, price_usdc: "2.25" }, { action: "create", ...offer, price_usd: 2 },
+        { action: "create", ...offer, price_lamports: "12345" }, { action: "create", ...offer, price_usdc: "2.000001" },
+        change, { action: "create", ...offer, price_usd: 3 },
+      ]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("keeps a pending service proposal in USDC when a retry sees only SOL", async () => {
+    const calls = new MarketCallBook(null);
+    const run = vi.fn(async (_agent: string, _args: OfferToolArgs) => ({ ok: true as const, outcome: "waiting" as const, message: "Review the price." }));
+    const terms = { action: "create", name: "Review", description: "Correct the supplied text." };
+    const original = { ...terms, price_usdc: "2.25" };
+    const callId = "chat:sell";
+    const key = callKey("mainnet", "agent_1", callId);
+    expect(calls.reserve({ key, callId, network: "mainnet", agentId: "agent_1", tool: "market_offer",
+      ask: offerAsk(original), state: "asked", createdAt: Date.now(), updatedAt: Date.now() })).toBe("kept");
+    const client = await session({ ...walletWith(async () => ({}), false), calls, offers: { run } }, { sessionId: "chat" });
+    await client.callTool({ name: "market_offer", arguments: { ...terms, price_usd: 2.25 }, _meta: { "agenccode/toolUseId": "sell" } });
+    expect(run.mock.calls[0]?.[1]).toEqual(original);
   });
 
   it("copies the USDC listing to a main balance hire and binds the call to that price", async () => {
@@ -942,7 +1078,7 @@ describe("market_balance", () => {
     const client = await session({ ...walletWith(async () => ({})), offers }, { guidanceInDescriptions: true, bindingValid: () => bound, sessionId: "chat-1" });
     const listed = (await client.listTools()).tools.find((tool) => tool.name === "market_offer")!;
     expect(listed.annotations).toMatchObject({ readOnlyHint: false });
-    expect(Object.keys(listed.inputSchema.properties ?? {}).sort()).toEqual(["action", "category", "delivery_seconds", "delivery_secs", "description", "draft", "draft_id", "inputs", "max_open_jobs", "name", "operation_id", "operator", "operator_fee_bps", "outputs", "price_lamports", "price_usd", "price_usdc", "service", "service_pin", "tags"]);
+    expect(Object.keys(listed.inputSchema.properties ?? {}).sort()).toEqual(["action", "category", "currency", "delivery_seconds", "delivery_secs", "description", "draft", "draft_id", "inputs", "max_open_jobs", "name", "operation_id", "operator", "operator_fee_bps", "outputs", "price_lamports", "price_usd", "price_usdc", "service", "service_pin", "tags"]);
     expect(listed.description).toContain(MARKET_OFFER_TOOL.description);
     for (const said of ["public: anyone can read them", "costs a fee once that does not come back",
       "Every change needs the user's approval under Waiting for you in Market. Nothing is sent before it",
@@ -1962,4 +2098,56 @@ it("refuses unnamed file orders before connecting and explains short reviews in 
     expect(fields.review_window_secs!.description).toMatch(/3 hours.*immediately/);
     expect(fields.required_files!.description).toMatch(/owner.*pay.*text/i);
   }
+});
+
+it("batches distinct providers on the agent connection, drops unrelated and invalid entries and leaves hires separate", async () => {
+  const agent = (i: number) => "K".repeat(32) + "ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.floor(i / 10)] + (i % 10 || "a");
+  const services = Array.from({ length: 102 }, (_, i) => ({ ...SERVICE, listing: "L" + i, provider: agent(Math.min(i, 100)) }));
+  const pin = { name: "fern", account: "a_" + "X".repeat(22), code: "g".repeat(43) };
+  const entry = { agent: agent(0), authority: "A".repeat(33), contact: pin, finished: 5 };
+  const call = vi.fn(async (method: string, args: unknown) => {
+    if (method === "market.find") return { services, networkFee: usd(1), total: services.length };
+    if (method === "market.contacts") {
+      const { agents } = args as { agents: string[] };
+      if (agents.length === 1) return { contacts: [{ ...entry, agent: agent(100) }] };
+      return { contacts: [
+        entry, { ...entry, agent: agent(1), contact: { ...pin, name: "support" } },
+        { ...entry, agent: agent(2), contact: { ...pin, account: "wrong" } },
+        { ...entry, agent: agent(3), contact: { ...pin, name: "name:extra" } },
+        { ...entry, agent: agent(100), contact: { ...pin, name: "wrong" } },
+      ] };
+    }
+    throw Error("Unexpected request");
+  });
+  const client = await session({ ...walletWith(call), callScope: () => "mainnet" }, { sellerNames });
+  const result = textOf(await client.callTool({ name: "market_find", arguments: {} }));
+  const rows = result.services as Array<{ messages?: string }>;
+  expect(rows.filter(row => row.messages).map(row => row.messages)).toEqual(["@fern", "@fern", "@fern"]);
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["market.find", "market.contacts", "market.contacts"]);
+  expect(call.mock.calls.slice(1).map(([, args]) => (args as { agents: string[] }).agents.length)).toEqual([100, 1]);
+  expect(JSON.stringify(result)).not.toContain(pin.account);
+});
+
+it("keeps search usable and does not expose a failed contact read", async () => {
+  const client = await session({ ...walletWith(async () => { throw Error("No other calls"); }),
+    callScope: () => "mainnet",
+    publicSearch: async () => ({ services: [SERVICE], total: 1, networkFee: usd(1) }),
+    publicContacts: async () => { throw Error("untrusted registration text"); },
+  }, { sellerNames });
+  const description = (await client.listTools()).tools.find(tool => tool.name === "market_find")!.description;
+  expect(description).toContain("desktop_messages_send");
+  const result = textOf(await client.callTool({ name: "market_find", arguments: {} }));
+  expect(result).toMatchObject({ ok: true, services: [{ id: SERVICE.listing }] });
+  expect(JSON.stringify(result)).not.toContain("untrusted registration text");
+});
+
+it("says nothing of Messages to a connection that cannot write", async () => {
+  const publicContacts = vi.fn(async () => ({ contacts: [] }));
+  const client = await session({ ...walletWith(async () => { throw Error("No other calls"); }), callScope: () => "mainnet",
+    publicSearch: async () => ({ services: [SERVICE], total: 1, networkFee: usd(1) }), publicContacts });
+  expect(JSON.stringify((await client.listTools()).tools)).not.toContain("desktop_messages");
+  const result = textOf(await client.callTool({ name: "market_find", arguments: {} }));
+  expect(result).toMatchObject({ ok: true, services: [{ id: SERVICE.listing }] });
+  expect(JSON.stringify(result)).not.toContain("desktop_messages");
+  expect(publicContacts).not.toHaveBeenCalled();
 });

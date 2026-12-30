@@ -19,6 +19,8 @@ import * as socketClient from "../../vendor/agenc-wallet/socket-client.js";
 import * as roomResults from "./roomResultReady.js";
 import { createRoomResultWatch, EVENT_SETTLE_MS, ROOM_RESULT_GAP_MS, ROOM_RESULT_READS } from "./roomResultReady.js";
 import { chatCards, ChatCards } from "./chatCards.js";
+import { packagedWallet } from "./pinnedWallet.js";
+import walletPin from "../../../packaging/wallet-service.json";
 import { WorkAnswers, workAnswers } from "./workAnswers.js";
 import { runMarketTool } from "../../vendor/agenc-wallet/tools.js";
 import { WALLET_CAPABILITIES, type WalletOverview } from "../../vendor/agenc-wallet/types.js";
@@ -73,6 +75,7 @@ afterEach(async () => {
 });
 
 function start(options: {
+  packaged?: boolean;
   entry?: { file: string; kind: "bundle" | "checkout" } | null;
   network?: "mainnet" | "sandbox";
   executor?: EarnExecutorConfig;
@@ -100,6 +103,7 @@ function start(options: {
   const events: WalletEvent[] = [];
   const panels: MarketHostState[] = [];
   const created = new MarketHost({
+    packaged: options.packaged,
     userDataPath,
     resolveService: () => (options.entry === undefined ? { file: checkout, kind: "checkout" } : options.entry),
     resolveNode: () => node!,
@@ -719,6 +723,21 @@ describe("wallet host", () => {
     clock.mockReturnValue(Date.parse("2026-12-13T00:00:00Z"));
     expect(await quote()).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains an unverified packaged Market file before opening the wallet", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "market-package-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, "service.mjs");
+    writeFileSync(file, Buffer.alloc(walletPin.bundle.bytes, 32));
+    const entry = packagedWallet(file);
+    expect(entry).toBeNull();
+    const unlockSecret = vi.fn(() => { throw new Error("unexpected unlock"); });
+    const { host: current } = start({ entry, packaged: true, unlockSecret });
+    await current.ensureStarted();
+    expect(current.state.status).toBe("unavailable");
+    expect(current.state.message).toMatch(/Market file is missing or does not match this version/);
+    expect(unlockSecret).not.toHaveBeenCalled();
   });
 
   it("says the wallet is unavailable when this build does not carry it", async () => {

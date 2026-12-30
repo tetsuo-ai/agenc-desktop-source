@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { TransferQuote } from "../../../../vendor/agenc-wallet/money-operations.js";
+import { messagesRestricted, transferCosts } from "../money-policy.js";
 import { nothingSent } from "../background/asks.js";
 import { BotFailure, type Amount, type AskEnd, type AskHandler, type BotContext, type Quote } from "../contract.js";
 import { amountOf, refusedWords, sum, sumWords, words } from "../money.js";
@@ -23,15 +24,21 @@ export const gather: AskHandler<null> = {
     const there = beside(await ctx.reader.call("overview", { fresh: true }));
     if (there === null) throw new BotFailure("offline", "The money there could not be read. Nothing was sent. Try again in a minute.", "later");
     const quotes: TransferQuote[] = [];
-    for (const amount of there) {
+    const limited = messagesRestricted(ctx.paths);
+    // Each asset is a separate debit and receives a new, priced decision.
+    for (const amount of limited ? there.slice(0, 1) : there) {
       // A little SOL beside the USDC can be just enough for its way.
       try { quotes.push(await move(ctx, amount, true)); } catch (error) { if (!quotes.length || !nothingSent(error)) throw error; }
     }
     if (!quotes.length) return { gone: "Nothing is left there. All of it is in the bot's wallet." };
-    const costs = sum(quotes.flatMap(costsOf)), last = quotes.at(-1)!;
+    const last = quotes.at(-1)!;
+    if (limited && (last.kind !== "fund" || last.recipient !== ctx.bot))
+      throw new BotFailure("changed", "The receiving wallet changed. Nothing was sent.");
+    const costs = limited ? transferCosts(ctx.paths, last) : sum(quotes.flatMap(costsOf));
     const quote: Quote = {
-      quoteId: quotes.map(({ id }) => id).join(" "), expiresAt: Math.min(...quotes.map(({ expiresAt }) => expiresAt)), heading: "Bring all money from the person's own wallet into the bot's wallet",
+      quoteId: quotes.map(({ id }) => id).join(" "), expiresAt: Math.min(...quotes.map(({ expiresAt }) => expiresAt)), heading: limited ? "Bring money into the bot's wallet" : "Bring all money from the person's own wallet into the bot's wallet",
       lines: [
+        ...(limited ? [{ label: "To", value: last.recipient }] : []),
         { label: "Comes over", value: sumWords(quotes.map(({ credit }) => amountOf(credit))) },
         { label: "Network", value: sumWords(quotes.flatMap(quote => [amountOf(quote.fee), ...(quote.asset === "USDC" ? [amountOf(quote.rent)] : [])])) },
         { label: "Stays there", value: `at most ${words(amountOf(last.asset === "USDC" ? last.retainedSol : last.retained))}, for the network` },
@@ -45,7 +52,11 @@ export const gather: AskHandler<null> = {
   },
   async approve(ctx, ask, quote, run): Promise<AskEnd> {
     const done: string[] = [];
-    for (const shown of moves.get(quote) ?? []) {
+    const plan = moves.get(quote);
+    if (!plan?.length || (messagesRestricted(ctx.paths) && (plan.length !== 1 || plan[0]!.kind !== "fund" ||
+        plan[0]!.recipient !== ctx.bot || plan[0]!.id !== quote.quoteId)))
+      throw new BotFailure("changed", "The transfer changed. Ask again. Nothing was sent.");
+    for (const shown of plan) {
       const amount = amountOf(shown.credit), what = `bring over ${words(amount)}`;
       let { id } = shown, key = "", begun = false;
       try {

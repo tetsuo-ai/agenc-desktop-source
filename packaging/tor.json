@@ -1,0 +1,65 @@
+{
+  "ship": true,
+  "darwin-arm64": {
+    "version": "0.4.9.18",
+    "archive": {
+      "url": "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-macos-aarch64-16.0.4.tar.gz",
+      "sha256": "cad68d130daeaa24a10a6dd3c42174f5c20cbc0a91e84a9e0a88422fafebf0c8",
+      "bytes": 19130658,
+      "files": {
+        "tor": {
+          "sha256": "980c40538b7fcb3f1ae7e491d018044f477226763f95a43476e947097259dc4b",
+          "bytes": 8683184
+        },
+        "libevent-2.1.7.dylib": {
+          "sha256": "d51339ae695865b911c56c6d4da9a4084a74c9484c856c4fa5c22440ba82e0b9",
+          "bytes": 397832
+        }
+      }
+    },
+    "files": {
+      "tor": {
+        "sha256": "cb9e2d13313b24250726e80dcc2d9bc08b75337ce8b5559a972329810fc55395",
+        "bytes": 8632848
+      },
+      "libevent-2.1.7.dylib": {
+        "sha256": "3ba0b91f525812ed58f80f7a10eb39acf795d8ad50092967b718a235fff0ba14",
+        "bytes": 395664
+      },
+      "LICENSES.txt": {
+        "sha256": "fed2345b543ae7a9fd99c9df21be207d67a683e04e8b0fb05c599762a40fcf72",
+        "bytes": 87068
+      }
+    }
+  },
+  "linux-x64": {
+    "version": "0.4.9.18",
+    "archive": {
+      "url": "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-linux-x86_64-16.0.4.tar.gz",
+      "sha256": "a5ac5838df392c793e98170ff86b4de01d85e9ac11a6471e5c8b6b60c83fc6c7",
+      "bytes": 33873831
+    },
+    "files": {
+      "tor": {
+        "sha256": "b552fc01a8d81f131b5f73cf3bbc88531fccc0af733ff5f18f309db7f688b742",
+        "bytes": 3626904
+      },
+      "libevent-2.1.so.7": {
+        "sha256": "d252ad9c63de5ac276bdcf73f466ecf6ce0b390f33c3d241b6a32ea4e2f59ef6",
+        "bytes": 346424
+      },
+      "libcrypto.so.3": {
+        "sha256": "5aeabfdc44a25644ba8aa1fca1195eb8d1ee5620dd997071de96e1e7c8e60323",
+        "bytes": 5497136
+      },
+      "libssl.so.3": {
+        "sha256": "174da9f11040f8458da324dd9f12bd5580ac74106300b3fb37ac40ac429c3bcb",
+        "bytes": 1060544
+      },
+      "LICENSES.txt": {
+        "sha256": "fed2345b543ae7a9fd99c9df21be207d67a683e04e8b0fb05c599762a40fcf72",
+        "bytes": 87068
+      }
+    }
+  }
+}

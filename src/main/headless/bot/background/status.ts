@@ -1,4 +1,6 @@
 /** One picture from every part. A module that cannot answer leaves its lines empty, it never stops the others. */
+import { readAllowance } from "../allowance.js";
+import { messagesRestricted } from "../money-policy.js";
 import type { WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import type { AskBook, BotContext, BotModule, BotPaths, BotStatus, EventStore, PaidEvent, SpentEvent } from "../contract.js";
 import { amountOf, sum, words, worth } from "../money.js";
@@ -9,9 +11,8 @@ import { Home } from "../owner/home.js";
 import { screenAnswers } from "../owner/windows.js";
 import { plain, SENT_OUT } from "../words.js";
 
-const last = new WeakMap<BotContext, { at: number; view?: WalletOverview; reading?: Promise<WalletOverview | null | undefined> }>();
-/** The balance that a status reads right now, for as long as the status itself waits for it. Who needs it only to explain something asks for no second one beside it. */
-export const balanceOnItsWay = (ctx: BotContext): Promise<WalletOverview | null | undefined> | undefined => last.get(ctx)?.reading;
+import { lastBalance as last } from "./balanceReading.js";
+
 /** Whoever asks may have sent money a moment ago. So the balance is read anew, at most this often. */
 const FRESH_MS = 10_000;
 /** On a slow connection the figures from before are better than none. */
@@ -56,7 +57,7 @@ export async function collectStatus({ version, newer, paths, network, setup, rea
   goes?: (id: string) => boolean;
 }): Promise<BotStatus> {
   const home = new Home(paths);
-  const note = setup ? readBackupNote(home) : null;
+  const note = setup && !messagesRestricted(paths) ? readBackupNote(home) : null;
   const open = () => asks.list("open").filter(({ id }) => !goes(id)).map(({ id, kind, title, until }) => ({ id, kind, title, until }));
   const pending = () => { const rows = [...asks.list("open").filter(({ id }) => goes(id)), ...asks.list("approved"), ...asks.list("unknown")].map(({ id, kind, title }) => ({ id, kind, title })); return rows.length ? rows : undefined; };
   const status: BotStatus = {
@@ -66,6 +67,11 @@ export async function collectStatus({ version, newer, paths, network, setup, rea
     backup: note && { file: note.file, madeAt: note.madeAt, safe: note.confirmedAt !== null, older: false },
     screen: await screenAnswers(home),
   };
+  if (!ctx && messagesRestricted(paths)) {
+    status.messages = true;
+    status.backup = null;
+    status.messageAllowance = readAllowance(paths, Date.now());
+  }
   if (!ctx) {
     status.paid = lastPayments(events);
     return status;
@@ -87,6 +93,12 @@ export async function collectStatus({ version, newer, paths, network, setup, rea
   const bot = overview?.agents.find(row => row.id === ctx.agentId);
   status.offline = !overview || (!late && overview.offline);
   if (late) status.balanceLate = true;
+  if (messagesRestricted(paths)) {
+    status.messages = true;
+    status.backup = null;
+    status.messageAllowance = readAllowance(paths, ctx.now());
+    if (status.limits?.state !== "off") status.limits = null;
+  }
   if (status.backup) {
     const need = backupNeed(note, overview);
     status.backup.safe = need === "good" || (need === "unconfirmed" && !!ctx.chat && "only when the person has both, its file and its code");

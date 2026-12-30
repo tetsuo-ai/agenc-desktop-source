@@ -1,3 +1,4 @@
+import { chatWallet } from "./chatWallet.js";
 import { listenWindowsPipe } from "../vendor/agenc-wallet/windows-pipe.js";
 /**
  * Exposes the app's own surfaces to the agent as one MCP server: the
@@ -9,8 +10,8 @@ import { listenWindowsPipe } from "../vendor/agenc-wallet/windows-pipe.js";
  * Desktop always supplies DesktopControl and must not fall back to that mode.
  *
  * Security: private production mode uses an owner-only Unix socket, a bearer
- * minted per owner binding, and Host/Origin checks. Only the compatibility
- * browser-only embedding listens on loopback TCP.
+ * minted per owner binding, and Host/Origin checks. The separate loopback
+ * listener for Messages cannot resolve private socket bindings.
  */
 
 import {
@@ -32,7 +33,11 @@ import type { BrowserPane, PageSnapshot } from "./browserPane.js";
 import type { TerminalHost, DesktopSurfaceOwner } from "./terminal.js";
 import type { DesktopControl } from "./desktopControl.js";
 import type { SessionMcpServerConfig } from "../vendor/agenc-sdk/protocol.js";
-import { createDesktopToolServer } from "./desktopTools.js";
+import { registerMessageTools, type MessageCaller, type MessageToolHost } from "./messages/agentTools.js";
+import { MESSAGE_SERVER } from "./messageToolNames.js";
+import { createDesktopToolServer, createMessageToolServer } from "./desktopTools.js";
+import type { MarketChats } from "./market/marketChat.js";
+import { agentSellerNames } from "./market/marketContacts.js";
 import { MARKET_TOOL_INSTRUCTIONS, registerMarketTools, type MarketToolHost } from "./market/marketTools.js";
 import type { DelegationToolHost } from "./delegation/delegateTools.js";
 import { installDesktopSchemaBoundary, MAX_TOOL_INPUT_ELEMENTS } from "./desktopSchemaBoundary.js";
@@ -101,22 +106,35 @@ const text = (value: string) => ({ content: [{ type: "text" as const, text: valu
 interface OwnerBinding { readonly token: string; readonly owner: DesktopSurfaceOwner }
 /**
  * An outside agent's binding (a person's own CLI in a terminal tab): the seven
- * market tools and nothing else, through one wallet agent. It is never in
+ * market tools through one wallet agent. In-app chat bindings can also
+ * request a reviewed Messages exchange for that chat only. It is never in
  * `#owners`, so it can never reach a browser, terminal, window, settings or
  * routine tool, and no sessionConfig or authority proof is ever made from it.
  */
 /** `id` names the binding in what Market keeps of its calls; never the bearer, which stays in memory. */
 interface MarketOnlyBinding { readonly token: string; readonly id: string; readonly marketOnly: { readonly label: string; readonly market: MarketToolHost };
   /** The Desktop chat whose transcript draws this binding's cards. Never part of a call's identity: that is `id`, new per launch. */
-  readonly chatSession?: string }
+  readonly chatSession?: string;
+  readonly canShare?: () => boolean;
+  readonly messagesOnly?: { stop: () => void };
+  readonly limitClaude?: MessageCaller["limitClaude"];
+  readonly notice?: MessageCaller["notice"];
+  /** Windows Core uses only Market. Keep its existing binding id for money cards. */
+  readonly nativeChat?: string }
 /**
  * Claude Code's permission prompt tool for a chat whose agent it is: one tool,
  * `permission_prompt`, which shows the ask to the person and returns their
- * answer. Separate from the market binding, which keeps exactly its seven tools.
+ * answer. Separate from the chat tool binding.
  */
 interface PermissionBinding { readonly token: string; readonly permission: { readonly label: string; readonly ask: PermissionPromptHandler } }
+interface MessageBinding {
+  readonly token: string;
+  readonly messages: DesktopSurfaceOwner;
+  readonly active: (dispatch: boolean) => boolean;
+  pending: number;
+}
 type OutsideBinding = MarketOnlyBinding | PermissionBinding;
-type Binding = OwnerBinding | OutsideBinding;
+type Binding = OwnerBinding | OutsideBinding | MessageBinding;
 
 /** Answers one permission ask: Claude Code's own result shape, as an object. */
 export type PermissionPromptHandler = (request: { tool_name: string; input: unknown; tool_use_id?: string }) =>
@@ -150,6 +168,9 @@ export interface MarketOnlyBindingHandle {
 
 export class BrowserMcpServer {
   #http: Server | null = null;
+  #messageHttp?: Server;
+  #messagePort?: Promise<number>;
+  readonly #messageBindings = new Map<string, MessageBinding>();
   #token = "";
   #port = 0;
   #registrationRun: Promise<void> | null = null;
@@ -176,6 +197,8 @@ export class BrowserMcpServer {
   /** Main-only endpoint identity proof. Never exposed through MCP tool arguments. */
   setAuthorityProof(provider: AuthorityProofProvider): void { this.#authorityProof = provider; }
 
+  #marketChats?: MarketChats;
+  setMarketChats(chats: MarketChats): void { this.#marketChats = chats; }
   #market: MarketToolHost | undefined;
   #marketConnect: MarketConnectHandler | null = null;
   /**
@@ -189,6 +212,8 @@ export class BrowserMcpServer {
   onSocket(listener: ((path: string | null) => void) | null): void { this.#socketListener = listener; }
   /** Give new session tool servers the market tools (find, hire, status, review). */
   setMarketHost(market: MarketToolHost): void { this.#market = market; }
+  #messages: MessageToolHost | undefined;
+  setMessageHost(messages: MessageToolHost | undefined): void { this.#messages = messages; }
   #delegation: DelegationToolHost | undefined;
   /** Give new session tool servers the delegation tools too (AGENC_DESKTOP_TIMELINE=1 only). */
   setDelegationHost(delegation: DelegationToolHost): void { this.#delegation = delegation; }
@@ -198,11 +223,93 @@ export class BrowserMcpServer {
     if (!this.control || !this.url) throw new Error("Desktop controls are not running.");
     if (typeof owner.sessionId !== "string" || owner.sessionId.length === 0 || owner.sessionId.length > 256 ||
       !Number.isSafeInteger(owner.windowId) || owner.windowId <= 0 || !isAbsolute(owner.cwd)) throw new Error("Invalid Desktop session binding.");
-    const key = JSON.stringify([owner.sessionId, owner.windowId, owner.cwd, owner.routineRun]);
+    const marked = !owner.routineRun && chatWallet.state(owner.sessionId) === "messages";
+    const key = JSON.stringify([owner.sessionId, owner.windowId, owner.cwd, owner.routineRun, marked]);
     let entry = this.#owners.get(key);
-    if (!entry) { entry = { token: randomBytes(24).toString("hex"), owner: { ...owner } }; this.#owners.set(key, entry); }
+    if (!entry) {
+      // A resumed Messages runtime must not share a bearer or an open
+      // transport with its predecessor, even in the same window and cwd.
+      if (marked) this.#revokeOwners(prior => prior.sessionId === owner.sessionId && !prior.routineRun);
+      entry = { token: randomBytes(24).toString("hex"), owner: { ...owner } };
+      this.#owners.set(key, entry);
+    }
     return { name: "agenc-desktop-control", transport: "http", endpoint: this.url,
       headers: { Authorization: `Bearer ${entry.token}` }, localOnly: true, required: true };
+  }
+
+  // An unsigned localOnly attachment uses loopback HTTP. Only Core's
+  // signed control attachment can use the private Unix socket.
+  async messageConfig(owner: DesktopSurfaceOwner, active: MessageBinding["active"]): Promise<SessionMcpServerConfig> {
+    if (!this.control || this.#stopping || !this.#messages || !this.#market || owner.routineRun || !active(false))
+      throw new Error("Messages are unavailable.");
+    // On reconnect Core can refresh the old overlay before we replace
+    // this bearer. An expired Messages server must not block ordinary tools.
+    const required = chatWallet.state(owner.sessionId) === "messages";
+    if (!required && this.#messages.enabled?.() === false) throw new Error("Messages are unavailable.");
+    if (required)
+      this.#revokeOwners(prior => prior.sessionId === owner.sessionId && !prior.routineRun);
+    else this.revokeMessages(owner.sessionId);
+    const token = randomBytes(32).toString("hex");
+    const binding = { token, messages: { ...owner }, active, pending: 0 };
+    this.#messageBindings.set(token, binding);
+    try {
+      const port = await (this.#messagePort ??= this.#listenForMessages());
+      if (this.#stopping || !this.#live(binding)) throw new Error("Messages are unavailable.");
+      return { name: MESSAGE_SERVER, transport: "http", endpoint: `http://127.0.0.1:${port}/mcp`,
+        headers: { Authorization: `Bearer ${token}` }, localOnly: true, required };
+    } catch (error) {
+      this.#messageBindings.delete(token);
+      throw error;
+    }
+  }
+
+  #listenForMessages(): Promise<number> {
+    const http = createServer((request, response) => {
+      if (this.#stopping || http !== this.#messageHttp) { response.writeHead(503).end(); return; }
+      if (request.url !== "/mcp") { response.writeHead(404).end(); return; }
+      const authorization = request.headers.authorization;
+      const binding = authorization?.startsWith("Bearer ") ? this.#messageBindings.get(authorization.slice(7)) : undefined;
+      if (!binding || !this.#live(binding)) { response.writeHead(401).end("Messages binding is inactive or missing."); return; }
+      const port = (http.address() as AddressInfo).port;
+      if (request.headers.host !== `127.0.0.1:${port}` || request.headers.origin !== undefined) {
+        response.writeHead(403).end(); return;
+      }
+      // Revoke immediately for new work. Let a submitted call finish
+      // writing its result before closing its MCP transport.
+      if (request.method === "POST") {
+        binding.pending++;
+        response.once("close", () => {
+          if (--binding.pending === 0 && !this.#messageBindings.has(binding.token))
+            this.#revokeTokens(new Set([binding.token]));
+        });
+      }
+      void this.#handle(request, response, this.#generation, binding, port).catch(error => {
+        if (!response.headersSent) response.writeHead(error instanceof RangeError ? 413 : 500).end();
+      });
+    });
+    this.#messageHttp = http;
+    this.#trackConnections(http);
+    return new Promise<number>((resolve, reject) => {
+      http.once("error", reject);
+      http.listen(0, "127.0.0.1", () => {
+        http.removeListener("error", reject);
+        resolve((http.address() as AddressInfo).port);
+      });
+    }).catch(error => {
+      if (http === this.#messageHttp) { this.#messageHttp = undefined; this.#messagePort = undefined; }
+      throw error;
+    });
+  }
+
+  revokeMessages(sessionId?: string): void {
+    for (const binding of this.#messageBindings.values()) {
+      if (sessionId === undefined || sessionId === binding.messages.sessionId) this.#revokeMessage(binding);
+    }
+  }
+
+  #revokeMessage(binding: MessageBinding): void {
+    this.#messageBindings.delete(binding.token);
+    if (!binding.pending) this.#revokeTokens(new Set([binding.token]));
   }
 
   get ownerCount(): number { return this.#owners.size; }
@@ -210,19 +317,22 @@ export class BrowserMcpServer {
   get marketOnlyCount(): number { return this.#marketOnly.size; }
 
   /**
-   * A binding for an outside agent: only the market tools, acting
+   * An outside agent can access Market and, only from an interactive
+   * Desktop chat, request a Messages review. Its Market tools act
    * through `market` (one wallet agent), with a bearer of its own. The
    * caller revokes it when the agent's terminal closes; stop() drops all.
    */
-  marketOnlyBinding(options: { label: string; market: MarketToolHost; nativeSession?:string;
+  marketOnlyBinding(options: { label: string; market: MarketToolHost; nativeSession?: string; nativeChat?: string;
     /** The Desktop chat this agent runs for: the Market cards its calls raise are drawn in that chat (chatCards.ts). */
-    chatSession?: string }): MarketOnlyBindingHandle {
+    chatSession?: string; canShare?: () => boolean; messagesOnly?: { stop: () => void };
+    limitClaude?: MessageCaller["limitClaude"]; notice?: MessageCaller["notice"] }): MarketOnlyBindingHandle {
     if (!this.control || !this.url || this.#socket === null) throw new Error("Desktop controls are not running.");
     if (typeof options.label !== "string" || options.label.length === 0 || options.label.length > 64) throw new Error("Invalid outside agent binding.");
     // A call's identity is per launch (`id`): a relaunched, resumed or moved chat whose model numbers its calls again
     // ("call_0") must not get an earlier launch's settled answer. The chat id only routes its cards (money review item 15).
     const binding: MarketOnlyBinding = { token: randomBytes(32).toString("hex"), id: options.nativeSession ?? `outside-${randomBytes(8).toString("hex")}`, marketOnly: { label: options.label, market: options.market },
-      ...(options.chatSession !== undefined ? { chatSession: options.chatSession } : {}) };
+      chatSession: options.chatSession, nativeChat: options.nativeChat, canShare: options.canShare,
+      messagesOnly: options.messagesOnly, limitClaude: options.limitClaude, notice: options.notice };
     this.#marketOnly.set(binding.token, binding);
     const token = binding.token;
     return { socketPath: this.#socket.path, endpoint: this.url, token, revoke: () => this.#revokeTokens(new Set([token])) };
@@ -246,6 +356,7 @@ export class BrowserMcpServer {
 
   #live(binding: Binding | undefined): boolean {
     if (binding === undefined) return false;
+    if ("messages" in binding) return this.#messageBindings.get(binding.token) === binding && binding.active(false);
     return "owner" in binding ? [...this.#owners.values()].includes(binding) : this.#marketOnly.get(binding.token) === binding;
   }
 
@@ -262,6 +373,7 @@ export class BrowserMcpServer {
   #revokeOwners(matches: (owner: DesktopSurfaceOwner) => boolean): void {
     const revoked = new Set<string>();
     for (const [key, entry] of this.#owners) if (matches(entry.owner)) { revoked.add(entry.token); this.#owners.delete(key); }
+    for (const entry of this.#messageBindings.values()) if (matches(entry.messages)) this.#revokeMessage(entry);
     this.#revokeTokens(revoked);
   }
 
@@ -283,10 +395,14 @@ export class BrowserMcpServer {
   #buildServer(binding?: Binding): McpServer {
     if (this.control) {
       if (!binding) throw new Error("Missing private Desktop session binding.");
+      if ("messages" in binding) {
+        if (!this.#market || !this.#messages) throw new Error("Messages are unavailable.");
+        return createMessageToolServer(binding.messages, () => this.#live(binding) && binding.active(true), this.#market, this.#messages);
+      }
       if ("marketOnly" in binding) return this.#buildMarketOnlyServer(binding);
       if ("permission" in binding) return this.#buildPermissionServer(binding);
       return createDesktopToolServer(this.pane, this.terminal, this.control, binding.owner,
-        () => [...this.#owners.values()].includes(binding), this.#market, this.#delegation);
+        () => [...this.#owners.values()].includes(binding), this.#market, this.#delegation, this.#messages, this.#marketChats);
     }
     const server = new McpServer(
       { name: SERVER_NAME, version: "1.0.0" },
@@ -556,11 +672,23 @@ export class BrowserMcpServer {
     return server;
   }
 
-  /** The market tools, nothing else. A revoked bearer reaches no wallet. */
+  /** Only a native, bound chat can also request a Messages review. */
   #buildMarketOnlyServer(binding: MarketOnlyBinding): McpServer {
     const valid = (): boolean => this.#marketOnly.get(binding.token) === binding;
+    if (binding.messagesOnly) {
+      if (!this.#messages || !this.#market || !binding.chatSession || binding.marketOnly.label !== "claude-code")
+        throw new Error("Messages are unavailable.");
+      return createMessageToolServer({ sessionId: binding.chatSession, agent: "claude-code", canShare: binding.canShare, stop: binding.messagesOnly.stop },
+        () => valid() && binding.canShare?.() === true, this.#market, this.#messages);
+    }
     const server = new McpServer({ name: "agenc-market", version: "1.0.0" }, { instructions: MARKET_TOOL_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
-    installDesktopSchemaBoundary(server, valid);
+    installDesktopSchemaBoundary(server, valid, undefined, this.#messages);
+    if (this.#messages && binding.chatSession) {
+      registerMessageTools(server, this.#messages, {
+        sessionId: binding.chatSession, agent: binding.marketOnly.label, valid, canShare: binding.canShare,
+        limitClaude: binding.limitClaude, notice: binding.notice,
+      });
+    }
     // Its services, and the record of its hires and requests, are kept by the app's Market for the agent its own connection acts for.
     const market = this.#market;
     registerMarketTools(server, {
@@ -569,6 +697,7 @@ export class BrowserMcpServer {
         return binding.marketOnly.market.agentConnection(null);
       },
       publicSearch: market?.publicSearch?.bind(market),
+      publicContacts: market?.publicContacts?.bind(market),
       workerSetup: market?.workerSetup,
       portableOffers: market?.portableOffers,
       verifyPairedService:market?.verifyPairedService?.bind(market),
@@ -583,7 +712,12 @@ export class BrowserMcpServer {
       supportsOwnDelivery: () => market?.supportsOwnDelivery?.() === true,
       ...(market?.takeRefusal !== undefined ? { takeRefusal: (agentId: string, said: string, asked: number, code?: string) => market.takeRefusal!(agentId, said, asked, code) } : {}),
       ...(market?.oneJobPerKey !== undefined ? { oneJobPerKey: () => market.oneJobPerKey!() } : {}),
-    }, null, { access: binding.marketOnly.market.access, bindingValid: valid, sessionId: binding.id, ...(binding.chatSession !== undefined ? { chatSession: binding.chatSession } : {}), standingConnection: binding.marketOnly.market.standingConnection, installation: binding.marketOnly.market.installation });
+    }, null, {
+      access: binding.marketOnly.market.access, bindingValid: valid, sessionId: binding.id,
+      marketChats: this.#marketChats, chatSession: binding.chatSession, nativeChat: binding.nativeChat,
+      ...(this.#messages && binding.chatSession ? { sellerNames: agentSellerNames(this.#messages) } : {}),
+      standingConnection: binding.marketOnly.market.standingConnection, installation: binding.marketOnly.market.installation,
+    });
     return server;
   }
 
@@ -618,6 +752,15 @@ export class BrowserMcpServer {
     const run = this.#startOnce(generation);
     this.#startRun = run;
     try { return await run; } finally { if (this.#startRun === run) this.#startRun = null; }
+  }
+
+  #trackConnections(http: Server): void {
+    const generation = this.#generation;
+    http.on("connection", (socket) => {
+      if (this.#stopping || generation !== this.#generation) { socket.destroy(); return; }
+      this.#connections.add(socket);
+      socket.once("close", () => this.#connections.delete(socket));
+    });
   }
 
   async #startOnce(generation: number): Promise<string> {
@@ -656,11 +799,7 @@ export class BrowserMcpServer {
         if (!response.headersSent) response.writeHead(error instanceof RangeError ? 413 : 500).end("mcp request rejected");
       });
     });
-    http.on("connection", (socket) => {
-      if (this.#stopping || generation !== this.#generation) { socket.destroy(); return; }
-      this.#connections.add(socket);
-      socket.once("close", () => this.#connections.delete(socket));
-    });
+    this.#trackConnections(http);
     this.#http = http;
     try {
       if (this.control && process.platform === "win32") {
@@ -687,7 +826,7 @@ export class BrowserMcpServer {
         if (!socketStat.isSocket() || socketStat.isSymbolicLink() || socketStat.uid !== process.getuid()
           || socketStat.nlink !== 1 || (socketStat.mode & 0o7777) !== 0o600) throw new Error("Unsafe private Desktop socket.");
         this.#socket.dev = socketStat.dev; this.#socket.ino = socketStat.ino;
-        // Logical HTTP authority only. No TCP listener or fallback exists in private mode.
+        // Logical HTTP authority only. Private controls never use TCP.
         this.#port = PREFERRED_PORT;
       } else {
         await new Promise<void>((resolve, reject) => {
@@ -785,6 +924,7 @@ export class BrowserMcpServer {
     response: ServerResponse,
     generation: number,
     binding?: Binding,
+    port = this.#port,
   ): Promise<void> {
     const sessionId = request.headers["mcp-session-id"];
     const existing =
@@ -815,7 +955,7 @@ export class BrowserMcpServer {
       maxRequestBodySize: MAX_MCP_BODY_BYTES,
       sessionIdGenerator: () => randomUUID(),
       enableDnsRebindingProtection: true,
-      allowedHosts: [`127.0.0.1:${this.#port}`, `localhost:${this.#port}`],
+      allowedHosts: [`127.0.0.1:${port}`, `localhost:${port}`],
       onsessioninitialized: (id: string) => {
         if (this.#stopping || generation !== this.#generation ||
           (this.control && !this.#live(binding))) {
@@ -879,7 +1019,7 @@ export class BrowserMcpServer {
 
   stop(): Promise<void> {
     if (this.#stopRun !== null) return this.#stopRun;
-    if (this.#http === null && this.#transports.size === 0 && this.#startRun === null && this.#socket === null) return Promise.resolve();
+    if (!this.#messageHttp && this.#http === null && this.#transports.size === 0 && this.#startRun === null && this.#socket === null) return Promise.resolve();
     this.#stopping = true;
     this.#generation += 1;
     const starting = this.#startRun;
@@ -888,7 +1028,11 @@ export class BrowserMcpServer {
   }
 
   async #stopOnce(): Promise<void> {
-    const http = this.#http;
+    this.#messageBindings.clear();
+    await this.#messagePort?.catch(() => {});
+    const servers = [this.#http, this.#messageHttp];
+    this.#messageHttp = undefined;
+    this.#messagePort = undefined;
     const wasUrl = this.url;
     if (wasUrl !== null) this.#socketListener?.(null);
     this.#http = null;
@@ -903,7 +1047,7 @@ export class BrowserMcpServer {
     // transports first, including idle streams and initializing sessions.
     await settleBefore(Promise.allSettled(transports.map(transport =>
       Promise.resolve().then(() => transport.close()))), MCP_TRANSPORT_CLOSE_MS);
-    if (http !== null) {
+    for (const http of servers) if (http) {
       await new Promise<void>((resolve) => {
         let finished = false;
         const finish = (): void => {

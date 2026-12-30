@@ -1777,28 +1777,40 @@ html:not(.theme-dark) .welcome-cycle-accent {
    until the pointer is over the chat, as every scroller's does, and is as
    wide as theirs (9px less two 2.5px borders). */
 .transcript,
-.transcript:hover {
+.transcript:hover,
+.settings-scroll,
+.settings-scroll:hover,
+.market-workspace-panel,
+.market-workspace-panel:hover,
+.plugin-workspace-scroll,
+.plugin-workspace-scroll:hover {
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
 
-.transcript::-webkit-scrollbar {
+.transcript::-webkit-scrollbar,
+.settings-scroll::-webkit-scrollbar,
+.market-workspace-panel::-webkit-scrollbar,
+.plugin-workspace-scroll::-webkit-scrollbar {
   width: 6px;
 }
 
-.transcript::-webkit-scrollbar-button {
+.transcript::-webkit-scrollbar-button,
+.settings-scroll::-webkit-scrollbar-button,
+.market-workspace-panel::-webkit-scrollbar-button,
+.plugin-workspace-scroll::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
 }
 
-html:root .transcript::-webkit-scrollbar-thumb {
+html:root :is(.transcript, .settings-scroll, .market-workspace-panel, .plugin-workspace-scroll)::-webkit-scrollbar-thumb {
   background: transparent;
   background-clip: padding-box;
   border-width: 1px;
 }
 
-html:root .transcript:hover::-webkit-scrollbar-thumb {
+html:root :is(.transcript, .settings-scroll, .market-workspace-panel, .plugin-workspace-scroll):hover::-webkit-scrollbar-thumb {
   background: rgba(120, 128, 150, 0.35);
   background-clip: padding-box;
 }
@@ -3798,14 +3810,15 @@ html.theme-glass .profile-card {
   padding: 0;
 }
 
+/* It fills the panel, so the wheel works everywhere and the bar stands at the
+   edge. The padding keeps the column of 708px. */
 .settings-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   width: 100%;
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 30px 36px 40px;
+  padding: 30px max(36px, 50% - 354px) 40px;
+  scrollbar-gutter: stable;
 }
 
 .settings-heading {
@@ -3889,11 +3902,13 @@ html.theme-glass .profile-card {
 .open-source-notice pre {
   max-height: 260px;
   margin-top: 8px;
+  padding: 4px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
 }
+.open-source-notice pre:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
 
 .setting-control {
   flex: none;
@@ -6101,6 +6116,7 @@ html:root .session-opening .ticker-activity.tooling .ticker-activity-ink {
 }
 .tka-option:hover { background: var(--hover); }
 .tka-option[aria-selected="true"] { background: var(--hover); }
+.tka-option.active { background: var(--hover); box-shadow: inset 2px 0 0 var(--text-secondary); }
 .tka-option-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .tka-option-name {
   overflow: hidden;
@@ -7010,7 +7026,7 @@ html:not(.theme-dark) .add-item:focus-visible {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  height: 30px;
+  min-height: 30px;
   padding: 0 6px 0 5px;
   border-radius: var(--radius-compact);
 }
@@ -7071,8 +7087,10 @@ body.row-dragging {
 .queue-input {
   flex: 1;
   min-width: 0;
+  resize: none;
   font-family: var(--sans);
   font-size: 13.5px;
+  line-height: 20px;
   color: var(--text);
   background: var(--wrapper);
   border: 1px solid var(--border);
@@ -7842,6 +7860,19 @@ html.theme-dark
   color: var(--err);
 }
 
+.composer-icons:has(> .composer-note) { min-width: 0; }
+/* The open mode button takes the place beside it, until it has closed again. */
+.composer-permission.is-open ~ .composer-note { visibility: hidden; transition-delay: 0s; }
+.composer-note {
+  transition: visibility 0s 220ms;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .composer-icon {
   cursor: pointer;
   position: relative;
@@ -8608,12 +8639,31 @@ html.theme-dark .search-box {
   color: var(--text-secondary);
 }
 
+.search-privacy-toggle {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-control);
+  background: var(--ui-surface-1);
+  color: var(--ui-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.search-privacy-toggle[aria-pressed="true"] { background: var(--ui-accent-soft); border-color: var(--ui-border-strong); }
+.search-privacy-toggle:hover { background: var(--ui-surface-2); border-color: var(--ui-border-strong); }
+.search-privacy-toggle:active { background: var(--ui-border); }
+.search-privacy-toggle:focus-visible { outline: 2px solid var(--ui-input-focus); outline-offset: 1px; }
+
 .search-box input {
   width: 100%;
   border: none;
   outline: none;
   background: none;
-  padding: 14px 16px 12px 42px;
+  padding: 14px 144px 12px 42px;
   font: inherit;
   font-size: 14px;
   color: var(--text);
@@ -9520,6 +9570,11 @@ html.theme-dark .md code.inline {
   padding-top: 40px;
 }
 
+/* A window too low for the whole list scrolls it. */
+.settings-nav .side-top {
+  overflow-y: auto;
+}
+
 html.theme-dark .settings-nav img,
 html.theme-dark .settings-nav .icon-20 {
   filter: brightness(0) invert(1);
@@ -9723,7 +9778,10 @@ html.platform-linux body {
   background: transparent;
 }
 
+/* The window itself is see-through here. Fading the whole app in would show
+   what lies behind it each time Settings opens or closes. */
 html.platform-linux .app {
+  animation: none;
   border-radius: var(--radius-window);
   overflow: hidden;
   border: 1px solid rgba(0, 0, 0, 0.22);
@@ -10916,6 +10974,14 @@ html.theme-glass .terminal-pane {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* With the timeline off, the title is the button that selects its tab and reads as plain text. */
+button:is(.browser-tab-title, .terminal-tab-title):not([role="tab"]) {
+  padding: 0;
+  text-align: start;
+  cursor: default;
+  transition: none;
 }
 
 .browser-tab-x {
@@ -16301,9 +16367,10 @@ html.theme-glass.theme-dark .app-sidebar .side-primary-item.active {
 }
 .archive-undo {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px;
   padding: 4px 6px 4px 10px;
   background: var(--ui-surface-0);
   color: var(--ui-text);
@@ -16311,6 +16378,7 @@ html.theme-glass.theme-dark .app-sidebar .side-primary-item.active {
   border-radius: var(--radius-control);
   font-size: 13px;
 }
+.archive-undo span { margin-right: auto; white-space: nowrap; }
 .archive-undo button {
   min-height: 28px;
   padding: 0 8px;
@@ -16319,6 +16387,7 @@ html.theme-glass.theme-dark .app-sidebar .side-primary-item.active {
   font-weight: 550;
 }
 .archive-undo button:hover { background: var(--ui-surface-2); }
+.archive-undo button:active { background: var(--ui-border); }
 .archive-undo button:focus-visible { outline: 2px solid var(--ui-accent); }
 
 .app-sidebar .side-connection {
@@ -18247,7 +18316,9 @@ html:root[data-interface-colors]:not([data-interface-colors="original"]) :is(.se
 .display-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 .display-table th, .display-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .display-table th { position: sticky; top: 0; background: var(--menu-surface); }
-.display-table-toolbar { display: flex; justify-content: flex-end; margin-bottom: 5px; }
+.display-table-toolbar { display: flex; align-items: center; justify-content: flex-end; margin-bottom: 5px; }
+.display-table-copy-status { font-size: 12px; color: var(--text-secondary); }
+.display-table-copy-status:not(:empty) { margin: 0 7px; }
 .display-table button, .display-file-actions button { border: 1px solid var(--border); border-radius: var(--radius-tight); background: var(--menu-surface); color: inherit; padding: 5px 9px; cursor: pointer; }
 .display-table button:hover, .display-file-actions button:hover { background: var(--hover); }
 .display-table button:active, .display-file-actions button:active { transform: translateY(1px); }
@@ -18867,6 +18938,7 @@ html.theme-dark .gitp { --gitp-added: #8ae5a6; --gitp-removed: #ffa0a7; --gitp-w
 .gitp-btn:hover:not(:disabled) { background: var(--ui-surface-2); border-color: var(--ui-border-strong); }
 .gitp-btn:active:not(:disabled) { background: var(--ui-border); }
 .gitp-btn:disabled { cursor: default; color: var(--ui-text-muted); opacity: 0.7; }
+.gitp-btn[aria-disabled="true"] { cursor: default; color: var(--ui-text-muted); opacity: 0.7; }
 .gitp-btn.gitp-primary { background: var(--ui-action-bg); color: var(--ui-action-fg); border-color: var(--ui-action-bg); }
 .gitp-btn.gitp-primary:hover:not(:disabled) { background: var(--ui-action-bg); border-color: var(--ui-action-bg); filter: brightness(1.15); }
 html.theme-dark .gitp-btn.gitp-primary:hover:not(:disabled) { filter: brightness(0.88); }
@@ -18923,6 +18995,17 @@ html.theme-dark .gitp-link { color: #8cb8ff; }
 /* The repository's pull requests: the rail's rows, flat in the panel, their cards opening downward. */
 .gitp-prs .git-row { box-shadow: none; background: var(--ui-surface-1); }
 .gitp-prs :is(.git-ci-pop, .git-hover-card) { top: calc(100% + 5px); bottom: auto; }
+/* The dismissed ones, folded. Long names give way so that Restore stays in the panel. */
+.gitp-dismissed > .gitp-file-btn { flex: none; margin: -5px -6px; font-weight: 600; }
+.gitp-dismissed > .gitp-file-btn:hover { background: var(--ui-surface-1); }
+.gitp-dismissed > .gitp-file-btn:active { background: var(--ui-border); }
+.gitp-dismissed > .gitp-file-btn > span:first-child { flex: 1; }
+.gitp-dismissed ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gitp-dismissed li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
+.gitp-dismissed li > :is(.git-row-repo, .gitp-dismissed-title) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gitp-dismissed li > .git-row-repo { flex: 0 1 auto; max-width: 30%; }
+.gitp-dismissed-title { flex: 1; }
+.gitp-dismissed li > .gitp-btn { flex: none; min-height: 26px; padding: 2px 10px; }
 .gitp-files, .gitp-worktrees, .gitp-cleanup ul { list-style: none; margin: 0; padding: 0; }
 .gitp-files { display: flex; flex-direction: column; gap: 1px; margin: 0 -6px; }
 .gitp-file-row { display: flex; align-items: center; gap: 6px; padding-left: 6px; border-radius: var(--radius-compact); }
@@ -18984,6 +19067,9 @@ html.theme-dark .gitp-link { color: #8cb8ff; }
 .gitp-worktrees li.current { color: var(--ui-text); }
 .gitp-worktrees li .gitp-chip { font-family: var(--sans); }
 .gitp-worktrees svg { flex: none; }
+.gitp-worktrees .gitp-copied { margin-left: auto; font-family: var(--sans); white-space: nowrap; }
+.gitp-worktrees .gitp-link { flex: none; font-family: var(--sans); }
+.gitp-worktrees .gitp-link:active { background: var(--ui-border); }
 .gitp-cleanup { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--ui-border); border-radius: var(--radius-control); background: var(--ui-surface-1); }
 .gitp-cleanup li { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .gitp-cleanup li .gitp-dim { font-family: var(--sans); }
@@ -19095,6 +19181,10 @@ html.theme-dark .gitp-link { color: #8cb8ff; }
 .review-note > div { flex: 1; min-width: 0; }
 .review-note p { margin: 2px 0; white-space: pre-wrap; }
 .review-note-actions { display: flex; flex: none; align-items: flex-start; }
+.review-draft .gitp-section-head { flex-wrap: wrap; }
+.review-privacy { padding: 3px 8px; font-size: 12px; font-weight: 500; }
+.review-privacy[aria-pressed="true"] { background: var(--ui-accent-soft); border-color: var(--ui-border-strong); }
+.review-removed { display: flex; align-items: center; gap: 8px; }
 .worktree-setup-step { margin: 2px 16px; font-size: 12px; color: var(--ui-text); }
 .worktree-setup-step summary { padding: 4px; cursor: pointer; }
 .worktree-setup-step summary:hover { background: var(--ui-surface-1); }
@@ -19439,3 +19529,6 @@ html:root .app [data-chat-composer] .composer-inner:has(textarea:focus-visible) 
   outline: 2px solid var(--ui-accent);
   outline-offset: -2px;
 }
+
+/* It lies under the pane and is needed only when the pane does not come, so it waits a moment. */
+.messages-reopen { margin: auto; align-self: center; padding: 10px 16px; border-radius: var(--radius-control); background: var(--hover); color: inherit; animation: m-fade-in var(--m-short, 180ms) var(--m-ease-out, ease-out) .6s backwards; }

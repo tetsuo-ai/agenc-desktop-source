@@ -5,10 +5,12 @@
  */
 
 import { ChatTransfers, coreContextWindow, handoverContext } from "./chatTransfer.js";
+import { markComposerRequest } from "./messageChat.js";
 import { delegationHost, setCheckpointObserver, tapEvent } from "./delegation/eventTap.js";
 import { registerPictureViewerIpc } from "./pictureViewerIpc.js";
 import { MAX_OUTSIDE_TEXT_BYTES, isOutsideTextFile } from "../shared/outsideAttachments.js";
-import { outsideInput, type OutsideInput } from "./outsideAgents/chat/attachments.js";
+import { messagesWall } from "./outsideAgents/harnesses.js";
+import { noteAttachment, outsideInput, type OutsideInput } from "./outsideAgents/chat/attachments.js";
 import { markPrivateChatFolders, outsideWorktreesFolder, privateChatFolders, privateChatsRoot } from "./outsideAgents/privateChats.js";
 import { searchComposerFiles } from "./composerFiles.js";
 import { composerProjectCwd, loadComposerSkills } from "./composerCatalog.js";
@@ -97,6 +99,7 @@ import {
   readApprovedImageDataUrl,
 } from "./prompt-attachments.js";
 import {
+  hasAttachment,
   NATIVE_IMAGE_PICKER_EXTENSIONS,
 } from "../shared/promptAttachments.js";
 import type { BrowserPane } from "./browserPane.js";
@@ -112,6 +115,7 @@ import {
 import { openSettingsPath } from "./configActions.js";
 import { safeConfigError } from "./configDiagnostics.js";
 import { isMissingGitConfigValue, parseGitIdentity } from "./gitConfig.js";
+import { chatWallet, NO_COMMANDS } from "./chatWallet.js";
 import { validGoalContextRunId, withGoalChatContext } from "./goalChatContext.js";
 import { applyGoalRun, goalRunApplyState } from "./goalApply.js";
 import { guardedGitCallerEnvironment } from "./gitConfigGuard.js";
@@ -570,7 +574,8 @@ export function registerIpc(
   const holdsPrivateChat = privateChatFolders(privateChatsRoot(app.getPath("userData")));
   const listed = (sessions: readonly SessionInfo[]): SessionInfo[] => {
     mediaFiles.addChats(sessions);
-    return markPrivateChatFolders(sessions, holdsPrivateChat);
+    return markPrivateChatFolders(sessions, holdsPrivateChat).map(session =>
+      chatWallet.state(session.sessionId) === "messages" ? { ...session, walletOff: true } : session);
   };
   const openMedia = (sessionId: unknown): void => {
     const sessions = [...bridge.snapshot?.sessions ?? [], ...outside?.sessions() ?? []];
@@ -586,6 +591,7 @@ export function registerIpc(
       : event);
   }
   bridge.setPush(broadcast);
+  chatWallet.changed = () => broadcast({ kind: "sessions-updated", sessions: bridge.snapshot.sessions });
   outside?.onSessionsChanged(() => send({ kind: "sessions-updated", sessions: listed([...bridge.snapshot.sessions, ...outside.sessions()]) }));
 
   /**
@@ -794,7 +800,16 @@ export function registerIpc(
       if (!isTrustedConnectionsSender?.(event) || source === target) throw new Error("Unavailable here.");
       // A compacted Core chat keeps the rows the chat showed above its compaction line.
       const snapshot = outside?.owns(source) ? outside.transcript(source) : await bridge.withEarlierTurns(await bridge.transcript(source));
-      return transfers.copy(target, { snapshot, ...(outside?.owns(source) && outside.turns ? { outsideTurns: outside.turns(source) } : {}) });
+      const agents = outside?.sessions() ?? [];
+      const protectedAgent = (id: string) => {
+        if (outside?.owns(id)) return messagesWall(agents.find(row => row.sessionId === id)?.outsideAgent, process.platform, app.getPath("userData"));
+        // A known Core chat will have to prove its fixed policy before
+        // any handed-over content can reach message.send.
+        return (process.platform === "darwin" || process.platform === "linux") &&
+          bridge.snapshot.sessions.some(row => row.sessionId === id && !row.outsideAgent && !row.parentThreadId && !row.goalRunSession);
+      };
+      return transfers.copy(target, { snapshot, ...(outside?.owns(source) && outside.turns ? { outsideTurns: outside.turns(source) } : {}) },
+        { source: protectedAgent(source), target: protectedAgent(target) });
     });
   }
 
@@ -835,13 +850,21 @@ export function registerIpc(
 
   const promptOutside = async (route: OutsideSessionRoute, request: PromptRequest, context?: string) => {
     const attached = request.imageAttachments?.length || request.textAttachments?.length;
+    if (chatWallet.state(request.sessionId) === "messages" && (attached || hasAttachment(request.content)))
+      return { accepted: false, operationId: request.operationId, clientMessageId: request.clientMessageId, code: "INVALID_REQUEST", message: NO_COMMANDS } satisfies PromptAdmission;
     if (attached && process.env.AGENC_DESKTOP_TIMELINE === "1") {
-      return route.prompt(request, await outsideInput(request, approvedAttachmentPaths), context);
+      return route.prompt(request, await outsideInput(request, approvedAttachmentPaths, app.getPath("userData"), app.getPath("appData")), context);
     }
     return route.prompt(request, undefined, context);
   };
   const messages = new MessageWait();
-  ipcMain.handle("agenc:prompt", async (_event, request: PromptRequest) => {
+  // Keep the frame check separate so an idle grant never retains the prompt's closure.
+  const displayInChat = (event: Electron.IpcMainInvokeEvent) => (reply: IpcEvent) => {
+    try { if (isTrustedConnectionsSender?.(event)) event.senderFrame?.send("agenc:event", reply); }
+    catch { /* The window went away. A missing mirror cannot undo a send. */ }
+  };
+  ipcMain.handle("agenc:prompt", async (event, request: PromptRequest) => {
+    if (request?.composerText && isTrustedConnectionsSender?.(event)) markComposerRequest(request, displayInChat(event));
     openMedia(request?.sessionId);
     mediaFiles.addMessage(request?.content);
     // A worktree's setup starts files of the project: no agent works on them until it has ended.
@@ -871,6 +894,9 @@ export function registerIpc(
     );
     const goalRunId = typeof request === "object" && request !== null ? request.goalRunId : undefined;
     if (goalRunId !== undefined && !validGoalContextRunId(goalRunId)) throw new Error("Invalid Goal context identity.");
+    chatWallet.inherit(goalRunId, request.sessionId);
+    if (chatWallet.state(request.sessionId) === "messages" && (paths.length || request.textAttachments?.length || hasAttachment(request.content)))
+      return { accepted: false, operationId: request.operationId, clientMessageId: request.clientMessageId, code: "INVALID_REQUEST", message: NO_COMMANDS } satisfies PromptAdmission;
     const goalContext = goalRunId === undefined ? undefined : await bridge.goalChatContext(goalRunId);
     const earlier = [context, goalContext].filter(Boolean).join("\n\n") || undefined;
     if (paths.length === 0) {
@@ -894,6 +920,7 @@ export function registerIpc(
       if (identity === undefined) {
         throw new Error("Image attachment was not approved for sending");
       }
+      noteAttachment(request.sessionId, path, app.getPath("userData"), app.getPath("appData"));
       const dataUrl = await readApprovedImageDataUrl(
         path,
         identity,
@@ -1305,7 +1332,7 @@ export function registerIpc(
         return stdout.trim();
       } catch (error) {
         if (isMissingGitConfigValue(error)) return "";
-        throw error;
+        throw (error as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Git is not installed on this computer.") : error;
       }
     };
     return { name: await get("user.name"), email: await get("user.email") };

@@ -5,6 +5,7 @@
  * What it is about to be asked for is written down first, so after a stop, a sleep or a lost answer the same key finds
  * the same purchase. A step whose outcome is not known is looked up, and only ever asked again under its own key.
  */
+import { messagesRestricted, requireUnrestricted } from "../money-policy.js";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { deliveryFileType, type DeliveryFile } from "../../../../vendor/agenc-wallet/delivery-files.js";
@@ -26,7 +27,7 @@ import { noHolds } from "../store/asks.js";
 import { writeWhole } from "../store/lines.js";
 import { asked, howToAnswer, inChat, moneyComesIn, others, OTHERS_WORDS, plain, quoted, RUN_ONLY_THERE, TO_DECIDE, waitFor, when } from "../words.js";
 import { runDelivery } from "../work/rooms.js";
-import { contestStep, deliveriesOf, leftToDo, waits } from "./contest.js";
+import { contestStep, deliveriesOf, FILE_OWNER, leftToDo, singleFile, waits } from "./contest.js";
 import { digestOf, ENDED, isContest, OrderBook, OUT, operationOf, tryKey, wishDigest, type Choice, type Order, type OrderState, type Step, type Try } from "./orders.js";
 import { ours } from "./said.js";
 import { allows, checkHire, checkPost, hireWords, type Checked, type HireInput, type HireWish, type PostInput, type PostWish, type Wish } from "./wish.js";
@@ -60,6 +61,32 @@ const STILL_LOOKING = "AgenC still looks on the marketplace for orders its recor
 /** One part of a long delivery: as much as a chat can take in at once. */
 const PART = 12_000;
 const SIGNS = new Intl.Segmenter("en", { granularity: "grapheme" });
+// Newer wallets distinguish one verified provider file from a text delivery
+// with attachments. Only a person who has checked the actual file can pay.
+function hasFile(result: JobResult | null | undefined): result is JobResult & { file: unknown } {
+  return !!result && "file" in result && result.file !== undefined;
+}
+
+export function providerFile(result: JobResult | null | undefined) {
+  if (!hasFile(result)) return;
+  const file = result.file as { kind: string; bytes: number };
+  const { uri, hash } = result;
+  const valid = file && typeof file.kind === "string" &&
+    ["zip", "audio", "video", "picture", "pdf", "program", "other"].includes(file.kind) &&
+    Number.isSafeInteger(file.bytes) && file.bytes > 0 && file.bytes <= 16 * 1024 * 1024;
+  if (!valid || !result.verified || result.text !== null || result.files.length || !hash || !/^[a-f0-9]{64}$/.test(hash) ||
+      !uri || uri.length > 2048 || !uri.startsWith("https://") || plain(uri) !== uri || /[\\\s]/.test(uri) || !URL.canParse(uri))
+    throw new BotFailure("failed", "AgenC could not verify the file details. Check the delivery in Market.");
+  const url = new URL(uri);
+  if (url.username || url.password) throw new BotFailure("failed", "Check the file address in Market.");
+  return { kind: file.kind, bytes: file.bytes, hash, ...others({ uri }) };
+}
+
+export function requireTextReview(file: ReturnType<typeof providerFile>) {
+  if (file) throw new BotFailure("off", "AgenC did not open this file. Only the owner can review it in Market before payment.",
+    "never", { delivery: file });
+}
+
 /** A text in parts that long, by the count that `others` cuts by: an emoji takes two or more. So nothing is missing between two parts. */
 function inParts(text: string): string[] {
   const parts: string[] = [], signs = SIGNS.segment(text);
@@ -162,7 +189,7 @@ function sentBack(notice: string): string {
   const missing = /^Asked for changes: (.+) (?:is|are) missing\.$/.exec(notice)?.[1];
   const what = missing ? `The delivery had no file ${plain(missing, 200)}.` : /has none/.test(notice) ? "The delivery had no file."
     : /not what/.test(notice) ? "What was uploaded for this delivery is not what was recorded." : "There was nothing to read in this delivery.";
-  return `${what} AgenC sent it back. Nothing was paid.`;
+  return `${what} AgenC sent it back. The worker was not paid. Network fees may apply.`;
 }
 /** What the owner can do with a delivery that is there. */
 const toDecide = ({ final }: Order): string => `Read it, then pay${final ? " or turn it down" : ", ask for changes or turn it down"}.`;
@@ -377,6 +404,10 @@ export class Desk {
   }
 
   #ask(wish: Wish, last: Try, onlyQuote: boolean): Promise<Purchase> {
+    if (messagesRestricted(this.ctx.paths)) {
+      if (wish.kind === "post" && wish.entries) requireUnrestricted(this.ctx.paths);
+      onlyQuote = true;
+    }
     const { wallet, agentId } = this.ctx;
     const shared = {
       agentId, request: wish.brief, reviewWindowSecs: wish.reviewSecs, acceptance: wish.checks, idempotencyKey: last.key,
@@ -573,14 +604,15 @@ export class Desk {
       delete order.ends;
     } else if (order.why?.startsWith(NOT_YET_BACK)) delete order.why;
     if (state === "turned_down" && job.deliveryRead?.turnedDown) order.why = "Nothing could be read in this delivery, so AgenC turned it down.";
-    if (moved && state === "delivered") {
+    const external = hasFile(job.result);
+    if (moved && state === "delivered" && !external) {
       const files = this.#lacking(order, job);
       // The wallet sends it back by itself. After two rounds of changes nobody can any more.
       if (files) order.short = { at: this.ctx.now(), files, ...(!job.canAskChanges && { last: true as const }) };
     }
     const declined = state === "delivered" && !contest && !order.short && !order.declined && job.deliveryLack === "declined";
     if (declined) order.declined = true;
-    if (moved) this.#move(order, state);
+    if (moved) this.#move(order, state, external);
     // The wallet read the text only after the job was called delivered. What was said and asked about it before is over.
     else if (declined) {
       this.#news(order, `declined:${order.id}:${order.payBy}`, this.say(order));
@@ -588,6 +620,8 @@ export class Desk {
     }
     // Each delivery to a contest is told, the first one with the state.
     if (!moved && order.state === "delivered" && order.deliveries && order.deliveries.length > before) this.#news(order, `deliveries:${order.id}:${order.deliveries.length}`, this.say(order));
+    if (contest && job.contestReleaseOpen && job.contestEntries?.some(entry => waits(entry) && singleFile(entry)))
+      this.#news(order, `contest-file:${order.id}`, `${quoted(order.wish.title)}. ${FILE_OWNER}`);
     const shares = moved && state === "paid" ? job.contestEntries?.filter(({ status }) => status === "released").length : 0;
     if (shares) this.#news(order, `shares:${order.id}`,
       `Nobody chose a delivery for ${quoted(order.wish.title)} in time, so ${amountText(order.wish.price)} went ${shares === 1 ? "to the one" : `in equal shares to the ${shares}`} who delivered.`);
@@ -666,7 +700,7 @@ export class Desk {
   }
 
   /** First the event and the notice under a key of their own, then the book: a stop in between says nothing twice and loses nothing. */
-  #move(order: Order, state: OrderState): void {
+  #move(order: Order, state: OrderState, external = false): void {
     const { ctx, book } = this;
     const { wish } = order;
     const step = order.step + 1;
@@ -689,7 +723,7 @@ export class Desk {
     order.step = step;
     book.save(order);
     if (state !== "asked") this.#closeAsk(order.wish.kind, order.id, "It does not wait any more.");
-    if (state === "delivered" && !isContest(order) && (!order.short || order.short.last)) this.#reviewWaits(order.id);
+    if (state === "delivered" && !external && !isContest(order) && (!order.short || order.short.last)) this.#reviewWaits(order.id);
   }
 
   /** The wallet could not send it back after all: now it is up to the owner like every delivery. */
@@ -712,7 +746,7 @@ export class Desk {
       // Nobody pays for what is not there. The only question left is whether it goes back.
       if (order.short) this.openReview(order, "turn_down", `The delivery has no file ${order.short.files}.`);
       else if (order.declined) this.openReview(order, "turn_down", DELIVERY_LACK_WORDS.declined);
-      else if (!(state === "on" && limits?.buy?.payAlone)) this.openReview(order, "pay", "");
+      else if (messagesRestricted(ctx.paths) || !(state === "on" && limits?.buy?.payAlone)) this.openReview(order, "pay", "");
     }).catch(error => ctx.log(`order ${id}: ${error instanceof Error ? error.message : "pay ask"}`));
   }
 
@@ -934,7 +968,7 @@ export class Desk {
     const note = () => { if (!ENDED.has(order.state)) order = this.see(order, job); };
     note();
     try {
-      for (let next; ctx.chat && !order.choosing && (next = leftToDo(job, ctx.now())); note()) ({ job } = await contestStep(this, order, next.action, next.entry, ctx.chat.run));
+      for (let next; ctx.chat && !messagesRestricted(ctx.paths) && !order.choosing && (next = leftToDo(job, ctx.now())); note()) ({ job } = await contestStep(this, order, next.action, next.entry, ctx.chat.run));
     } catch (error) {
       this.#putOff(order);
       if (code(error) === "NOT_ENOUGH_MONEY") {
@@ -1050,7 +1084,12 @@ export class Desk {
    */
   async delivery(order: Order, job: JobView, entryId?: string): Promise<JobResult> {
     if (job.deliveryUnread) throw new BotFailure("failed", DELIVERY_UNREAD_WORDS[job.deliveryUnread], job.deliveryUnread === "unreachable" ? "later" : "never");
+    if (!entryId && hasFile(job.result)) {
+      providerFile(job.result);
+      return job.result;
+    }
     const { result } = await this.ctx.wallet.call("jobs.delivery", { jobId: job.id, ...(entryId && { entryId }) }).catch(error => { throw failure(error); });
+    if (entryId && result.file) throw new BotFailure("failed", FILE_OWNER);
     if (!result.verified || !result.hash || result.textTruncated || (result.text !== null && result.files.length === 0 && sha256(result.text) !== result.hash))
       throw new BotFailure("failed", DELIVERY_UNREAD_WORDS.mismatch);
     return result;
@@ -1087,11 +1126,12 @@ export class Desk {
   // ------------------------------------------------------------ settling, from the chat
 
   async pay(id: string, reason: string): Promise<ToolAnswer> {
-    const order = await this.look(id);
+    const { order, job } = await this.lookAt(id);
     if (order.state !== "delivered" || order.short) return this.#answer(order, []);
+    requireTextReview(providerFile(job?.result));
     const { state, limits } = await this.ctx.limits();
     // The limits let the bot pay for work. A text that says there is none is for the owner to decide.
-    if (state === "on" && limits?.buy?.payAlone && !order.declined) {
+    if (!messagesRestricted(this.ctx.paths) && state === "on" && limits?.buy?.payAlone && !order.declined) {
       const paid = await this.turn(order.id, async open => {
         if (open.state !== "delivered") return open;
         if (open.readFor !== open.payBy) throw new BotFailure("bad_input", "Read the delivery first and check it against what was asked. Use action read.", "now", { order: open.id });
@@ -1110,6 +1150,7 @@ export class Desk {
     const { quote } = await ctx.wallet.call("jobs.reviewRecord", { jobId, termsOnly: true }).catch(error => { throw failure(error); });
     if (!quote?.canPay) return null;
     await this.#receive(jobId).catch(error => { throw failure(error); });
+    if (messagesRestricted(ctx.paths)) return null;
     const step = this.#step("pay", order);
     step("begun");
     let job: JobView;
@@ -1148,6 +1189,7 @@ export class Desk {
   async #receive(jobId: string): Promise<void> {
     const { wallet } = this.ctx;
     const { result } = await wallet.call("jobs.delivery", { jobId });
+    requireTextReview(providerFile(result));
     for (const part of ["text", ...result.files.map(file => file.name)]) {
       for (let offset = 0; ;) {
         const chunk = await wallet.call("jobs.readDeliveryChunk", { jobId, part, offset });
@@ -1231,7 +1273,14 @@ export class Desk {
 
   /** Back out of an order nobody works on yet. */
   async cancel(id: string, call: ToolCall): Promise<ToolAnswer> {
-    await this.look(id);
+    const current = await this.look(id);
+    if (messagesRestricted(this.ctx.paths) && current.state === "placed") {
+      const job = current.tries.at(-1)?.job;
+      if (isContest(current) || !job) throw new BotFailure("off", "This order has no single cancellation quote.");
+      const ask = this.ctx.asks.open({ kind: "cancel", subject: id, title: "Cancel " + quoted(current.wish.title, 46),
+        reason: "", by: call.session, data: { order: id, job }, fingerprint: digestOf("cancel", id, job) });
+      return asked(ask, "Cancelling this unclaimed order needs your approval.", { order: id });
+    }
     const answer = this.#answer(await this.turn(id, async order => {
       if (order.state === "asked") {
         await this.withdraw(order);
@@ -1253,14 +1302,26 @@ export class Desk {
     return answer.ok && back ? { ...answer, text: `${answer.text} ${back}` } : answer;
   }
 
-  async #refund(order: Order): Promise<JobView> {
+  async cancelApproved(order: Order, jobId: string, run: OwnerRun): Promise<AskEnd> {
+    order = await this.#free(order);
+    if (isContest(order) || order.state !== "placed" || order.tries.at(-1)?.job !== jobId)
+      throw new BotFailure("changed", "The order changed. Nothing was cancelled.");
+    const job = await this.#refund(order, run);
+    this.see(order, job);
+    return job.status === "refunded"
+      ? { state: "done", outcome: "Cancelled. The wallet confirmed the refund." }
+      : { state: "unknown", outcome: "Waiting for the wallet to confirm the refund. Do not repeat it." };
+  }
+
+  async #refund(order: Order, approved?: OwnerRun): Promise<JobView> {
+    if (!approved) requireUnrestricted(this.ctx.paths);
     const jobId = order.tries.at(-1)!.job!;
     // Written first: whoever sees the refund, now or after a restart, knows that it was a cancel.
     order.cancelled = true;
     const step = this.#step("cancel", order);
     step("begun");
     try {
-      const { job } = isContest(order) ? await contestStep(this, order, "cancel", "", this.ctx.chat!.run) : await this.ctx.wallet.call("jobs.refund", { jobId });
+      const { job } = approved ? await approved("jobs.refund", { jobId }) : isContest(order) ? await contestStep(this, order, "cancel", "", this.ctx.chat!.run) : await this.ctx.wallet.call("jobs.refund", { jobId });
       step("done");
       return job;
     } catch (error) {
@@ -1282,7 +1343,11 @@ export class Desk {
     const last = order.tries.at(-1);
     if (!last || last.over) return;
     const found = await this.#find(order);
-    if (found?.approval) await this.ctx.wallet.call("jobs.refund", { jobId: found.job.id });
+    if (found?.approval) {
+      // Only decline this unspent quote. A refund by job id could race with the order being placed.
+      if (messagesRestricted(this.ctx.paths)) await this.ctx.reader.call("approvals.decide", { approvalId: found.approval.id, approve: false });
+      else await this.ctx.wallet.call("jobs.refund", { jobId: found.job.id });
+    }
     else if (found && !["needs_approval", "declined", "failed"].includes(found.job.status)) {
       this.see(order, found.job);
       throw new BotFailure("changed", `This was sent already. ${this.say(order)}`);
@@ -1456,6 +1521,7 @@ export class Desk {
    * after that is too late: somebody has the prize already, by the word of the person.
    */
   async choose(order: Order, choice: NonNullable<Order["choosing"]>, run: OwnerRun): Promise<AskEnd> {
+    requireUnrestricted(this.ctx.paths);
     if (!order.choosing) {
       order = await this.#free(order);
       order.choosing = choice;
@@ -1468,6 +1534,8 @@ export class Desk {
         const there = job.contestEntries?.filter(waits) ?? [], more = winner ? there.find(({ id }) => id !== winner && !out.includes(id)) : undefined;
         const other = there.find(({ id }) => out.includes(id)) ?? more, won = there.find(({ id }) => id === winner);
         if (job.status !== "delivered" || !(other ?? won)) break;
+        // Stop before rejecting anyone else on behalf of a winner the bot cannot pay.
+        if (won && singleFile(won)) throw new BotFailure("failed", FILE_OWNER);
         if (more && !going.begun) throw new BotFailure("changed", "Another delivery came in this moment. Nothing was sent.", "now");
         const done = await contestStep(this, order, other ? "reject" : "winner", (other ?? won)!.id, (method, params) => {
           going.begun = true;
@@ -1505,6 +1573,7 @@ export class Desk {
       if (order.op) this.#mark(order, order.op, "failed");
       return this.#chose(order, await this.job(order), choice);
     }
+    if (messagesRestricted(this.ctx.paths)) return null;
     return this.choose(order, choosing, chat.run).catch((error: unknown) => {
       this.ctx.log(`order ${order.id}: the rest of a choice: ${(error as Error)?.message}`);
       return order.choosing ? null : { state: "failed" as const, outcome: `${failure(error).message} ${this.say(order)}`, ref: order.id };
@@ -1654,7 +1723,8 @@ export class Desk {
         return { ...its, ...(saved.length && { run_code: runDelivery(this.ctx.paths.home, folder), files: saved }), ...(file && { whole_text: file }), ...words };
       } catch (error) { return { ...its, unreadable: failure(error).message }; }
     }));
-    return { ok: true, text: `${this.say(order)}${order.there && order.payBy! > this.ctx.now() ? " Show the person each of them with its number. When they name one, call market_buy with action pay and part, its number. Never choose for them." : ""}${deliveries.some(row => "whole_text" in row) ? " A text that is cut here is whole in its file." : ""}${deliveries.some(row => "files" in row) ? ` ${RUN_ONLY_THERE}` : ""}`,
+    const needsOwner = shown.some(entry => waits(entry) && singleFile(entry));
+    return { ok: true, text: `${this.say(order)}${needsOwner ? " " + FILE_OWNER : order.there && order.payBy! > this.ctx.now() ? " Show the person each of them with its number. When they name one, call market_buy with action pay and part, its number. Never choose for them." : ""}${deliveries.some(row => "whole_text" in row) ? " A text that is cut here is whole in its file." : ""}${deliveries.some(row => "files" in row) ? ` ${RUN_ONLY_THERE}` : ""}`,
       data: { ...this.data(order), ...(deliveries.length && { deliveries }) } };
   }
 
@@ -1673,6 +1743,13 @@ export class Desk {
     if (!["delivered", "turned_down", "disputed", "paid"].includes(order.state)) return { ok: true, text: this.say(order), data };
     try {
       const result = await this.delivery(order, job);
+      const file = providerFile(result);
+      if (file) {
+        data.delivery = file;
+        return { ok: true, text: this.say(order) + " The provider sent a " + file.kind + " file (" +
+          file.bytes.toLocaleString("en-US") + " bytes). AgenC did not open it. Show the person the provider's address. " +
+          "Do not open or run it. A chat reply cannot confirm a file check.", data };
+      }
       const whole = inParts(plain(result.text, 300_000)), parts = whole.length, shown = Math.min(Math.max(1, Math.trunc(part)), parts);
       const words = others({ text: whole[shown - 1]! }, { text: PART });
       data.delivery = { ...words, part: shown, parts };
@@ -1705,7 +1782,7 @@ export class Desk {
   async #asksToPay(read: Order): Promise<Ask | null> {
     if (!inChat()) return null;
     const { state, limits } = await this.ctx.limits();
-    if (state === "on" && limits?.buy?.payAlone) return null;
+    if (!messagesRestricted(this.ctx.paths) && state === "on" && limits?.buy?.payAlone) return null;
     const order = this.order(read.id), waits = this.#waitsFor(order);
     if (order.state !== "delivered" || order.over || order.short || order.declined || !order.payBy || order.payBy !== read.payBy || (waits && (waits.kind !== "pay" || waits.state !== "open"))) return null;
     return this.openReview(order, "pay", "");

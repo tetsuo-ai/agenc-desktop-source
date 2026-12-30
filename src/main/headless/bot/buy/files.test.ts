@@ -24,7 +24,7 @@ describe.skipIf(worldMissing)("a delivery without its files", { timeout: 240_000
     await eventually(() => back().length > 0, "the word that it went back", 60_000);
     const read = await bot.tool("market_buy", { action: "read", order });
     expect(read).toMatchObject({ data: { state: "changes" } });
-    expect(back()).toEqual([expect.stringMatching(/^"Cat names" came back\. The delivery had no file names\.csv, notes\.md\. AgenC sent it back\. Nothing was paid\. 0\.05 SOL stays held\./)]);
+    expect(back()).toEqual([expect.stringMatching(/^"Cat names" came back\. The delivery had no file names\.csv, notes\.md\. AgenC sent it back\. The worker was not paid\. Network fees may apply\. 0\.05 SOL stays held\./)]);
     expect(said(bot).some(text => /was delivered/.test(text))).toBe(false);
     expect((await bot.ask("asks.list")).asks.filter(ask => ask.state === "open")).toEqual([]);
     expect(await world.market.count("RequestChanges", "bot")).toBe(1);

@@ -1,6 +1,7 @@
 import { providerMeta } from "./providerCatalog.js";
 import { goalFailureReason, isGoalProviderConnectionFailure } from "./goalFailure.js";
 import type { GoalRunRequest } from "../../shared/types.js";
+import { LOST, NO_AUTOMATION } from "../../shared/chatRefusals.js";
 import { resolveActiveSessionModel } from "./activeSessionModel.js";
 import {
   resolveDefaultSessionModel,
@@ -48,6 +49,9 @@ export function sendGoalStart(
 /** Never display transport wrappers, model IDs or unknown runtime prose. */
 export function goalStartErrorNotice(error: unknown, provider?: string): { tone: "error"; text: string } {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  // The chat itself refuses: another model would not help.
+  const refused = [NO_AUTOMATION, LOST].find((text) => message.includes(text));
+  if (refused !== undefined) return { tone: "error", text: refused };
   // The SDK forwards socket errors directly; provider failures arrive as RPC
   // errors. Electron preserves that name in its invoke error wrapper.
   const isRpcError = (error instanceof Error && error.name === "AgencRpcError")

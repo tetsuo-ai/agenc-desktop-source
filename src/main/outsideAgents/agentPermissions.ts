@@ -17,14 +17,16 @@
  *   it on Desktop's card and sends the answer back. No answer is a no: a stopped turn aborts the question, and Pi then
  *   reads it as false. Full access runs Pi without the extension, as before.
  *
- * Market tools (MCP tools, named `mcp__<server>__<tool>` in Pi; OpenCode's MCP tools have no permission key here) are
- * never gated, so they work the same way in every mode: Market's own card is their question. In Pi that is the server
- * Connect names in its mcp.json and Market's tools on it; a tool of any other server asks.
+ * OpenCode uses the chat's Market server, which asks for outgoing words. Pi uses the connection in its own
+ * mcp.json, so the extension has to ask for them here. A tool of any other server asks as before.
  */
 
 import type { PermissionMode } from "../../shared/types.js";
 import { BRIDGE_SERVER_NAME } from "../../shared/outsideAgents.js";
+import { canSendWords, SENDS_NO_WORDS } from "../market/marketWordsOut.js";
+import { IN_PLAN, MARKET_READS } from "../market/marketChat.js";
 import { MARKET_TOOL_NAMES } from "../market/marketTools.js";
+import { MESSAGE_TOOL_NAMES } from "../messageToolNames.js";
 import { parseJsonc } from "./connect/configFileEdit.js";
 
 /**
@@ -89,13 +91,14 @@ export const PI_PERMISSION_FILE = "agenc-permissions.ts";
 
 /**
  * Pi's tools that only read, which never ask. Every other tool asks, built-in, an extension's or an MCP server's,
- * except the Market tools. A call codemode makes passes through the same hook, so a command run from a script asks too.
+ * except tools with their own card. A call codemode makes passes through the same hook, so a command run from a script asks too.
  */
 const PI_READ_TOOLS = ["read", "grep", "find", "ls", "codemode", "tool_search", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"];
 /** What Edits lets through without asking. */
 const PI_EDIT_TOOLS = ["edit", "write"];
-/** The Market tools as Pi names them. */
-const PI_MARKET_TOOLS = MARKET_TOOL_NAMES.map(tool => `mcp__${BRIDGE_SERVER_NAME}__${tool}`);
+/** The Market tools and those of Messages, which ask by themselves, as Pi names them. */
+const piName = (tool: string) => `mcp__${BRIDGE_SERVER_NAME}__${tool}`;
+const PI_MARKET_TOOLS = [...MARKET_TOOL_NAMES.filter(tool => !canSendWords(tool)), ...MESSAGE_TOOL_NAMES].map(piName);
 
 /**
  * The extension's source for a choice, or null for Full access (Pi runs as it always has). The choice is fixed in the
@@ -104,11 +107,16 @@ const PI_MARKET_TOOLS = MARKET_TOOL_NAMES.map(tool => `mcp__${BRIDGE_SERVER_NAME
 export function piPermissionExtension(mode: PermissionMode): string | null {
   if (mode === "bypassPermissions") return null;
   const free = [...PI_READ_TOOLS, ...(mode === "acceptEdits" ? PI_EDIT_TOOLS : []), ...PI_MARKET_TOOLS];
+  const reads = Object.fromEntries(Object.entries(mode === "plan" ? MARKET_READS : SENDS_NO_WORDS)
+    .map(([tool, actions]) => [piName(tool), actions]));
   return `// AgenC Desktop: asks the person before Pi runs a step (written for this run only).
 const FREE = new Set(${JSON.stringify(free)});
+const READS = ${JSON.stringify(reads)};
 export default function (pi) {
   pi.on("tool_call", async (event, ctx) => {
     const name = String(event.toolName);
+    if (READS[name] === true || Array.isArray(READS[name]) && READS[name].includes(event.input?.action)) return undefined;
+    ${mode === "plan" ? `if (name.startsWith("${piName("market_")}")) return { block: true, reason: ${JSON.stringify(IN_PLAN)} };` : ""}
     if (FREE.has(name)) return undefined;
     let ok = false;
     try {
@@ -126,6 +134,6 @@ export function piPermissionLaunch(mode: PermissionMode | undefined, configDir: 
   files: { name: string; content: string }[]; args: string[];
 } {
   const source = piPermissionExtension(mode ?? "default");
-  if (mode === undefined || source === null) return { files: [], args: [] };
+  if (source === null) return { files: [], args: [] };
   return { files: [{ name: PI_PERMISSION_FILE, content: source }], args: ["-e", join(configDir, PI_PERMISSION_FILE)] };
 }

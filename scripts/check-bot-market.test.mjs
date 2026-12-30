@@ -1,7 +1,7 @@
 /** The checks of the Grok archive have to notice what they are for. The archives here are made up, nothing is built. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -22,12 +22,21 @@ async function pack(root, names = FILES, options = {}) {
   await tar.create({ cwd: root, portable: true, noMtime: true, noDirRecurse: true, gzip: true, file, ...options }, names.map(name => `${FOLDER}/${name}`));
   return file;
 }
-const all = root => { for (const name of FILES) write(root, `${FOLDER}/${name}`, name, name === "agenc-market" ? 0o755 : 0o644); };
+const modes = { "agenc-messages/arc": 0o700, "agenc-messages/relay.txt": 0o600, "legal/ARC-LICENSES.txt": 0o600, "agenc-market": 0o755 };
+const all = root => { for (const name of FILES) write(root, `${FOLDER}/${name}`, name, modes[name] ?? 0o644); };
 
 test("accepts exactly the expected plain files with fixed owner, time and mode", async t => {
   const root = folder(t);
   all(root);
   await checkEntries(await pack(root));
+  for (const [file, mode] of Object.entries(modes)) {
+    if (!FILES.includes(file)) continue;
+    const path = join(root, FOLDER, file);
+    // Portable tar strips group writes. Test a lost execute bit or an extra read bit instead.
+    chmodSync(path, mode & 0o100 ? mode & ~0o100 : mode | 0o004);
+    await assert.rejects(checkEntries(await pack(root)), /mode of/);
+    chmodSync(path, mode);
+  }
   await assert.rejects(checkEntries(await pack(root, FILES.slice(1))), /the files of the archive/);
   await assert.rejects(checkEntries(await pack(root, [...FILES].reverse())), /the files of the archive/);
   write(root, `${FOLDER}/tools/pilot.mjs`, "");
@@ -113,8 +122,10 @@ test("wants the tools of the chat, no trace of a look, and a wallet with its two
   const standIn = setting => {
     const root = folder(t), log = join(root, "log");
     write(root, "agenc-market", COMMAND, 0o755);
+    if (TOOLS.includes("market_messages")) write(root, "agenc-messages/arc", '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho "arc 0.1.0"\n', 0o700);
     write(root, "service.mjs", 'console.log("agenc-wallet");');
-    write(root, "standin.json", JSON.stringify({ tools: TOOLS, wallet: "whole", look: false, log, ...setting }));
+    const tools = process.platform === "linux" && process.arch === "x64" ? TOOLS : TOOLS.filter(name => name !== "market_messages");
+    write(root, "standin.json", JSON.stringify({ tools, wallet: "whole", look: false, log, ...setting }));
     return { root, said: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
   };
   const good = standIn({});

@@ -87,9 +87,9 @@ export const priceOf = (terms: Pick<ServiceTerms, "price">): Amount => usdc(term
 export const depositFor = (price: string): Amount => usdc(BigInt(price) / 10n > 300_000n ? BigInt(price) / 10n : 300_000n);
 
 /** For the wallet service. `setupId` makes a yes that was sent twice one step. */
-export function offerOf(terms: ServiceTerms, setupId: string): SellerOfferInput {
+export function offerOf(terms: ServiceTerms, setupId: string, enableEarns = true): SellerOfferInput {
   return { name: terms.name, summary: terms.summary, price: { mint: USDC_MINT, decimals: 6, units: terms.price },
-    terms: sellerTerms(terms), enableEarns: true, setupId };
+    terms: sellerTerms(terms), ...(enableEarns && { enableEarns: true }), setupId };
 }
 
 /** A service as the wallet service keeps it. */

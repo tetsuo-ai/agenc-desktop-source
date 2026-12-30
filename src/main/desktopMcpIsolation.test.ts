@@ -1,3 +1,4 @@
+import { send } from "../../tests/helpers/market-words.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -417,4 +418,76 @@ describe("native endpoint authority challenge", () => {
     const unavailable = await post(legacy, challenge(config.headers!.Authorization!));
     expect(unavailable.status).toBe(404); await unavailable.text(); expect(prove).not.toHaveBeenCalled();
   });
+});
+
+describe("Messages is an interactive Desktop chat capability", () => {
+  it("only binds active-chat tools to a chat, never a routine, terminal or paired client", async () => {
+    const f = await fixture();
+    const host = vi.fn(async () => ({ status: "declined" } as const));
+    f.server.setMessageHost(host);
+    const scheduled = await f.connect({ ...ownerA, routineRun: { routineId: "routine", runId: "scheduled" } });
+    const native = await f.connect(ownerB);
+    const tools = async (c: Client) => (await c.listTools()).tools.map(t => t.name).filter(n => n.startsWith("desktop_messages_")).sort();
+    const both = ["desktop_messages_receive", "desktop_messages_send"];
+    expect(await tools(scheduled.client)).toEqual([]);
+    expect(await tools(native.client)).toEqual(both);
+    await native.client.callTool({ name: both[0]!, arguments: { from: "someone" } });
+    expect(host).toHaveBeenCalledWith(expect.objectContaining({ sessionId: ownerB.sessionId, windowId: ownerB.windowId, agent: "core" }),
+      { kind: "receive", contact: "someone" });
+    for (const [label, session] of [["terminal", ""], ["paired Market client", ""], ["codex", "local-codex"], ["claude-code", "local-claude"]] as const) {
+      const binding = f.server.marketOnlyBinding({ label, market: { agentConnection: async () => { throw Error("not used"); } },
+        ...(session && { chatSession: session }) });
+      const transport = new StreamableHTTPClientTransport(new URL(binding.endpoint), { fetch: f.fetch,
+        requestInit: { headers: { Authorization: "Bearer " + binding.token } } });
+      const client = new Client({ name: "test", version: "1" });
+      clients.push(client);
+      await client.connect(transport);
+      expect(await tools(client)).toEqual(session ? both : []);
+      if (!session) continue;
+      host.mockClear();
+      await client.callTool({ name: both[1]!, arguments: { to: "other", text: "bad\u202e" } });
+      expect(host).not.toHaveBeenCalled();
+      const refused = await client.callTool({ name: both[1]!, arguments: { to: "other", text: "Hello" } });
+      expect(resultText(refused)).toMatchObject({ status: "declined" });
+      expect(host).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: session, agent: label }),
+        { kind: "send", text: "Hello", contact: "other" });
+    }
+  });
+});
+
+it("a direct call with the chat token waits for the owner's words card, even with approval in the input", async () => {
+  const f = await fixture();
+  const exchange = vi.fn(async () => ({}));
+  f.server.setMarketHost({ agentConnection: async () => ({ agentId: "a", client: { call: exchange } as never }) });
+  const ask = vi.fn(async () => false);
+  const turn = {};
+  f.server.setMarketChats(id => id === ownerA.sessionId ? { turn, mode: "default", ask } : undefined);
+  const { client } = await f.connect(ownerA);
+  const result = await client.callTool({ name: "market_job", arguments: { ...send, approved: true },
+    _meta: { chatSession: "other", permissionMode: "bypassPermissions" } });
+  expect(result.isError).toBe(true);
+  expect(ask).toHaveBeenCalledWith("market_job", expect.objectContaining(send), expect.objectContaining({
+    reason: expect.stringContaining(send.message.body), onceOnly: true }), expect.any(AbortSignal));
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it("checks outside and Windows chat bindings but leaves a terminal connection alone", async () => {
+  const f = await fixture();
+  const exchange = vi.fn(async () => ({}));
+  const market = { agentConnection: async () => ({ agentId: "a", client: { call: exchange } as never }) };
+  const ask = vi.fn(async () => false);
+  const turn = {};
+  f.server.setMarketChats(id => id === ownerA.sessionId ? { turn, mode: "default", ask } : undefined);
+  for (const options of [{ chatSession: ownerA.sessionId }, { nativeSession: "native-id", nativeChat: ownerA.sessionId }, {}]) {
+    const binding = f.server.marketOnlyBinding({ label: "test", market, ...options });
+    const transport = new StreamableHTTPClientTransport(new URL(binding.endpoint), { fetch: f.fetch,
+      requestInit: { headers: { Authorization: "Bearer " + binding.token } } });
+    const client = new Client({ name: "test", version: "1" });
+    clients.push(client);
+    await client.connect(transport);
+    const result = await client.callTool({ name: "market_job", arguments: send });
+    expect(result.isError === true).toBe(Object.keys(options).length > 0);
+  }
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(exchange).toHaveBeenCalledOnce();
 });

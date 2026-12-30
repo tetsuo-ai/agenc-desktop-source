@@ -1,5 +1,5 @@
 import { shownWords } from "../../../../shared/strangersWords.js";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JobView, Money } from "../../../../vendor/agenc-wallet/types.js";
 import type { ReviewAction, ReviewAttachment, ReviewQuote, ReviewRecord } from "../../../../vendor/agenc-wallet/reviews.js";
 import { receiptAmount } from "../../../../shared/market.js";
@@ -170,7 +170,8 @@ export function useReviewRecord(job: JobView, open: boolean) {
     return () => { cancel(); off?.(); };
   }, [open, limited, paused, current, stale, tries, retryKey, key, payment]);
   useEffect(() => {
-    if (!open || !job.task || (job.role === "buying" && NO_REVIEW_YET.has(job.status))) return;
+    // The wallet has no such record for the buyer of a contest: its entries are judged on their own cards.
+    if (!open || !job.task || (job.role === "buying" && (NO_REVIEW_YET.has(job.status) || job.terms?.contest))) return;
     let current = true;
     let snapshot = latest.current;
     let receivedTerms = false;
@@ -385,3 +386,77 @@ export async function readReviewFiles(files: File[]) {
     return { name: file.name, base64 };
   }));
 }
+
+
+export interface PublicEvidenceFileLike {
+  readonly name: string;
+  readonly size: number;
+}
+
+export interface PublicEvidenceSummaryData {
+  readonly basenames: readonly string[];
+  readonly count: number;
+  readonly totalBytes: number;
+  readonly formattedSize: string;
+}
+
+/** Extract only the final filename segment so local directory paths are never displayed. */
+export function evidenceFileBasename(nameOrPath: string): string {
+  const trimmed = nameOrPath.trim();
+  if (!trimmed) return "";
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1]! : "";
+}
+
+export function formatEvidenceSize(bytes: number): string {
+  const safe = Number.isFinite(bytes) && bytes > 0 ? Math.floor(bytes) : 0;
+  if (safe < 1024) return `${safe} B`;
+  const kb = safe / 1024;
+  return kb >= 100 ? `${Math.round(kb)} KB` : `${Number(kb.toFixed(1))} KB`;
+}
+
+export function summarizePublicEvidenceFiles(files: readonly PublicEvidenceFileLike[]): PublicEvidenceSummaryData {
+  const basenames = files.map((file) => evidenceFileBasename(file.name)).filter(Boolean);
+  const totalBytes = files.reduce((sum, file) => sum + (Number.isFinite(file.size) && file.size > 0 ? Math.floor(file.size) : 0), 0);
+  return {
+    basenames,
+    count: files.length,
+    totalBytes,
+    formattedSize: formatEvidenceSize(totalBytes),
+  };
+}
+
+/**
+ * Read-only summary of the public evidence attachment basenames, count, and combined size
+ * that will be shared when submitting a review decision.
+ */
+export const PublicEvidenceSummary = memo(function PublicEvidenceSummary({ files, savedCount = 0 }: {
+  readonly files: readonly PublicEvidenceFileLike[];
+  /** A saved draft has references (address and hash), without the original names or sizes. */
+  readonly savedCount?: number;
+}) {
+  const summary = summarizePublicEvidenceFiles(files);
+  const total = savedCount + summary.count;
+  return (
+    <section className="market-evidence-summary" aria-label="Public evidence files to be shared">
+      <p className="market-muted" role="status">
+        {savedCount > 0 ? <>
+          Will share {summary.count > 0 && <>{total} files, including </>}{savedCount} saved {savedCount === 1 ? "file" : "files"}.
+          {summary.count > 0 && <> New {summary.count === 1 ? "file" : "files"} ({summary.formattedSize}).</>}
+          {" "}Total size unavailable.
+        </> : summary.count === 0
+          ? "No public evidence files selected (0 files, 0 B)."
+          : `Will share ${summary.count} ${summary.count === 1 ? "file" : "files"} (${summary.formattedSize} total):`}
+      </p>
+      {summary.basenames.length > 0 && (
+        <ul className="market-evidence-list">
+          {summary.basenames.map((basename, index) => (
+            <li key={`${basename}-${index}`} className="market-evidence-item">
+              {basename}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+});

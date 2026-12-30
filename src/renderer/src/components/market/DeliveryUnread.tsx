@@ -1,7 +1,7 @@
 import { useFocusBack } from "./marketFocus.js";
 import { formatWait } from "../../../../vendor/agenc-wallet/format.js";
 import { DELIVERY_LACK_WORDS, DELIVERY_UNREAD_WORDS, type DeliveryLack, type JobView } from "../../../../vendor/agenc-wallet/types.js";
-import { decidedUnread, deliveryReadWarning, UNREADABLE_ASKS_NOTE, UNREADABLE_AUTO_NOTE, UNREAD_DECISION, unreadDecisionWords } from "../../../../shared/deliveryUnread.js";
+import { decidedUnread, deliveryReadWarning, tooLarge, UNREADABLE_ASKS_NOTE, UNREADABLE_AUTO_NOTE, UNREAD_DECISION, unreadDecisionWords } from "../../../../shared/deliveryUnread.js";
 
 export { decidedUnread, UNREAD_DECISION };
 
@@ -38,7 +38,8 @@ export function deliveryUnreadLines(
   if (why === undefined) return ["This delivery has not been read here yet. Market looks for it again by itself.", ...paidBy];
   // Maybe later: it is read first, as any delivery (the job offers Try again).
   if (why === "unreachable") return [DELIVERY_UNREAD_WORDS[why], ...paidBy];
-  return [DELIVERY_UNREAD_WORDS[why], unreadDecisionWords({ turnDown: job.canRefund, askChanges: job.canAskChanges, mismatch: why === "mismatch" }), ...paidBy];
+  return [...(tooLarge(why) ? [] : [DELIVERY_UNREAD_WORDS[why]]),
+    unreadDecisionWords({ turnDown: job.canRefund, askChanges: job.canAskChanges, why }), ...paidBy];
 }
 
 /**
@@ -60,7 +61,7 @@ export function DeliveryUnread({ job, privateDelivery = false, onTryAgain, busy 
   readonly busy?: boolean;
 }) {
   const keep = useFocusBack(!!busy);
-  const again = !privateDelivery && job.deliveryUnread !== "unpublished" && job.deliveryUnread !== "mismatch" && onTryAgain !== undefined;
+  const again = !privateDelivery && !decidedUnread(job) && onTryAgain !== undefined;
   return (
     <>
       <h4>Delivery</h4>

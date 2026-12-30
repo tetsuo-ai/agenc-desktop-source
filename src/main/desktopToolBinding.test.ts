@@ -8,6 +8,29 @@ const ack = (liveId: string) => async () => ({ success: true, sessionId: liveId,
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("DesktopToolBindings reload of a chat's loaded tools", () => {
+  it("logs Core's refusal on one line and keeps the header out of the log and UI", async () => {
+    const warn = vi.spyOn(console,"warn").mockImplementation(() => {});
+    const bindings = new DesktopToolBindings();
+    bindings.setProvider(() => config);
+    const reply = {...await ack("session")(),success:false,error:"MCP startup failed\nBearer test for test"};
+    await expect(bindings.attach("chat","session","/work",async () => reply)).rejects.toThrow(/^Desktop tools could not connect/);
+    expect(warn).toHaveBeenCalledOnce();
+    const line = warn.mock.calls[0]?.[0];
+    expect(line).toContain("MCP startup failed");
+    expect(line).not.toMatch(/test|[\r\n]/);
+  });
+
+  it("cannot restore a forgotten binding with a delayed acknowledgement", async () => {
+    const bindings = new DesktopToolBindings();
+    bindings.setProvider(() => config);
+    const attaching = bindings.attach("chat","session","/work",async () => {
+      bindings.forget("chat","session");
+      return ack("session")();
+    });
+    await expect(attaching).rejects.toThrow();
+    expect(bindings.attachedServerName("chat")).toBeUndefined();
+  });
+
   it("asks for one after a live session's first attachment on a connection, until that message is delivered", async () => {
     const bindings = new DesktopToolBindings();
     bindings.setProvider(() => config);

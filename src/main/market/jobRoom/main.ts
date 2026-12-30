@@ -44,7 +44,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JOB_STOPPED, jobStopSignal, KEY_REFUSED_EXIT, noDeliveryExit, ORDER_INPUT_EXIT, paidJobKeyProblem, runJob } from "./job.js";
 import { clearJobFailure, keepJobFailure, keepRoomCheckResult, NO_CHECKED_MODEL, noDeliveryLine } from "../jobFailure.js";
-import { ROOM_CHECK_UNKNOWN, roomCheckWords } from "../roomCheckWords.js";
+import { roomCheckWords, SELF_TEST_FAILED, selfTestDetail, selfTestWords } from "../roomCheckWords.js";
 import { checkRoomProvider, KeyDoorUnavailable, leasePaidLogin, noRoomLoginLine, readJobKeys, reportKeyFailure } from "./jobKeysClient.js";
 import { checkLease, CODEX_LOGIN_CHANGED, ROOM_CHANGED } from "./checkLease.js";
 import { connectRoomHost, RoomSupplier } from "./childRoomClient.js";
@@ -312,6 +312,11 @@ async function main(argv: readonly string[]): Promise<number> {
     // Settings, Home, Open jobs, the wallet's line and a take alike. No line is shared between checks: overlapping
     // checks once wrote and cleared one in turn, so a take could say another check's reason (review of 0.1.24).
     const attempt = source ? { started: Date.now(), scope: paidRoomScope(scratchDir) } : undefined;
+    // Only the app that launched this self-test reads the extra line. A wallet or job gets fixed words.
+    const logUnknown = async (failure: string | null, raw: string | null) => {
+      if (failure === SELF_TEST_FAILED && raw && process.env.AGENC_ROOM_CHECK_LOG_PID === String(process.ppid))
+        await print(process.stderr, selfTestDetail(raw) + "\n");
+    };
     // A check stopped, cancelled, past its claim's deadline or left by its wallet keeps no result: it says nothing about
     // the room, and a failure it kept would replace a valid result (review of 0.1.24). An unreadable clock ends it too,
     // and so does a wallet gone before its liveness could be set up (`walletLife` refuses a wallet that is no parent).
@@ -413,26 +418,26 @@ async function main(argv: readonly string[]): Promise<number> {
         : await loadRoomAssets(assetsDir, arch, builtPins()[arch]);
       const report = await roomSelfTest(host, assets, scratchDir, undefined, signal, connected);
       if (report.ok) await checkAdmission(true);
-      // A pass, or a room that failed its own test: a failure with no sentence for people, kept all the same.
-      if (attempt && !cutShort()) keepRoomCheckResult(scratchDir, attempt, { ok: report.ok });
-      // What a job has to pay stands in the models' file, for the wallet to read (`paidModelChoice.ts`). Which model AgenC
-      // itself uses is known only here, with the seller's keys.
-      await print(process.stdout, `${JSON.stringify({ ...report, ...(report.ok ? leastCents !== undefined && { minimumModelCents: leastCents } : attempt && { said: ROOM_CHECK_UNKNOWN }) })}\n`);
+      // Give the wallet log, the service and the saved check the same safe reason.
+      const failure = report.ok ? null : selfTestWords(report);
+      await logUnknown(failure, report.failure);
+      const save = cutShort() ? undefined : attempt;
+      const said = save ? failure ?? undefined : undefined;
+      if (save) keepRoomCheckResult(scratchDir, save, { ok: report.ok, said });
+      await print(process.stdout, `${JSON.stringify({ ...report, failure, said,
+        ...(report.ok && leastCents !== undefined && { minimumModelCents: leastCents }) })}\n`);
       return report.ok ? 0 : report.invalidImage ? KEY_REFUSED_EXIT : 1;
     } catch (error) {
       const reason = error instanceof RoomUnavailable ? error.reason : error instanceof KeyDoorUnavailable ? error.message : String(error);
-      // Only the room's own sentences for people are kept, and not one that says this check was cut short: anything
-      // else stays in the report.
-      // A login reason is kept as its code (`roomLoginRecord`): Market says it in its own words. A check cut short
-      // keeps nothing, whatever it threw (an aborted step throws its signal's reason): it says nothing about the room.
+      const failure = selfTestWords({ failure: reason, invalidImage: error instanceof RoomImageError });
+      await logUnknown(failure, reason);
+      // A cancelled check must not replace a finished one. Keep login codes so a wait can expire.
       const cut = cutShort() || (error instanceof RoomUnavailable && CUT_SHORT.has(error.reason));
-      const said = (error instanceof RoomUnavailable || error instanceof KeyDoorUnavailable) && !cut
-        ? (error instanceof RoomLoginUnavailable ? roomLoginRecord(error.login) : reason) : undefined;
-      if (attempt && !cut) keepRoomCheckResult(scratchDir, attempt, { ok: false, ...(said !== undefined && { said }) });
-      // `failure` is for the wallet's log. `said` is what the wallet shows on a service that is not on offer or an order that waits:
-      // only Market's own words, as Settings says them, and for a wait until when. Settings' own check says neither.
+      const kept = error instanceof RoomLoginUnavailable ? roomLoginRecord(error.login) : failure;
+      if (attempt && !cut) keepRoomCheckResult(scratchDir, attempt, { ok: false, said: kept });
       const until = error instanceof RoomLoginUnavailable ? error.login.at : undefined;
-      await print(process.stdout, `${JSON.stringify({ ok: false, checks: [], failure: reason, ms: 0, ...(attempt && !cut && { said: said === undefined ? ROOM_CHECK_UNKNOWN : roomCheckWords(said), ...(until !== undefined && { until }) }) })}\n`);
+      const said = attempt && !cut ? roomCheckWords(kept) : undefined;
+      await print(process.stdout, `${JSON.stringify({ ok: false, checks: [], failure, ms: 0, said, ...(said && { until }) })}\n`);
       if (!cut && error instanceof KeyDoorUnavailable) return error.exitCode;
       return error instanceof RoomImageError ? KEY_REFUSED_EXIT : 1;
     } finally {

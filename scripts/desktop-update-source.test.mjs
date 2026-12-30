@@ -504,3 +504,38 @@ test("builds macOS and Linux targets on their own OS and Windows on Windows or t
   assert.equal(buildHostSupports("linux", "darwin-arm64"), false);
   assert.equal(buildHostSupports("win32", "linux-x64"), false);
 });
+
+test("a private Messages directory cannot pick up a standard update", async (context) => {
+  const root = await fixture(context);
+  const source = configured();
+  const file = join(root, "packaging", "desktop-update-source.json");
+  await writeFile(file, JSON.stringify(source));
+  const saved = new Map(["AGENC_ALLOW_NON_MAIN_BUILD", "AGENC_MESSAGES_PILOT"].map(k => [k, process.env[k]]));
+  context.after(() => {
+    for (const [k,v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  for (const target of ["darwin-arm64", "linux-x64"]) {
+    const resourcesDirectory = join(root, target, "resources");
+    const stage = () => stageDesktopUpdateSource({ projectRoot: root, resourcesDirectory, target });
+    for (const key of saved.keys()) process.env[key] = "1";
+    assert.deepEqual((await stage()).source, source);
+    const dir = join(resourcesDirectory, "app.asar.unpacked", "out/main/messages-assets");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "arc"), "fixture");
+    const result = await stage();
+    assert.deepEqual(result.source, { ...disabled(), kind: "test" });
+    assert.equal(result.publish, null);
+    for (const name of ["app-update.yml", "package-type"]) {
+      await assert.rejects(stat(join(resourcesDirectory, name)), { code: "ENOENT" });
+    }
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")), source);
+    for (const key of saved.keys()) {
+      delete process.env[key];
+      await assert.rejects(stage(), /Unexpected Messages helper/);
+      process.env[key] = "1";
+    }
+  }
+});

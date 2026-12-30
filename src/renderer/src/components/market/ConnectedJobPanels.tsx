@@ -1,5 +1,6 @@
 import { followOperation, openTransfer, transferKey } from "../../marketSubmissions.js";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { isWindowVisible, onWindowShown } from "../../windowVisibility.js";
 import type { ComponentProps } from "react";
 import type { JobView, Money } from "../../../../vendor/agenc-wallet/types.js";
 import { USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
@@ -52,31 +53,42 @@ export function starWords(n: number): string {
   return n === 0 ? "No rating" : n === 1 ? "1 star" : `${n} stars`;
 }
 
-/** Bind the approval to what the person entered, including the full outside address. */
-export function matchesTransferQuote(request: TransferRequest, quote: TransferTerms): boolean {
-  if (request.kind !== quote.kind || (request.kind === "withdraw" && request.to !== quote.recipient)) return false;
+/** The accounts on the screen that offered this transfer, independent of its quote. */
+export const TransferOverview = createContext<{
+  network: string;
+  main: { address: string };
+  agents: readonly { id: string; address: string }[];
+} | null>(null);
+
+type TransferAccounts = { network?: string; main?: string; agent?: string };
+
+export function matchesTransferQuote(request: TransferRequest, quote: TransferTerms, accounts: TransferAccounts): boolean {
+  const { network, main, agent } = accounts;
+  const payer = request.kind === "fund" || request.agentId === undefined ? main : agent;
+  const recipient = request.kind === "withdraw" ? request.to : request.kind === "fund" ? agent : main;
+  if (!network || !payer || !recipient || quote?.network !== network || quote.kind !== request.kind ||
+      quote.payer !== payer || quote.recipient !== recipient) return false;
+  const native = (amount: Money) => amount && amount.mint == null && (amount.decimals === undefined || amount.decimals === 9) &&
+    typeof amount.lamports === "string" && /^\d+$/.test(amount.lamports) && (amount.units === undefined || amount.units === amount.lamports);
   if (request.asset !== "USDC") {
-    return (quote.asset ?? "SOL") === "SOL" && quote.credit.mint == null &&
+    return (quote.asset ?? "SOL") === "SOL" && [quote.credit, quote.fee, quote.maximumDebit, quote.retained].every(native) &&
+      BigInt(quote.maximumDebit.lamports) === BigInt(quote.credit.lamports) + BigInt(quote.fee.lamports) &&
       (request.amount === "all" || !("lamports" in request.amount) || request.amount.lamports === quote.credit.lamports);
   }
   if (quote.asset !== "USDC") return false;
-  if (!quote.feePayer || quote.feePayer !== (request.kind === "reclaim" ? quote.recipient : quote.payer)) return false;
-  const token = (amount: Money) => amount.mint === USDC_MINT && amount.decimals === 6 && amount.units === amount.lamports;
-  const native = (amount: Money) => amount.mint == null && /^\d+$/.test(amount.lamports) &&
-    (amount.units === undefined || amount.units === amount.lamports);
+  if (quote.feePayer !== (request.kind === "reclaim" ? main : payer)) return false;
+  const token = (amount: Money) => amount?.mint === USDC_MINT && amount.decimals === 6 &&
+    typeof amount.units === "string" && /^\d+$/.test(amount.units) && amount.units === amount.lamports;
   return token(quote.credit) && quote.credit.units === request.amount.units && token(quote.retained) &&
     [quote.fee, quote.rent, quote.maximumDebit, quote.retainedSol].every(native) &&
+    typeof quote.createRecipientAccount === "boolean" && (quote.createRecipientAccount || quote.rent.lamports === "0") &&
     BigInt(quote.maximumDebit.lamports) === BigInt(quote.fee.lamports) + BigInt(quote.rent.lamports);
 }
 
-export function TransferDecision({
-  request,
-  renewAll,
-  refresh,
-  onDone,
-  agentName,
-}: {
+type TransferProps = {
   request: TransferRequest;
+  /** Only after a choice. A suggested amount in a list waits for the press. */
+  readAhead?: boolean | "typed";
   /** The first request already has the full USDC balance. Read it again for each replacement quote. */
   renewAll?: () => Promise<string | undefined>;
   refresh: () => void;
@@ -84,15 +96,47 @@ export function TransferDecision({
   agentName?: string;
   /** Called once the quoted transfer is confirmed, so a sheet can close. */
   onDone?: () => void;
-}) {
+};
+
+export function TransferDecision(props: TransferProps) {
+  const overview = useContext(TransferOverview);
+  const accounts = { network: overview?.network, main: overview?.main?.address,
+    agent: overview?.agents.find(agent => agent.id === props.request.agentId)?.address };
+  // Renewing the full USDC balance can change the amount. Changing accounts always drops the old quote.
+  const key = JSON.stringify([props.renewAll ? "all" : transferKey(props.request), accounts]);
+  return <TransferCard key={key} accounts={accounts} {...props} />;
+}
+
+function TransferCard({ request, readAhead, renewAll, refresh, onDone, agentName, accounts }: TransferProps & { accounts: TransferAccounts }) {
   const key = transferKey(request);
   const review = useTransferReview<TransferTerms>(key);
   const { quote, outcome: receipt, open, offer: setQuote } = review;
   const heading = useRef<HTMLDivElement>(null);
   const reviewed = useRef(false);
+  const ahead = useRef<{ key: string; read: Promise<TransferTerms | undefined> } | undefined>(undefined);
+  useEffect(() => {
+    if (open) reviewed.current = true;
+    if (open || ahead.current?.key !== key) ahead.current = undefined;
+    if (!readAhead || reviewed.current || ahead.current) return;
+    const start = () => {
+      if (!heading.current || !isWindowVisible() || openTransfer(key) || reviewed.current || ahead.current) return;
+      ahead.current = { key, read: call("wallet.transferQuote", request).catch(() => undefined) };
+    };
+    const timer = readAhead === "typed" ? setTimeout(start, 300) : undefined;
+    if (timer === undefined) start();
+    const off = onWindowShown(start);
+    return () => { clearTimeout(timer); off(); };
+  }, [key, readAhead, open]);
+  const [slow, setSlow] = useState(false);
   const action = useAction(() => {});
   const now = useNow(5_000);
   const expired = !open && quote !== undefined && receipt === undefined && now >= quote.expiresAt;
+  const reading = action.busy && (!quote || expired || receipt?.state === "failed");
+  useEffect(() => {
+    if (!reading) { setSlow(false); return; }
+    const timer = setTimeout(() => setSlow(true), 500);
+    return () => clearTimeout(timer);
+  }, [reading]);
   const received = (outcome: PaymentOutcome) => {
     if (!review.receive(outcome)) return;
     action.clear();
@@ -101,19 +145,26 @@ export function TransferDecision({
   };
   const newQuote = () => void action.run(async () => {
     if (action.busy || openTransfer(key)) return;
+    const pending = ahead.current?.key === key ? ahead.current.read : undefined;
+    ahead.current = undefined;
+    const replacing = reviewed.current || !!pending;
+    reviewed.current = true;
+    const ready = pending && await pending;
+    if (!heading.current || openTransfer(key)) return;
+    const usable = ready && ready.expiresAt - Date.now() >= 60_000;
     let current = request;
-    if (renewAll && request.asset === "USDC" && reviewed.current) {
+    if (!usable && replacing && renewAll && request.asset === "USDC") {
       const units = await renewAll();
-      if (units === undefined) return;
+      if (units === undefined || !heading.current) return;
       current = { ...request, amount: { units } };
       setQuote(undefined);
     }
-    reviewed.current = true;
     const requested = transferKey(current);
     if (openTransfer(requested)) return;
-    const next = await call("wallet.transferQuote", current);
-    if (next.asset === "USDC" && !next.feePayer) throw new Error("Market is out of date. Restart AgenC and try again.");
-    if (!matchesTransferQuote(current, next)) throw new Error("The quote does not match your transfer. Review it again.");
+    const next = usable ? ready : await call("wallet.transferQuote", current);
+    if (!heading.current) return;
+    if (next?.asset === "USDC" && !next.feePayer) throw new Error("Market is out of date. Restart AgenC and try again.");
+    if (!matchesTransferQuote(current, next, accounts)) throw new Error("The quote does not match the transfer you chose.");
     setQuote(next, requested);
     if (!renewAll) refresh();
   });
@@ -151,14 +202,15 @@ export function TransferDecision({
         <button ref={focusOnLoss(heading)}
           className="market-button"
           disabled={action.busy}
+          aria-live="polite"
           onClick={newQuote}
         >
-          {review.missing ? "Review a new quote" : "Review exact transfer"}
+          {slow ? "Reading figures…" : review.missing ? "Review a new quote" : "Review exact transfer"}
         </button>
       )}
       {expired || receipt?.state === "failed" ? (
-        <button ref={focusOnLoss(heading)} className="market-button market-button-primary" disabled={action.busy} onClick={newQuote}>
-          Review a new quote
+        <button ref={focusOnLoss(heading)} className="market-button market-button-primary" disabled={action.busy} aria-live="polite" onClick={newQuote}>
+          {slow ? "Reading figures…" : "Review a new quote"}
         </button>
       ) : quote && !open && !receipt && (
         <button ref={focusOnLoss(heading)} className="market-link" onClick={() => setQuote(undefined)}>
@@ -227,7 +279,7 @@ export function AccountHistory({
       rate === null ? null : (Number(BigInt(lamports)) * rate) / 10_000_000,
   });
   return (
-    <section>
+    <section className="market-home-more">
       {/* Owner 2026-11-26: the history opened and could not be closed again. */}
       <button
         className="market-button"
@@ -289,6 +341,8 @@ export function PaidJobControls({
     useState<MoneyMethods["jobs.contestStake"]["result"]>();
   const [receipt, setReceipt] =
     useState<MoneyMethods["jobs.retireRegistration"]["result"]>();
+  // The job is read again only when something else about it changes, so the card takes the review from the answer.
+  const [review, setReview] = useState<typeof rated.creatorReview>();
   const action = useAction(refresh);
   return (
     <>
@@ -296,7 +350,7 @@ export function PaidJobControls({
         <JobRating
           actualStars={job.rating}
           reputation={rated.reputation}
-          review={rated.creatorReview}
+          review={rated.creatorReview ?? review}
           pending={
             rated.pendingRating
               ? "A prior rating is awaiting its receipt."
@@ -322,8 +376,8 @@ export function PaidJobControls({
           onReview={
             job.kind === "request" && job.status === "paid"
               ? (stars, text) =>
-                  void action.run(() =>
-                    call("jobs.publishReview", { jobId: job.id, stars, text }),
+                  void action.run(async () =>
+                    setReview((await call("jobs.publishReview", { jobId: job.id, stars, text })).review),
                   )
               : undefined
           }
@@ -370,7 +424,7 @@ export function ContestRegistrations({ refresh }: { refresh: () => void }) {
   const [receipt, setReceipt] = useState<MoneyMethods["jobs.retireRegistration"]["result"]>();
   const action = useAction(refresh);
   return (
-    <section aria-label="Contest registrations">
+    <section className="market-home-more" aria-label="Contest registrations">
       <button className="market-button" disabled={action.busy} aria-expanded={rows !== undefined}
         onClick={() => {
           if (rows) { setRows(undefined); setStake(undefined); setReceipt(undefined); return; }

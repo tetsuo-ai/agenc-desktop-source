@@ -3,6 +3,7 @@
  * leaves its place goes into a folder of its own. A recovery code is told once. It stands in no file and in no log, and a
  * question that waits for its answer keeps it in memory only.
  */
+import { messagesRestricted, requireUnrestricted } from "../money-policy.js";
 import { randomBytes } from "node:crypto";
 import { realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -50,6 +51,7 @@ const reminder = (mark: string): string => `backup:${mark}`;
  * Nobody types it back. Whether both came to the person is known to nobody here (`remind`).
  */
 export async function backup(ctx: BotContext, call: ToolCall): Promise<ToolAnswer> {
+  requireUnrestricted(ctx.paths);
   const { chat } = ctx, home = new Home(ctx.paths);
   if (!chat) {
     const last = readBackupNote(home);
@@ -59,6 +61,7 @@ export async function backup(ctx: BotContext, call: ToolCall): Promise<ToolAnswe
   notInARun(ctx, call);
   return ctx.alone("keeping", async () => {
     const before = readBackupNote(home), view = await ctx.reader.call("overview", { localOnly: true });
+    requireUnrestricted(ctx.paths);
     // The bot passed on only one of the two, or nothing. A second file with a second code would not fit to what the person has.
     if (before && before.file === last?.file && ctx.now() - before.madeAt < OPEN_MS && backupNeed(before, view) !== "older") return handed(last, null, dropCodes(home));
     const code = newRecoveryCode(), { name, mark } = newBackupName(ctx.now()), file = home.path("backups", name);
@@ -74,6 +77,7 @@ export async function backup(ctx: BotContext, call: ToolCall): Promise<ToolAnswe
       rmSync(file, { force: true });
       throw error;
     }
+    requireUnrestricted(ctx.paths);
     last = { file, code };
     if (before) ctx.notices.drop(reminder(before.mark));
     try { keepCopy(file); } catch (error) { ctx.log(`The backup has no second copy: ${String(error)}`); }
@@ -100,6 +104,7 @@ function handed({ file, code }: { file: string; code: string }, before: { readon
  * in the chat is named once more, the next day, in front of the first answer.
  */
 export function remind(ctx: BotContext): void {
+  if (messagesRestricted(ctx.paths)) return;
   const note = ctx.chat ? readBackupNote(new Home(ctx.paths)) : null;
   if (note === null || note.confirmedAt !== null || ctx.now() - note.madeAt < NEXT_DAY_MS) return;
   ctx.notices.add({ id: reminder(note.mark), kind: "attention", text: `Your backup from ${when(note.madeAt)} brings the wallet back only when you have both outside of this chat, its file and its code. ` +
@@ -220,11 +225,13 @@ function hereAlready(ctx: BotContext, source: NonNullable<Coming["source"]>): To
 }
 
 export async function restore(ctx: BotContext, input: { file?: string | undefined; code?: string | undefined; which?: string | undefined }, call: ToolCall): Promise<ToolAnswer> {
+  requireUnrestricted(ctx.paths);
   notInARun(ctx, call);
   const source = await opened(ctx, input.file, input.code);
   return ctx.alone("keeping", async () => hereAlready(ctx, source) ?? take(ctx, { source, which: input.which }, call));
 }
 export async function fresh(ctx: BotContext, call: ToolCall): Promise<ToolAnswer> {
+  requireUnrestricted(ctx.paths);
   notInARun(ctx, call);
   return ctx.alone("keeping", () => take(ctx, { source: null }, call));
 }
@@ -236,7 +243,9 @@ export const waits = (ask: string): boolean => questions.has(ask);
 export function answered(ctx: BotContext, { ask, answer }: { ask: string; answer: ChatWord }, call: ToolCall): Promise<ToolAnswer> | null {
   const question = questions.get(ask);
   if (!question || question.home !== ctx.paths.home) return null;
+  requireUnrestricted(ctx.paths);
   return ctx.alone("keeping", async () => {
+    requireUnrestricted(ctx.paths);
     const { session, was } = question, late = ctx.now() - was.at > OPEN_MS;
     if (questions.get(ask) !== question || late) {
       questions.delete(ask);

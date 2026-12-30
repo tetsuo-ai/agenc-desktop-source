@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { CODE_COLORS, INTERFACE_COLORS, applyInterfaceColors, resolveInterfaceColors } from "../src/renderer/src/interfaceColors.js";
 import { loadSettings, saveSettings } from "../src/renderer/src/settings.js";
+import { messagesBackground, messagesTheme } from "../src/shared/messages.js";
 
 function rgb(hex: string): number[] {
   return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16));
@@ -44,6 +46,18 @@ it("offers four distinct color pairs with readable text, including tinted glass 
       }
     }
   }
+});
+
+it("knows the page of every palette ahead of the private page of Messages, so its pane opens in the same color", () => {
+  const pages = [...readFileSync(new URL("../src/renderer/src/look/tokens.css", import.meta.url), "utf8").matchAll(/--look-page: (#\w{6});/g)].map(match => match[1]);
+  expect(pages).toHaveLength(2);
+  for (const [at, mode] of (["light", "dark"] as const).entries()) for (const { id, ...colors } of INTERFACE_COLORS)
+    for (const layout of ["look", "classic"]) for (const material of ["flat", "glass"]) {
+      const theme = messagesTheme(`${mode}:${id}:${layout}:${material}:pill:aurora:balanced`);
+      expect(theme).toContain(id);
+      expect(messagesBackground(theme), theme).toBe(id === "original" && layout === "look" ? pages[at] : colors[mode].chat);
+    }
+  expect(messagesBackground(messagesTheme("nothing known"))).toBe(INTERFACE_COLORS[0]!.dark.chat);
 });
 
 it("persists color choices independently of theme and backdrop, and restores Original without stale overrides", () => {

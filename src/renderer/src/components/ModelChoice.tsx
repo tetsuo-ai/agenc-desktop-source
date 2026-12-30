@@ -4,7 +4,7 @@ import { isSelectableAuthProvider } from "../../../shared/providerAuth.js";
 import type { ProviderStatusEntry } from "../../../shared/types.js";
 import { CHOOSE_MODEL_LINE, LOCAL_MODEL_PROVIDERS, type ModelInventory } from "../modelChoice.js";
 import { PROVIDER_CATALOG, type ProviderMeta } from "../providerCatalog.js";
-import { cleanIpcError, settingsCache, startGrokOauthLogin, subscribeGrokOauthProgress } from "../settingsData.js";
+import { cleanIpcError, grokSignInError, settingsCache, startGrokOauthLogin, subscribeGrokOauthProgress } from "../settingsData.js";
 import { ensureZeroDataRetentionDefault } from "../zeroDataRetentionDefault.js";
 import { AgentMark, CustomAgentGlyph, type ChatAgent } from "./AgentPicker.js";
 import { GrokOauthProgressNotice } from "./GrokOauthProgress.js";
@@ -54,7 +54,12 @@ export function ModelChoice({ agents, agentsLoading, localModels, onRefreshLocal
     try {
       // Why a key could not be saved says what to do about it.
       if (key) await window.agenc.setProviderKey(key.envVar, key.value).catch((error: unknown) => { failed = cleanIpcError(error) || failed; throw error; });
-      else if (!await window.agenc.grokOauthStatus() && current()) await startGrokOauthLogin();
+      else if (!await window.agenc.grokOauthStatus() && current()) {
+        await startGrokOauthLogin().catch((error: unknown) => {
+          failed = grokSignInError(error);
+          throw error;
+        });
+      }
       if (!current()) return;
       if (isSelectableAuthProvider(id)) await window.agenc.setProviderAuthMode(id, method === "x" ? "oauth" : "api-key");
       if (key) await ensureZeroDataRetentionDefault(id, window.agenc).catch(() => null);

@@ -3,6 +3,8 @@ import { WalletClientError } from "../../../../vendor/agenc-wallet/socket-client
 import { BotFailure, NoAnswer, type Ask, type AskEnd, type AskHandler, type BotContext, type BotModule, type OwnerRun, type Quote } from "../contract.js";
 import type { AskFile } from "../store/asks.js";
 import { answerOf } from "../answers.js";
+import { messagesRestricted } from "../money-policy.js";
+import { approvedRun, checkDecision, questionId, requireSupported, restrictedQuote, type Decision } from "./money.js";
 import { plain, quoted } from "../words.js";
 
 /** Checks the secret first. A wrong one throws before anything is asked of a module. */
@@ -69,10 +71,17 @@ export function askDesk(modules: readonly BotModule[], book: AskFile, runAs: Run
     const id = current(asked);
     const { ask, handler } = of(id);
     if (ask.state !== "open") return { ask, quote: null, changed: false };
-    const fresh = await whenFree(patience.figures, () => handler.quote(ctx, ask), () => book.get(id)?.state === "open");
+    const restricted = messagesRestricted(ctx.paths);
+    if (restricted) requireSupported(ask.kind);
+    let fresh = await whenFree(patience.figures, () => handler.quote(ctx, ask), () => book.get(id)?.state === "open");
     // It was answered, or another one took its place, while the figures were read.
     if (book.get(id)?.state !== "open") return quote(ctx, asked);
     if ("gone" in fresh) return { ask: end(id, { state: "gone", outcome: fresh.gone }), quote: null, changed: false };
+    if (!restricted && messagesRestricted(ctx.paths)) return quote(ctx, asked);
+    if (restricted) {
+      fresh = restrictedQuote(ask.kind, fresh);
+      fresh.question = questionId(ask, fresh);
+    }
     const before = ask.fingerprint;
     shown.set(id, fresh);
     if (id !== asked) shownFor.set(asked, id);
@@ -86,16 +95,21 @@ export function askDesk(modules: readonly BotModule[], book: AskFile, runAs: Run
     /** Everything shown before a sleep or a restart of the wallet service is void. */
     forget: () => { shown.clear(); shownFor.clear(); },
     /** A yes is for the quote that was on the screen. When another ask took its place, that one is shown and nothing is sent. */
-    async approve(ctx: BotContext, asked: string, quoteId: string, secret: string): Promise<Shown> {
+    async approve(ctx: BotContext, asked: string, quoteId: string, secret: string, decision: Decision = "automatic"): Promise<Shown> {
       const id = current(asked);
       const { ask, handler } = of(id);
       if (ask.state !== "open") return { ask, quote: null, changed: false };
       const seen = shown.get(id);
       const again = async (): Promise<Shown> => ({ ...await quote(ctx, id), changed: true });
       if (!seen || seen.quoteId !== quoteId || seen.expiresAt <= ctx.now()) return again();
+      if (messagesRestricted(ctx.paths)) {
+        if (!seen.messages || decision !== "automatic" && "screen" in decision && decision.screen !== seen.question) return again();
+        checkDecision(ctx, ask, seen, decision);
+      }
       const run = await runAs(secret);
       // A no, another wish or the end of its time can have come while the passphrase was checked.
       if (book.get(id)?.state !== "open" || inHand.has(id)) return again();
+      if (messagesRestricted(ctx.paths) && (shown.get(id) !== seen || !seen.messages)) return again();
       shown.delete(id);
       inHand.add(id);
       let sent = false;
@@ -105,7 +119,7 @@ export function askDesk(modules: readonly BotModule[], book: AskFile, runAs: Run
         const result = await whenFree(patience.yes, () => {
           // The computer slept, or the wait took too long. The yes was for figures that count no more.
           if (seen.expiresAt <= ctx.now()) throw new BotFailure("expired", "These figures ran out. Nothing was sent.", "now");
-          return handler.approve(ctx, ask, seen, async (method, params) => { sent = true; return run(method, params); });
+          return handler.approve(ctx, ask, seen, approvedRun(ctx, ask, seen, decision, run, () => { sent = true; }));
         }, () => !sent);
         return { ask: end(id, result), quote: null, changed: false };
       } catch (error) {

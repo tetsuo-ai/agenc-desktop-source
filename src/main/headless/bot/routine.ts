@@ -2,7 +2,10 @@
  * Routines of the chat app. Nothing here runs while the computer sleeps, so whoever leaves while something goes on is asked
  * whether the bot shall look by itself. AgenC sees none of the app's routines: a run says that it is one (market_status).
  */
+import { join } from "node:path";
+import { readPrivate, writeWhole } from "./store/lines.js";
 import type { BotContext } from "./contract.js";
+import { messagesRestricted, unsupported } from "./money-policy.js";
 import { inChat } from "./words.js";
 
 const DAY_MS = 86_400_000;
@@ -13,7 +16,8 @@ const DAY_MS = 86_400_000;
  * It is short on purpose: a person who is in the chat while a routine runs must not have to say yes twice. A run that has a
  * job to do needs longer.
  */
-const QUIET_MS = 20_000, WORK_MS = 10 * 60_000;
+const QUIET_MS = 20_000;
+export const WORK_MS = 10 * 60_000;
 
 /** When a run was given a job first. One that stays in hand for hours, such as a print, must not take the person's yes away after every run. */
 const given = new Map<string, number>();
@@ -28,7 +32,9 @@ function goes(ctx: BotContext, session: string, until: number): void {
 function untilOf(ctx: BotContext, session: string): number {
   // The last minute of the longest run that can still go on.
   const last = Math.floor(ctx.now() / 60_000) + WORK_MS / 60_000 + 1;
-  return runs.get(nameOf(ctx, session)) ?? (Array.from({ length: WORK_MS / 60_000 + 1 }, (_, back) => last - back).find(end => ctx.events.has(`routine_goes:${session}:${end}`)) ?? 0) * 60_000;
+  const known = runs.get(nameOf(ctx, session));
+  if (known !== undefined && known <= ctx.now() + WORK_MS) return known;
+  return (Array.from({ length: WORK_MS / 60_000 + 1 }, (_, back) => last - back).find(end => ctx.events.has(`routine_goes:${session}:${end}`)) ?? 0) * 60_000;
 }
 const nameOf = (ctx: BotContext, session: string) => `${ctx.paths.home} ${session}`;
 /** Today or yesterday. */
@@ -52,6 +58,45 @@ export function runGoesOn(ctx: BotContext, session: string, { state, job, round 
 }
 /** Whether this conversation is a run right now. A run ends with its answer: it waits for no orders and looks for nothing new. */
 export const inRun = (ctx: BotContext, session: string): boolean => ctx.now() < untilOf(ctx, session);
+export function recentRoutine(path: string, now: number): boolean {
+  const text = readPrivate(path);
+  if (text === undefined) return false;
+  let at: unknown;
+  try { at = JSON.parse(text); } catch { /* Treat corrupt content like a fresh routine. */ }
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0 || at > now) {
+    writeWhole(path, JSON.stringify(now));
+    return true;
+  }
+  return now - at < QUIET_MS;
+}
+
+/** A routine can be given another conversation id between calls. Include runs from before
+ * Messages was enabled, including the last minute saved to disk before a restart. */
+export function routineActive(ctx: BotContext, session: string): boolean {
+  if (inRun(ctx, session)) return true;
+  const now = ctx.now();
+  // A Messages routine is stopped at the connector before it can read
+  // Market status. Its report still counts if the next call changes chat.
+  if (messagesRestricted(ctx.paths) && recentRoutine(join(ctx.paths.home, "messages", "routine.json"), now)) return true;
+  const home = ctx.paths.home + " ";
+  for (const [name, until] of runs) if (name.startsWith(home) && until > now && until <= now + WORK_MS) return true;
+  return ctx.events.last("run", 10_000).some(event => {
+    if (event.what !== "routine_goes" || !event.key.startsWith("routine_goes:")) return false;
+    const at = event.key.lastIndexOf(":");
+    const id = event.key.slice("routine_goes:".length, at);
+    // The local record knows a worker finished sooner. The persisted
+    // minute is a conservative fallback for an unfamiliar conversation.
+    const until = Number(event.key.slice(at + 1)) * 60_000;
+    const known = runs.get(nameOf(ctx, id));
+    return (known === undefined || known > now + WORK_MS) && until > now && until <= now + WORK_MS + 60_000;
+  });
+}
+
+export function requirePerson(ctx: BotContext, session: string): void {
+  if (messagesRestricted(ctx.paths) && (!session || routineActive(ctx, session)))
+    throw unsupported("A routine cannot spend or take jobs. " + onceMore(ctx, session));
+}
+
 /** Ends an answer that takes no word of a person from a run. They may have written it just now, right after they read what the run told. */
 export function onceMore(ctx: BotContext, session: string): string {
   const left = untilOf(ctx, session) - ctx.now(), minutes = Math.ceil(left / 60_000);
@@ -65,6 +110,7 @@ export const routineKnown = (ctx: BotContext): boolean => lately(ctx, "routine_r
  * run looks after everything, so one is enough. The bot can have set it up some minutes ago, and then no run has told of it yet.
  */
 export function routineAgreed(ctx: BotContext, every: string): string {
+  if (messagesRestricted(ctx.paths)) return "";
   const runs = lately(ctx, "routine_ran"), see = `only see that it runs ${every} or more often`;
   note(ctx, "routine_offered");
   return runs ? `A routine runs already and looks for its orders too. Set up no second one, ${see}.`
@@ -77,6 +123,7 @@ export function routineAgreed(ctx: BotContext, every: string): string {
  * and never again after a no. Not in a run, and not where a routine ran lately.
  */
 export function offerRoutine(ctx: BotContext, session: string): string {
+  if (messagesRestricted(ctx.paths)) return "";
   if (runs.has(nameOf(ctx, session)) || lately(ctx, "routine_ran") || ctx.events.last("run", 10_000).some(event => event.what === "routine_offered")) return "";
   note(ctx, "routine_offered");
   return `\nAsk the person this in your answer: ${inChat() ? "I sleep" : "This computer sleeps"} when nobody writes, so shall I set up a routine that looks every 2 hours and tells you what is new?`;

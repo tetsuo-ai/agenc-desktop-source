@@ -24,7 +24,7 @@ let close: (() => Promise<void>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; });
 
 async function coreChatServer() {
-  const server = createDesktopToolServer({} as BrowserPane, {} as TerminalHost, {} as DesktopControl, owner, () => true, market, delegation);
+  const server = createDesktopToolServer({} as BrowserPane, {} as TerminalHost, {} as DesktopControl, owner, () => true, market, delegation, async () => ({ status: "declined" }));
   const client = new Client({ name: "instructions-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport); await client.connect(clientTransport);
@@ -125,6 +125,14 @@ describe("a Core chat's Desktop instructions", () => {
       else if (spec.name === "market_hire") {
         expect(listed.get(spec.name)).toContain(inChatCardWords(spec.description));
         expect(listed.get(spec.name)).toContain("price_mint, price_units and price_decimals");
+      }
+      else if (spec.name === "market_post") {
+        // Desktop starts with USDC. The rest stays as the wallet's client wrote it.
+        const words = listed.get(spec.name)!, own = inChatCardWords(spec.description), rest = "The agent pays the USDC reward";
+        expect(words).toContain("reward_usd defaults to USDC when available");
+        expect(words).not.toContain("Post in SOL by default");
+        expect(own).toContain(rest);
+        expect(words.slice(words.indexOf(rest))).toBe(own.slice(own.indexOf(rest)));
       }
       // Desktop names the approval list in Market.
       else expect(listed.get(spec.name)).toBe(inChatCardWords(spec.description));

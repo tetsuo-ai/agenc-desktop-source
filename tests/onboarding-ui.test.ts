@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { installMiniDom, MiniElement, MiniEvent } from "./helpers/mini-dom.js";
 
 const onboarding = readFileSync(
   new URL("../src/renderer/src/components/Onboarding.tsx", import.meta.url),
@@ -34,6 +36,54 @@ const withoutComments = (source: string): string =>
   source.replace(/\/\*[\s\S]*?\*\//gu, "").replace(/^\s*\/\/.*$/gmu, "");
 
 describe("welcome screen", () => {
+  it("shows the same keychain help as Settings in Choose a model and clears it on success", async () => {
+    const dom = installMiniDom();
+    vi.stubGlobal("HTMLElement", MiniElement);
+    const create = dom.document.createElement.bind(dom.document);
+    dom.document.createElement = tag => tag === "dialog"
+      ? Object.assign(create(tag), { showModal() {}, close() {} }) : create(tag);
+    const reason = "signed in, but storing tokens failed: agenc-keychain-helper: Keychain add failed (OSStatus -25307: A default keychain could not be found.)";
+    dom.window.agenc = {
+      platform: "darwin",
+      onGrokOauthProgress: () => () => {},
+      grokOauthStatus: async () => false,
+      grokOauthLogin: vi.fn().mockRejectedValueOnce(new Error(reason)).mockResolvedValue("account"),
+      setProviderAuthMode: async () => {},
+      providerStatus: async () => [],
+      configGet: async () => "",
+      providerKeys: async () => [],
+    };
+    const { createRoot } = await import("react-dom/client");
+    const { ModelChoice } = await import("../src/renderer/src/components/ModelChoice.js");
+    const { settingsCache } = await import("../src/renderer/src/settingsData.js");
+    const root = createRoot(document.createElement("div"));
+    const onPick = vi.fn();
+    const signIn = () => act(async () => {
+      dom.document.querySelectorAll("button").find(button => button.textContent.includes("Sign in with X"))!
+        .dispatchEvent(new MiniEvent("click"));
+    });
+    const alert = () => dom.document.querySelector('[role="alert"]');
+    try {
+      await act(async () => root.render(createElement(ModelChoice, {
+        agents: [], agentsLoading: false, localModels: null, onRefreshLocal: vi.fn(), status: [],
+        connectedModels: [], onPick, onCloudModel: async () => "grok", onClose: vi.fn(),
+        routine: false, session: false, needsModel: false,
+      })));
+      await signIn(); // Open the X page.
+      await signIn();
+      expect(alert()?.textContent).toBe("X accepted your sign-in, but your Mac could not save it. Unlock or set up your default keychain in Keychain Access.");
+      expect(alert()?.textContent).toBe(settingsCache.grokError);
+      expect(onPick).not.toHaveBeenCalled();
+      await signIn();
+      expect(onPick).toHaveBeenCalledOnce();
+      expect(alert()).toBeNull();
+      expect(settingsCache.grokError).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the normal no-session hero free of login and suggestion cards", () => {
     expect(onboarding).toContain("<AgencLogo");
     expect(onboarding).not.toContain("Sign in with Grok");

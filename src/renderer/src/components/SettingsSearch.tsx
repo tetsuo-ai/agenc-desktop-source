@@ -120,6 +120,14 @@ export function SettingsSearch({ query, results, picked, onQueryChange, onPick, 
       clear();
       return;
     }
+    if (event.key === "Home" || event.key === "End") {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const all = buttons();
+      if (!all.includes(document.activeElement as HTMLButtonElement)) return;
+      event.preventDefault();
+      all[event.key === "Home" ? 0 : all.length - 1]?.focus();
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const list = buttons();

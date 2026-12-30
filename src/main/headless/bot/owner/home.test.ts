@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BotConfig, BotPaths } from "../contract.js";
 import { botPaths } from "../paths.js";
 import { makeKey, readKey } from "../store/key.js";
-import { writeWhole } from "../store/lines.js";
+import { readCreated, writeWhole } from "../store/lines.js";
 import { readBackupNote, writeBackupNote } from "./backups.js";
 import { Home } from "./home.js";
 import { CONFIG } from "./testing/desk.js";
@@ -173,22 +173,54 @@ describe("a wallet moves into its place", () => {
   });
 
   it.each([["on a new computer", new Map<string, string>()], ["over another wallet", wallet("old", OLD)]] as const)(
-    "from a backup, %s: the note that it came from one is there whenever the wallet is", (_where, there) => {
+    "from a backup, %s: the restore note arrives with the wallet and Messages stays in place", (_where, there) => {
       const note = { name: "restored.json", text: '{"v":1,"at":3,"madeAt":2}\n' };
+      const before = new Map(there);
+      before.set("secret/messages.key", "sample local data");
+      before.set("messages/account.json", "{}");
+      before.set("messages/profiles/inbox/key", "sample profile");
       let arrived = 0;
-      const { cuts } = atEveryCut(asContents(there), (home) => {
+      const { cuts } = atEveryCut(asContents(before), (home, root) => {
         home.prepare();
-        home.commit(build(home), NEW, AT, note);
-      }, (home, root) => {
+        const staged = build(home);
+        writeWhole(home.within(staged).ownerKey, "sample owner");
+        expect(home.commit(staged, NEW, AT, note).aside).toBe(there.size ? join(root, EARLIER) : null);
+      }, (home, root, state) => {
         noLitter(home, root);
+        expect(state.contents.get("secret/messages.key")?.toString()).toBe("sample local data");
+        const found = contentsOf(root);
+        expect([...found.keys()].filter(name => name.endsWith("messages.key"))).toEqual(["secret/messages.key"]);
+        expect(readCreated(home.path("secret", "messages.key"))).toBe("sample local data");
+        expect(found.get("messages/account.json")).toBe("{}");
+        expect(found.get("messages/profiles/inbox/key")).toBe("sample profile");
         if (home.config()?.agentId !== NEW.agentId) return;
         arrived += 1;
         expectNew(home, root);
-        expect(contentsOf(root).get("state/restored.json")).toBe(note.text);
+        expect(found.get("secret/owner.key")).toBe("sample owner");
+        expect(found.get("state/restored.json")).toBe(note.text);
       });
       expect(cuts).toBeGreaterThan(30);
       expect(arrived).toBeGreaterThan(5);
     });
+
+  it("keeps a Messages key published by relative link during setup, replacement and setting aside", () => {
+    const home = new Home(paths(folder()));
+    home.prepare();
+    const staged = build(home);
+    const key = home.path("secret", "messages.key");
+    const sibling = `.messages.key.1.${"a".repeat(32)}`;
+    writeWhole(home.path("secret", sibling), "sample local data");
+    real.symlinkSync(sibling, key);
+    expect(home.commit(staged, OLD, AT).aside).toBeNull();
+    expect(readCreated(key)).toBe("sample local data");
+    const { aside } = home.commit(build(home), NEW, AT);
+    expect(real.readdirSync(join(aside!, "secret")).some(name => name.includes("messages.key"))).toBe(false);
+    expect(readKey(join(aside!, "secret", "machine.key"))).not.toBeNull();
+    expect(readCreated(key)).toBe("sample local data");
+    home.setAside(AT + 1);
+    expect(real.readlinkSync(key)).toBe(sibling);
+    expect(readCreated(key)).toBe("sample local data");
+  });
 
   it("is put aside: it stands there whole, or it is kept whole and the place is free", () => {
     const old = wallet("old", OLD);

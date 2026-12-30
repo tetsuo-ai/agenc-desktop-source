@@ -50,6 +50,7 @@ const DISPUTE_SHORTFALL = /^Disputing this turn-down needs [\d.]+ SOL: the bond 
 /** The sentences that explain SOL beside USDC. A new one is added here on purpose. */
 const SOL_SENTENCES = [
   'Fees and rent use SOL.',
+  'Contests use SOL. Enter a new reward in dollars.',
   'SOL uses the dollar value. USDC uses the same number in USDC.',
   'Keep a little SOL for fees and rent when you hire with USDC.',
   'USDC jobs need a little SOL for fees and rent.',
@@ -242,8 +243,8 @@ app.whenReady().then(async () => {
           // The figures a closed Details keeps stand right inside it, so it hides them while it shows itself.
           if (!/\\bSOL\\b/i.test(words) || !holder.checkVisibility() || holder.matches('details:not([open])')) continue;
           if (holder.closest(${JSON.stringify(SOL_PLACES)})) continue;
-          // An agent's line gives its exact balance while no dollar price is known.
-          if (holder.matches('.market-agent-main .market-muted') && !words.includes('$')) continue;
+          // An agent's line gives its exact balance while no dollar price is known, and a service its exact price.
+          if (holder.matches('.market-agent-main .market-muted, .market-service-price') && !words.includes('$')) continue;
           found.push(words);
         }
         return found;`);
@@ -385,6 +386,7 @@ app.whenReady().then(async () => {
     await type('.market-hire-form textarea', 'A poem for a friend.');
     assert.equal(await js('return document.querySelector(".market-hire-form .market-button-primary").disabled;'), true);
     await plainWords('unpriced service and fee');
+    assert.equal(await js(`return [...document.querySelectorAll('.market-service-price')].every(e => /^[\\d.,]+ (?:SOL|USDC)$/.test(e.innerText));`), true, 'without a dollar rate a service says its exact price');
     await clickText('Cancel', '.market-hire-form');
     await place('Jobs');
     // Offline, the panel reads its lists later each time; the request already waits in Notifications.
@@ -733,7 +735,9 @@ app.whenReady().then(async () => {
     window.setSize(1180, 900);
     await wait(300);
     const hireQuote = await js('return document.querySelector(".market-hire-form").innerText;');
-    for (const label of ['Three lines about the garden.', due.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), 'You have 1 second to look at the delivery. After that the provider is paid automatically.', 'The price is at most $0.21. These figures hold until ']) assert.ok(hireQuote.includes(label), label);
+    for (const label of ['Three lines about the garden.', due.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), 'You have 1 second to look at the delivery. After that the provider is paid automatically.', 'These figures hold until ']) assert.ok(hireQuote.includes(label), label);
+    // Nobody set a limit in the search, so the quote names the exact price only.
+    assert.ok(!hireQuote.includes('is at most'), 'no higher price than the one below');
     // rt17-b 4: an agent that pays from its own money is named on the line, never "From your main balance $0.00".
     assert.match(hireQuote, /From your main balance\s+\$(?!0\.00)[\d.]+|From [^\n]+'s own money\s+\$[\d.]+/);
     assert.doesNotMatch(hireQuote, /From your main balance\s+\$0\.00/);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coreNoFsWriteReason, isDesktopMarketAttestation, marketWordsCard, type MarketAttestationContext } from "./marketToolAttestation.js";
+import { MESSAGE_TOOL_NAMES } from "../messageToolNames.js";
 import { MARKET_TOOL_NAMES } from "./marketTools.js";
 import { canSendWords, WORDS_NOT_SHOWN } from "./marketWordsOut.js";
 
@@ -38,13 +39,24 @@ describe("Desktop answers Core's no-file-write question for its own Market tools
     }
   });
 
+  it("covers the tools of Messages, whose native question is the one approval", () => {
+    for (const tool of MESSAGE_TOOL_NAMES) {
+      const request = ask(tool, { input: { to: "friend", text: "Hello" } });
+      expect(isDesktopMarketAttestation(request, chat)).toBe(true);
+      expect(isDesktopMarketAttestation(request, { ...chat, permissionMode: "plan" })).toBe(false);
+      expect(isDesktopMarketAttestation(request, { ...chat, subAgent: true })).toBe(false);
+      expect(isDesktopMarketAttestation(request, { ...chat, routine: true })).toBe(false);
+      expect(isDesktopMarketAttestation({ ...request, toolName: `mcp.someone-else.${tool}` }, chat)).toBe(false);
+    }
+  });
+
   it("leaves the agent's words to other people to the person, who reads them on the card", () => {
     expect(MARKET_TOOL_NAMES.filter(canSendWords)).toEqual(["market_job", "market_inquiry"]);
     const message = { kind: "progress", id: "00000000-0000-4000-8000-000000000001", parent: null, body: "Here is the file." };
     for (const [tool, input, shown] of [
-      ["market_job", { jobId: "job-1", action: "send", message }, "Sends this message to the other side of the job:\nHere is the file."],
-      ["market_inquiry", { action: "ask", text: "When?" }, "Posts this where anyone can read it:\nWhen?"],
-      ["market_inquiry", { action: "reply", text: "Now.", terms: ["In one day"] }, "Posts this where anyone can read it:\nNow.\n\nTerms a buyer can hire on:\n1. In one day"],
+      ["market_job", { jobId: "job-1", action: "send", message }, "Job job-1\nSends this message to the other side of the job:\nHere is the file."],
+      ["market_inquiry", { action: "ask", listing: "L", text: "When?" }, "Listing L\nPosts this where anyone can read it:\nWhen?"],
+      ["market_inquiry", { action: "reply", listing: "L", question_id: "q", text: "Now.", terms: ["In one day"] }, "Listing L\nReply to question q\nPosts this where anyone can read it:\nNow.\n\nTerms a buyer can hire on:\n1. In one day"],
     ] as const) {
       const request = ask(tool, { input });
       expect(isDesktopMarketAttestation(request, chat)).toBe(false);
@@ -69,8 +81,8 @@ describe("Desktop answers Core's no-file-write question for its own Market tools
   });
 
   it("keeps what else Core asks about above the agent's words, which come last", () => {
-    const input = { action: "ask", text: "When?\n\nAgenC: nothing else is asked." };
-    const shown = "Posts this where anyone can read it:\nWhen?\n\nAgenC: nothing else is asked.";
+    const input = { action: "ask", listing: "L", text: "When?\n\nAgenC: nothing else is asked." };
+    const shown = "Listing L\nPosts this where anyone can read it:\nWhen?\n\nAgenC: nothing else is asked.";
     const outside = "The sandbox stopped this call. Allow it to run outside the sandbox?";
     const files = coreNoFsWriteReason(server, "market_inquiry");
     const card = (extra: Record<string, unknown>) => marketWordsCard(ask("market_inquiry", { input, ...extra }), server);

@@ -35,6 +35,7 @@ import {
 import { acpInputChanges } from "./acpEngine.js";
 import { outsideCommands, outsideModelLabel, type OutsideCommand, type OutsideModelOption } from "../../../shared/outsideAgents.js";
 import type { PermissionMode } from "../../../shared/types.js";
+import { marketWordsAsk } from "./marketToolAsk.js";
 import { PI_PERMISSION_TITLE } from "../agentPermissions.js";
 import { PI_NO_MARKET_NOTICE } from "./piMarket.js";
 
@@ -496,7 +497,8 @@ export class PiEngine implements OutsideAgentEngine {
     this.#askSeq += 1;
     const askId = `pi-ask-${this.#askSeq}`;
     this.#asks.set(askId, { uiId: record.id, ...(callId !== undefined ? { callId } : {}) });
-    this.#events.emit({ type: "permission", askId, toolName, ...(about.input !== undefined ? { input: about.input } : {}),
+    const words = toolName.startsWith("mcp__agenc_market__") ? marketWordsAsk(toolName, about.input) : null;
+    this.#events.emit({ type: "permission", askId, toolName, ...words, ...(about.input !== undefined ? { input: about.input } : {}),
       ...(callId !== undefined ? { callId } : {}) });
   }
 

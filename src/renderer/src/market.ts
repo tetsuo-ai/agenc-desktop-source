@@ -111,7 +111,7 @@ async function walletAnswer<M extends WalletMethod>(method: M, params: MethodPar
     const { code, retryable } = answer.error;
     // Delivery verification also returns a retryable NOT_AVAILABLE. Keep its recovery advice.
     const verifying = code === "NOT_AVAILABLE" && retryable &&
-      /^The (?:entry or its files|current delivery) could not be verified\./.test(answer.error.message);
+      /^The (?:(?:entry or its files|current delivery) could not be verified|store did not respond)\./.test(answer.error.message);
     const gate = verifying ? null : revisionGateText(answer.error);
     if (gate !== null) throw new MarketError(code, gate, false, { retryable, detail: answer.error.message });
     // Keep an exact shortfall when a worker's balance changes after the quote.

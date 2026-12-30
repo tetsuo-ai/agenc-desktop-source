@@ -43,6 +43,7 @@ export function desktopUiState(ports: DesktopUiPorts) {
 /** Uses the same mutations as UI controls; never edits DOM or storage behind React. */
 export function executeDesktopUiCommand(input: unknown, ports: DesktopUiPorts): unknown {
   const command = desktopUiCommandSchema.parse(input);
+  if (command.action === "messages.active") return false;
   if (command.action === "routine.owner") throw new DesktopUiPreDispatchError("Routine ownership is established by Desktop main only.");
   if (command.action === "state") return desktopUiState(ports);
   if (command.action === "routines.open") { ports.openRoutines(); return { opened: "routines" }; }

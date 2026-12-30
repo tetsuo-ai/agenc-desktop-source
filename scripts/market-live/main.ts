@@ -212,6 +212,11 @@ void app.whenReady().then(async () => {
       await wait(150);
     };
 
+    // These checks compare exact SOL debits. Practice may also offer USDC.
+    const chooseSol = async (form: string): Promise<void> => {
+      await js(`const field=document.querySelector(${JSON.stringify(form + ' select[aria-label="Currency"]')});
+        if (field && field.value !== "SOL") { field.value="SOL"; field.dispatchEvent(new Event('change',{bubbles:true})); }`);
+    };
     const confirmForm = async (action: "Hire" | "Post", priceCents: number, expectedTotal?: string): Promise<ApprovalView> => {
       const form = action === "Hire" ? ".market-hire-form" : ".market-post";
       await untilText("These figures hold until");
@@ -238,9 +243,9 @@ void app.whenReady().then(async () => {
     const checkContest = async (): Promise<void> => {
       await place("Hire");
       await clickText("Post a request", ".market-hire-top");
+      await js(`const select=document.querySelector('select[aria-label="Who is paid"]'); select.value='2'; select.dispatchEvent(new Event('change',{bubbles:true}));`);
       await type(".market-post textarea", "Write a title for the garden contest.");
       await type(".market-post .market-dollar input", "1.25");
-      await js(`const select=document.querySelector('select[aria-label="Who is paid"]'); select.value='2'; select.dispatchEvent(new Event('change',{bubbles:true}));`);
       await untilText("Prize held for the contest");
       await confirmForm("Post", 125);
       const panel = '[aria-label="Contest submissions"]';
@@ -630,6 +635,7 @@ void app.whenReady().then(async () => {
     // The person posts a request from Hire, from the balance: one button.
     await place("Hire");
     await clickText("Post a request", ".market-hire-top");
+    await chooseSol(".market-post");
     await type(".market-post textarea", "A two-line poem about the clock tower in the square.");
     await type(".market-post .market-dollar input", "0.40");
     await untilText("These figures hold until");
@@ -659,6 +665,7 @@ void app.whenReady().then(async () => {
     // cancelling it before anyone does brings the reward back.
     await place("Hire");
     await clickText("Post a request", ".market-hire-top");
+    await chooseSol(".market-post");
     await type(".market-post textarea", "Ten names for a garden cafe.");
     await type(".market-post .market-dollar input", "0.05");
     await confirmForm("Post", 5, "$1.37");
@@ -885,6 +892,8 @@ void app.whenReady().then(async () => {
     await approveSeller("live-7a-researcher-needs-approval");
     await until(async () => (await researcherView()).earn.enabled, "Researcher takes jobs");
     await until(() => js<boolean>(`return !!${researcher}.querySelector('input[aria-label="Service name"]');`), "the place to name a service");
+    await inResearcher(`const currency=row.querySelector('.market-offer select[aria-label="Currency"]');
+      if (currency && currency.value !== "SOL") { currency.value="SOL"; currency.dispatchEvent(new Event("change",{bubbles:true})); }`);
     await inResearcher(setField(`row.querySelector('input[aria-label="Service name"]')`, "Line Writer"));
     await inResearcher(setField(`row.querySelector('input[aria-label="What the buyer gets"]')`, "One friendly line about anything you name."));
     await inResearcher(setField(`[...row.querySelectorAll("label.market-sr")].find(l => l.innerText === "Price of the service, in dollars").control`, "0.40"));

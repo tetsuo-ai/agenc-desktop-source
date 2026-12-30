@@ -123,6 +123,19 @@ export class WhisperUtteranceSegmenter {
     }
   }
 
+  /** An explicit Stop in dictation may keep the last words. An abort never does. */
+  finishDraft(): void {
+    if (this.#frameLength > 0) {
+      this.#frame.fill(0, this.#frameLength);
+      this.#frameLength = 0;
+      this.#acceptFrame();
+    }
+    const length = Math.min(this.#utteranceLength, this.#lastVoiceEnd + TAIL_SAMPLES);
+    const last = this.#voicedSamples >= MIN_SPEECH_SAMPLES ? this.#utterance.slice(0, length) : null;
+    this.reset();
+    if (last !== null) this.#onUtterance(last);
+  }
+
   /** Discard every buffered sample. Stopping never submits a partial utterance. */
   reset(): void {
     this.#frameLength = 0;

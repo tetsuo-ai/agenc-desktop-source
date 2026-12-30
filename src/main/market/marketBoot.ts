@@ -1051,6 +1051,7 @@ export function createMarketHost(options: {
         return profile && program && pair ? {agentId:pair.seller,executor:pairedExecutorConfig(resolveMarketNode(),program,profile,pair.id)} : null;
       } catch { return null; }
     },
+    packaged: app.isPackaged,
     resolveService: () =>
       resolveMarketService({
         env: process.env,

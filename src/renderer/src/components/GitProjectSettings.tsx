@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { GitWorkflowPreferences, GitWorkflowProject } from "../../../shared/gitWorkflow.js";
+import { MAX_GIT_CHECK_COMMANDS, type GitWorkflowPreferences, type GitWorkflowProject } from "../../../shared/gitWorkflow.js";
 import { cleanIpcError } from "../settingsData.js";
 import { settingAttrs, settingRows, type SettingRow } from "../settingsSearch.js";
 import { timelineEnabled } from "../timeline.js";
@@ -20,7 +20,7 @@ export const GIT_PROJECT_ROWS = settingRows("git", {
   branchPrefix: { name: "Branch prefix", desc: "Each worktree gets a unique branch with this prefix.", under: "project" },
   agentWorkflow: { name: "Agent workflow", desc: "Included in the agent's context for new sessions. These preferences do not grant permission to commit, push or merge.", also: ["save workflow"], under: "project" },
   commitStyle: { name: "Commit messages", also: ["conventional commits", "commit style"], under: "project" },
-  checks: { name: "Local checks", desc: "Ask the agent to run these before a PR. One command per line, up to 8. Saving does not execute them.", also: ["tests", "lint"], under: "project" },
+  checks: { name: "Local checks", desc: `Ask the agent to run these before a PR. One command per line, up to ${MAX_GIT_CHECK_COMMANDS}. Saving does not execute them.`, also: ["tests", "lint"], under: "project" },
   prMode: { name: "Pull requests", also: ["draft", "ready for review"], under: "project" },
   mergeMethod: { name: "Preferred merge method", also: ["squash", "rebase", "merge commit"], under: "project" },
   projectIdentity: { name: "Project commit identity", desc: "Only this repository. Does not change your global Git identity.", also: ["name", "email"], under: "project" },
@@ -124,7 +124,7 @@ function ProjectEditor({ cwd, chooseProject, selectionError }: { cwd: string; ch
     workflowEdited.current = true; setNotice(""); setDraft(current => current ? { ...current, [key]: value } : current);
   };
   const commands = checks.split("\n").map(line => line.trim()).filter(Boolean);
-  const invalidChecks = commands.length > 8 || commands.some(line => line.length > 500);
+  const invalidChecks = commands.length > MAX_GIT_CHECK_COMMANDS || commands.some(line => line.length > 500);
   const saveWorkflow = (): void => {
     if (!project || !draft || invalidChecks) return;
     void run(async () => {
@@ -181,9 +181,10 @@ function ProjectEditor({ cwd, chooseProject, selectionError }: { cwd: string; ch
         <Row setting={GIT_PROJECT_ROWS.commitStyle}>{select("commitStyle", "Git commit style", [{ value: "repository", label: "Repository convention" }, { value: "conventional", label: "Conventional commits" }])}</Row>
         <div className="setting-row git-workflow-checks" {...settingAttrs(GIT_PROJECT_ROWS.checks)}><label className="setting-text" htmlFor="git-local-checks">
           <span className="setting-title">{GIT_PROJECT_ROWS.checks.name}</span><span className="setting-desc">{GIT_PROJECT_ROWS.checks.desc}</span>
-        </label><textarea id="git-local-checks" aria-label="Git local checks" rows={3} spellCheck={false} value={checks}
+        </label><textarea id="git-local-checks" aria-label="Git local checks" aria-describedby="git-local-checks-count" rows={3} spellCheck={false} value={checks}
           placeholder={"npm run typecheck\nnpm test"} onChange={event => { workflowEdited.current = true; setChecks(event.target.value); setNotice(""); }} />
-          {invalidChecks && <span role="alert" className="setting-desc">Use up to 8 commands, at most 500 characters each.</span>}
+          <span id="git-local-checks-count" className="setting-desc">{commands.length} of {MAX_GIT_CHECK_COMMANDS} commands</span>
+          {invalidChecks && <span role="alert" className="setting-desc">Use up to {MAX_GIT_CHECK_COMMANDS} commands, at most 500 characters each.</span>}
         </div>
         <Row setting={GIT_PROJECT_ROWS.prMode}>{select("prMode", "Git pull request mode", [{ value: "draft", label: "Draft" }, { value: "ready", label: "Ready for review" }])}</Row>
         <Row setting={GIT_PROJECT_ROWS.mergeMethod}>{select("mergeMethod", "Git merge method", [{ value: "squash", label: "Squash" }, { value: "merge", label: "Merge commit" }, { value: "rebase", label: "Rebase" }])}</Row>

@@ -11,6 +11,9 @@ export interface GitWorkflowPreferences {
   readonly mergeMethod: "squash" | "merge" | "rebase";
 }
 
+/** The most local check commands one project can save. */
+export const MAX_GIT_CHECK_COMMANDS = 8;
+
 export const DEFAULT_GIT_WORKFLOW: GitWorkflowPreferences = {
   version: 1,
   workspaceMode: "current",

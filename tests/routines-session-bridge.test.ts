@@ -39,6 +39,7 @@ vi.mock("../src/vendor/agenc-sdk/index.js", async importOriginal => ({
   connect: mocks.connect,
 }));
 import { DaemonBridge } from "../src/main/daemon.js";
+import { sessionRowTitle } from "../src/renderer/src/components/SessionMenu.js";
 import { RoutineRejectedError } from "../src/main/daemon/routines.js";
 
 const time = "2026-09-06T10:00:00.000Z";
@@ -572,6 +573,53 @@ it("advertises preparation and waits for Core attachment acknowledgement before 
   acknowledge({ success: true, sessionId: preparation.params.sessionId, serverName: "agenc-desktop-control", toolCount: 1 });
   await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledWith("routine.session.prepare.respond", { requestId: preparation.params.requestId, status: "attached" }));
 });
+it("calls the chat of a run by its routine's name before anybody opens it", async () => {
+  const saved = (sessionId: string): JsonObject => ({ sessionId, agentId: "agent_default", status: "waiting", createdAt: time, cwd: "/tmp/agenc", metadata: { recovered: true } });
+  let listed: JsonObject[] = [{ ...saved("session_routine_live_two"), agentId: "conv_routine_agent_two",
+    metadata: { routineId: "routine_two", routineRunId: "routine_run_two", objective: "Morning notes" } }, saved("conv_other")];
+  const base = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (method: string, params: JsonObject) => {
+    if (method === "session.list") return { sessions: listed };
+    if (method === "session.mcp.addServer") return { success: true, sessionId: params.sessionId, serverName: "agenc-desktop-control", toolCount: 1 };
+    if (method === "routine.session.prepare.respond") return { accepted: true };
+    return base(method, params);
+  });
+  const names = () => Object.fromEntries(bridge.snapshot.sessions.map(session => [session.sessionId, sessionRowTitle(session, undefined, true).label]));
+  await bridge.refresh();
+  expect(names()).toEqual({ conv_routine_agent_two: "Morning notes", conv_other: "agenc" });
+  // This run is over before the list is read again. Its preparation says the name.
+  bridge.setDesktopToolConfig(() => ({ name: "agenc-desktop-control", transport: "http", endpoint: "http://127.0.0.1:43117/mcp", localOnly: true, required: true }));
+  mocks.rawListener!(preparation);
+  await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledWith("routine.session.prepare.respond", expect.objectContaining({ status: "attached" })));
+  // Once a run is over, Core lists the saved chat alone, without a word of the routine.
+  listed = [saved("conv_routine_agent"), saved("conv_routine_agent_two"), saved("conv_other")];
+  await bridge.refresh();
+  expect(names()).toEqual({ conv_routine_agent: "Review", conv_routine_agent_two: "Morning notes", conv_other: "agenc" });
+});
+it("keeps the routine's name when the chat of a finished run is opened, and after a restart of the app", async () => {
+  const saved = (sessionId: string): JsonObject => ({ sessionId, agentId: "agent_default", status: "waiting", createdAt: time, cwd: "/tmp/agenc", metadata: { recovered: true } });
+  const live = (objective: string, source: string): JsonObject => ({ ...saved("session_routine_live"), agentId: "conv_routine_agent",
+    metadata: { routineId: "routine_one", routineRunId: "routine_run_one", objective, source } });
+  let listed: JsonObject[] = [live("Review", "agent.start")];
+  const base = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (method: string, params: JsonObject) => {
+    if (method === "session.list") return { sessions: listed };
+    if (method === "routine.list") return { routines: [routine("one"), { ...routine("two"), name: "Morning notes" }] };
+    return base(method, params);
+  });
+  const names = () => Object.fromEntries(bridge.snapshot.sessions.map(session => [session.sessionId, sessionRowTitle(session, undefined, true).label]));
+  await bridge.refresh();
+  expect(names()).toEqual({ conv_routine_agent: "Review" });
+  // Core resumes the chat for the person who opens it and lists it with the instruction it began with.
+  listed = [live("Say good morning in one short line.", "agent.resume")];
+  await bridge.refresh();
+  expect(names()).toEqual({ conv_routine_agent: "Review" });
+  await bridge.stop();
+  listed.push(saved("conv_routine_agent_two"), saved("conv_other"));
+  bridge = new DaemonBridge();
+  await bridge.start();
+  await vi.waitFor(() => expect(names()).toEqual({ conv_routine_agent: "Review", conv_routine_agent_two: "Morning notes", conv_other: "agenc" }));
+});
 it.each(["completed", "pruned"] as const)("releases only Core-verified %s main bindings", async ending => {
   const released = vi.fn();
   let pruned = false;
@@ -825,4 +873,28 @@ it("receives preparation sent during connection initialization", async () => {
   });
   await bridge.start();
   await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledWith("routine.session.prepare.respond", { requestId: preparation.params.requestId, status: "attached" }));
+});
+
+it("carries a wallet mark through a routine and refuses unsafe Messages scheduling", async () => {
+  const {chatWallet} = await import("../src/main/chatWallet.js");
+  const source = await bridge.routineOpenSession({ id: "routine_one", runId: "routine_run_one" });
+  chatWallet.mark(source.sessionId,"wallet");
+  const base = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (method: string, params: JsonObject) => {
+    if (method === "routine.capabilities") return { version: 1, available: true, scheduleKinds: ["manual", "cron"],
+      permissionModes: ["default","plan","acceptEdits","bypassPermissions"], timezone:"UTC", executionMode:"local",
+      maxRoutines:10, maxRunsPerRoutine:10 };
+    if (method === "routine.create") return { routine: routine("two") };
+    return base(method, params);
+  });
+  const create = (sessionId: string) => bridge.routineCreate({
+    name:"Tick", instructions:"Tick", cwd:process.cwd(), schedule:{kind:"manual"},
+    permissionAuthority:{kind:"session", sessionId, toolCallId:"call-create"},
+  });
+  await create(chat("one").liveId);
+  const target = await bridge.routineOpenSession({ id: "routine_two", runId: "routine_run_two" });
+  expect(chatWallet.state(target.sessionId)).toBe("wallet");
+  chatWallet.mark("inbox","messages");
+  await expect(create("inbox")).rejects.toThrow(/Goals and routines/);
+  expect(mocks.sentRequests.filter(r => r.method === "routine.create")).toHaveLength(1);
 });

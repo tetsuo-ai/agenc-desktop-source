@@ -7,6 +7,7 @@ import { OutsideChatHost } from "./chatHost.js";
 import { FakeProcess } from "./fakeProcess.js";
 import { codexMarketToolApprovals, isDesktopMarketToolAsk, marketWordsAsk } from "./marketToolAsk.js";
 import { MARKET_TOOL_NAMES, marketToolShapes } from "../../market/marketTools.js";
+import { MESSAGE_TOOL_NAMES } from "../../messageToolNames.js";
 import type { PendingPermission } from "../../../shared/types.js";
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -31,11 +32,11 @@ const NOT_SHOWN = "AgenC cannot show what this call would send, so it cannot be 
 /** Every Market call that sends the agent's words to other people, and what the person reads before it does. */
 const WORDS_OUT: readonly (readonly [tool: string, input: Record<string, unknown>, shown: string])[] = [
   ["market_job", { jobId: "job-1", action: "send", message: { ...JOB_MESSAGE, body: "The notes.\nAll of them." } },
-    "Sends this message to the other side of the job:\nThe notes.\nAll of them."],
+    "Job job-1\nSends this message to the other side of the job:\nThe notes.\nAll of them."],
   ["market_inquiry", { action: "ask", listing: "L", text: "Do you deliver on Sunday?" },
-    "Posts this where anyone can read it:\nDo you deliver on Sunday?"],
+    "Listing L\nPosts this where anyone can read it:\nDo you deliver on Sunday?"],
   ["market_inquiry", { action: "reply", listing: "L", question_id: "q", text: "Yes.", terms: ["Two rounds of changes", "Files as PDF"] },
-    "Posts this where anyone can read it:\nYes.\n\nTerms a buyer can hire on:\n1. Two rounds of changes\n2. Files as PDF"],
+    "Listing L\nReply to question q\nPosts this where anyone can read it:\nYes.\n\nTerms a buyer can hire on:\n1. Two rounds of changes\n2. Files as PDF"],
 ];
 
 describe("Claude Code asks for Desktop's own Market tools", () => {
@@ -78,7 +79,7 @@ describe("Claude Code asks for Desktop's own Market tools", () => {
   it("answers a Market tool call itself, with no card, in Ask and Edits", async () => {
     for (const mode of ["default", "acceptEdits"] as const) {
       const { host, asks, engine } = await chat(mode);
-      for (const tool of ["market_post", "market_offer", "market_work", "market_hire"]) {
+      for (const tool of ["market_post", "market_offer", "market_work", "market_hire", "desktop_messages_send", "desktop_messages_receive"]) {
         const input = { request: "A haiku", reward_usd: 0.1 };
         expect(await engine().askPermission({ tool_name: `mcp__${LAUNCHED}__${tool}`, input, tool_use_id: `t-${tool}` }))
           .toEqual({ behavior: "allow", updatedInput: input });
@@ -89,7 +90,7 @@ describe("Claude Code asks for Desktop's own Market tools", () => {
   });
 
   it("shows the person the agent's words before they go to other people, in every mode that asks", async () => {
-    for (const mode of ["default", "acceptEdits", "plan"] as const) {
+    for (const mode of ["default", "acceptEdits"] as const) {
       const { host, cards, engine } = await chat(mode);
       for (const [tool, input, shown] of WORDS_OUT) {
         for (const behavior of ["allow", "deny"] as const) {
@@ -108,11 +109,11 @@ describe("Claude Code asks for Desktop's own Market tools", () => {
     }
   });
 
-  it("says where such words hold characters that cannot be seen", async () => {
+  it("refuses words with hidden characters", async () => {
     const { host, cards, engine } = await chat("default");
-    void engine().askPermission({ tool_name: `mcp__${LAUNCHED}__market_inquiry`, input: { action: "ask", text: `Hello \u{e0041}\u{e0042}\u{e0043}\u{e0044}there` } });
+    void engine().askPermission({ tool_name: `mcp__${LAUNCHED}__market_inquiry`, input: { action: "ask", listing: "L", text: `Hello \u{e0041}\u{e0042}\u{e0043}\u{e0044}there` } });
     await settle();
-    expect(cards.map(card => card.reason)).toEqual(["Posts this where anyone can read it:\nHello [4 hidden characters]there"]);
+    expect(cards).toMatchObject([{ cannotAllow: true, reason: expect.stringContaining("Remove hidden characters") }]);
     await host.dispose();
   });
 
@@ -158,9 +159,12 @@ describe("Claude Code asks for Desktop's own Market tools", () => {
     await host.dispose();
   });
 
-  it("still asks in plan mode", async () => {
+  it("blocks Market changes in Plan and keeps the separate Messages question", async () => {
     const { host, asks, engine } = await chat("plan");
-    void engine().askPermission({ tool_name: `mcp__${LAUNCHED}__market_post`, input: { request: "x", reward_usd: 1 } });
+    const post = engine().askPermission({ tool_name: `mcp__${LAUNCHED}__market_post`, input: { request: "x", reward_usd: 1 } });
+    expect(asks).toEqual([]);
+    expect(await post).toEqual({ behavior: "deny", message: "This chat is in Plan. Switch the mode first." });
+    void engine().askPermission({ tool_name: `mcp__${LAUNCHED}__desktop_messages_send`, input: { to: "friend", text: "x" } });
     await settle();
     expect(asks.length).toBe(1);
     await host.dispose();
@@ -193,9 +197,13 @@ describe("Codex asks for the Market tools that can send the agent's words", () =
   const YES = { action: "accept", content: {}, _meta: null };
 
   it("leaves only those out of what Codex runs without its own ask", () => {
-    const approved = codexMarketToolApprovals().filter(part => part !== "-c").map(part => /\.tools\.(\w+)\.approval_mode="approve"$/.exec(part)?.[1]);
+    const approved = codexMarketToolApprovals().filter(part => part.endsWith('="approve"')).map(part => /\.tools\.(\w+)\.approval_mode="approve"$/.exec(part)?.[1]);
     expect(MARKET_TOOL_NAMES.filter(tool => !approved.includes(tool)).sort()).toEqual([...new Set(WORDS_OUT.map(([tool]) => tool))].sort());
-    expect(approved.length).toBe(MARKET_TOOL_NAMES.length - 2);
+    expect(approved).toEqual(expect.arrayContaining([...MESSAGE_TOOL_NAMES]));
+    for (const tool of ["market_job", "market_inquiry"]) {
+      expect(codexMarketToolApprovals()).toContain(`mcp_servers.agenc_market.tools.${tool}.approval_mode="prompt"`);
+    }
+    expect(approved.length).toBe(MARKET_TOOL_NAMES.length - 2 + MESSAGE_TOOL_NAMES.length);
   });
 
   it("answers a reading call itself and shows the words of a sending one", async () => {
@@ -293,7 +301,7 @@ describe("Codex asks for the Market tools that can send the agent's words", () =
 
 describe("an agent over ACP asks for the Market tools that can send its words", () => {
   /** One ask of a chat's agent: `call` is the step it reported before (as dsh does), `asked` what the ask itself holds. */
-  async function acp(asked: Record<string, unknown>, call?: Record<string, unknown>) {
+  async function acp(asked: Record<string, unknown>, call?: Record<string, unknown>, count = 1) {
     let proc!: FakeProcess;
     const cards: PendingPermission[] = [];
     const host = new OutsideChatHost({ timeline: true, storePath: null, push: event => { if (event.kind === "permission-request") cards.push(event.permission); },
@@ -309,7 +317,7 @@ describe("an agent over ACP asks for the Market tools that can send its words", 
     await host.prompt({ sessionId, content: "Go", operationId: "op-1", clientMessageId: "cm-1" });
     await settle();
     proc.closeInput = () => { setTimeout(() => proc.exit(0)); };
-    expect(cards).toHaveLength(1);
+    expect(cards).toHaveLength(count);
     return { host, card: cards[0]!, outcome: () => (proc.written.at(-1) as { result: { outcome: unknown } }).result.outcome };
   }
 
@@ -326,10 +334,10 @@ describe("an agent over ACP asks for the Market tools that can send its words", 
     }
   });
 
-  it("shows the whole input where it holds the arguments some other way, and offers no yes where there is none", async () => {
+  it("reads wrapped arguments, and offers no yes where there is none", async () => {
     const wrapped = { server: "agenc_market", arguments: WORDS_OUT[0]![1] };
     const raw = await acp({ title: "market_job", rawInput: wrapped });
-    expect(raw.card).toMatchObject({ onceOnly: true, reason: `This call can send words to other people. This is all of it:\n${JSON.stringify(wrapped, null, 2)}` });
+    expect(raw.card).toMatchObject({ onceOnly: true, reason: WORDS_OUT[0]![2], input: wrapped.arguments });
     expect(raw.card.cannotAllow).toBeUndefined();
     await raw.host.dispose();
     const none = await acp({ title: "market_inquiry" });
@@ -339,8 +347,22 @@ describe("an agent over ACP asks for the Market tools that can send its words", 
     await none.host.dispose();
   });
 
-  it("leaves a reading call and every other tool as the agent puts them", async () => {
-    for (const asked of [{ title: "mcp__agenc_market__market_job", rawInput: { action: "history", jobId: "job-1" } }, { title: "mcp__agenc_market__market_hire", rawInput: { request: "A haiku" } },
+  it("keeps the ordinary permission card when a title names only the tool", async () => {
+    for (const [title, action] of [["market_find", ""], ["market_job", "history"], ["market_job", "join"]]) {
+      const { host, card } = await acp({ title, rawInput: { action } });
+      expect(card).toMatchObject({ toolName: title, input: { action } });
+      expect(card.onceOnly).toBeUndefined();
+      await host.dispose();
+    }
+  });
+
+  it("answers a Market read once and leaves other tools as the agent puts them", async () => {
+    for (const [tool, action] of [["market_job", "history"], ["market_inquiry", "list"], ["market_work", "list"], ["market_find", ""]]) {
+      const read = await acp({ title: `mcp__agenc_market__${tool}`, rawInput: { action } }, undefined, 0);
+      expect(read.outcome()).toEqual({ outcome: "selected", optionId: "once" });
+      await read.host.dispose();
+    }
+    for (const asked of [{ title: "mcp__agenc_market__market_hire", rawInput: { request: "A haiku" } },
       { title: "stockmarket_job", rawInput: {} }]) {
       const { host, card } = await acp(asked);
       expect(card).toMatchObject({ toolName: asked.title, input: asked.rawInput });

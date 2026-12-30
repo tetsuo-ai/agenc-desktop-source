@@ -1,4 +1,6 @@
 import { basename } from "node:path";
+import { conversationTool, coreRefusal, publicMarket } from "./chatWallet.js";
+import { MESSAGE_SERVER } from "./messageToolNames.js";
 import { installDesktopSchemaBoundary, MAX_TOOL_INPUT_ELEMENTS } from "./desktopSchemaBoundary.js";
 import { desktopReadResult } from "./desktopReadResult.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -9,7 +11,9 @@ import type { DesktopSurfaceOwner, TerminalHost } from "./terminal.js";
 import { DesktopWindowPreDispatchError, TerminalPreDispatchError } from "./terminalError.js";
 import type { DesktopControl } from "./desktopControl.js";
 import { DesktopUiPreDispatchError, desktopSettingsPatchSchema } from "../shared/desktopControl.js";
+import { registerMessageTools, MESSAGE_POINTER, type MessageToolHost } from "./messages/agentTools.js";
 import { registerDesktopRoutineTools } from "./desktopRoutineTools.js";
+import { agentSellerNames } from "./market/marketContacts.js";
 import { MARKET_TOOL_POINTER, registerMarketTools, type MarketToolHost } from "./market/marketTools.js";
 import { DELEGATE_TOOL_POINTER, registerDelegateTools, type DelegationToolHost } from "./delegation/delegateTools.js";
 import { redactTerminalResult } from "./terminalRedaction.js";
@@ -105,19 +109,53 @@ export function desktopToolInstructions(loginShell = process.env.SHELL, platform
 
 export const DESKTOP_TOOL_INSTRUCTIONS = desktopToolInstructions();
 
+// A separate bearer for the five tools. Never copy a signed Desktop
+// attachment or expose any of its native controls through the bridge.
+export function createMessageToolServer(owner: DesktopSurfaceOwner | {
+    sessionId: string; agent: "claude-code"; canShare?: () => boolean; stop: () => void }, valid: () => boolean,
+  market: MarketToolHost, messages: MessageToolHost): McpServer {
+  const server = new McpServer({ name: MESSAGE_SERVER, version: "1.0.0" }, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
+  installDesktopSchemaBoundary(server, valid, (name, args) =>
+    coreRefusal(owner.sessionId, name, (args as { action?: unknown })?.action), messages,
+    "agent" in owner ? (name, args) => {
+      if (conversationTool(name, (args as {action?: unknown})?.action)) return true;
+      owner.stop();
+      return false;
+    } : undefined);
+  registerMessageTools(server, messages, "agent" in owner
+    ? { sessionId: owner.sessionId, agent: owner.agent, canShare: owner.canShare, valid }
+    : { ...owner, agent: "core", valid });
+  registerMarketTools(server, {
+    agentConnection: async () => { throw new Error("Only public Market search is available."); },
+    publicSearch: market.publicSearch?.bind(market), callScope: market.callScope?.bind(market),
+    displaySolUsd: market.displaySolUsd?.bind(market), publicToolUsed: market.publicToolUsed?.bind(market),
+  }, "cwd" in owner ? owner.cwd : null, {
+    headless: true, access: "read", includeTool: name => publicMarket(name, "list"),
+    // No chatSession here. Public search has no route to a private
+    // connection and must never reserve the chat for one on fallback.
+    bindingValid: valid, sessionId: owner.sessionId,
+  });
+  return server;
+}
+
 export function createDesktopToolServer(pane: BrowserPane, terminal: TerminalHost, control: DesktopControl, owner: DesktopSurfaceOwner,
-  bindingValid: () => boolean = () => true, market?: MarketToolHost, delegation?: DelegationToolHost): McpServer {
+  bindingValid: () => boolean = () => true, market?: MarketToolHost, delegation?: DelegationToolHost, messages?: MessageToolHost,
+  marketChats?: import("./market/marketChat.js").MarketChats): McpServer {
   // A chat can hire on the marketplace; a scheduled run has nobody to approve a spend.
   const marketTools = market !== undefined && !owner.routineRun;
   const delegationTools = marketTools && market.serviceIncluded === true && delegation !== undefined;
   const server = new McpServer({ name: "agenc-desktop-control", version: "1.0.0" }, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS, instructions:
     desktopToolInstructions(process.env.SHELL, process.platform, !!owner.routineRun) + (marketTools ? `\n\n${MARKET_TOOL_POINTER}` : "") +
-    (delegationTools ? ` ${DELEGATE_TOOL_POINTER}` : "") });
-  installDesktopSchemaBoundary(server, bindingValid);
+    (delegationTools ? ` ${DELEGATE_TOOL_POINTER}` : "") + (messages && messages.enabled?.() !== false && !owner.routineRun ? " " + MESSAGE_POINTER : "") });
+  installDesktopSchemaBoundary(server, bindingValid, (name, args) =>
+    coreRefusal(owner.sessionId, name, (args as { action?: unknown })?.action), messages);
   const target = (id: string, signal: AbortSignal) => ({ owner, tabId: id, signal });
   registerDesktopRoutineTools(server, control, owner);
+  if (messages && !owner.routineRun) registerMessageTools(server, messages, {
+    sessionId: owner.sessionId, windowId: owner.windowId, agent: "core", valid: bindingValid,
+  });
   // The chat's own session is part of each market call's identity: a call id alone repeats across chats.
-  if (marketTools) registerMarketTools(server, market, owner.cwd, { guidanceInDescriptions: true, bindingValid, sessionId: owner.sessionId });
+  if (marketTools) registerMarketTools(server, market, owner.cwd, { guidanceInDescriptions: true, bindingValid, sessionId: owner.sessionId, chatSession: owner.sessionId, marketChats, ...(messages ? { sellerNames: agentSellerNames(messages) } : {}) });
   // Handing work to another agent as a Market job: only set with AGENC_DESKTOP_TIMELINE=1.
   if (delegationTools) registerDelegateTools(server, delegation, owner);
 

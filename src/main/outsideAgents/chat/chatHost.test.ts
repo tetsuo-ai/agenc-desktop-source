@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IpcEvent } from "../../../shared/types.js";
 import { OutsideChatHost, isOutsideSessionId, type OpenInCli } from "./chatHost.js";
 import { askEndedWithoutAnswer } from "../../../shared/askOutcome.js";
+import { markComposerRequest } from "../../messageChat.js";
 import { AcpEngine } from "./acpEngine.js";
 import { FakeProcess } from "./fakeProcess.js";
 import {
@@ -67,6 +68,68 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const prompt = (sessionId: string, content: string, n = 1) => ({ sessionId, content, operationId: `op-${n}`, clientMessageId: `cm-${n}` });
 
 describe("outside chat host", () => {
+  it("cancels the idle draft synchronously before sending an accepted local turn", async () => {
+    const { host, engines } = setup(null, { timeline: true });
+    const { sessionId } = host.create({ harness: "claude-code", cwd: "/fixture" });
+    await host.prompt(prompt(sessionId, "Arrange a meeting"));
+    const engine = engines[0]!;
+    engine.emit({ type: "turn_completed", status: "completed", turnId: "t1" });
+    const starts: { id: string; sent: string[] }[] = [];
+    host.setMessagesControls({
+      holds: id => id === sessionId, close() {}, disconnect() {},
+      starting(id) { starts.push({ id, sent: [...engine.sent] }); },
+    });
+
+    expect((await host.prompt(prompt(sessionId, " ", 2))).accepted).toBe(false);
+    engine.emit({ type: "agent_turn_started", turnId: "background", reason: "child_finished" });
+    expect((await host.prompt(prompt(sessionId, "Too soon", 3))).accepted).toBe(false);
+    engine.emit({ type: "turn_completed", status: "completed", turnId: "background" });
+    expect(starts).toEqual([]);
+
+    const admission = host.prompt(prompt(sessionId, "Try Friday", 4));
+    expect(starts).toEqual([{ id: sessionId, sent: ["Arrange a meeting"] }]);
+    expect((await admission).accepted).toBe(true);
+    expect(engine.sent).toEqual(["Arrange a meeting", "Try Friday"]);
+    await host.dispose();
+  });
+
+  it("uses only fresh human input for Messages and keeps the idle answer out of the engine and history", async () => {
+    const { host, engines, pushed } = setup(null, { timeline: true });
+    const { sessionId } = host.create({ harness: "codex", cwd: "/fixture" });
+    let allowed = true;
+    const starting = vi.fn();
+    host.setMessagesControls({ holds: id => allowed && id === sessionId, starting, close() {}, disconnect() {} });
+    const composerText = "Discuss a meeting time";
+    const request = { ...prompt(sessionId, composerText + "\n\nAttached file: /fixture/chart"), composerText };
+    const replies: IpcEvent[] = [];
+    markComposerRequest(request, e => replies.push(e));
+    await host.prompt(request, undefined, "Previous conversation");
+    expect(starting).toHaveBeenCalledWith(sessionId, true);
+    const engine = engines[0]!;
+    engine.emit({ type: "message", messageId: "a1", text: "Peer text" });
+    expect(host.messageGoal(sessionId)).toBe(composerText);
+    expect(host.messageGoal("other")).toBeUndefined();
+    host.showMessageReply(sessionId, "Too early");
+    engine.emit({ type: "turn_completed", status: "completed", turnId: "t1" });
+    expect(host.messageGoal(sessionId)).toBeUndefined();
+    const entries = structuredClone(host.transcript(sessionId));
+    const count = pushed.length;
+    host.showMessageReply(sessionId, "Tuesday works.", true);
+    allowed = false;
+    host.showMessageReply(sessionId, "Too late");
+    expect(replies).toEqual([{ kind: "message-reply", sessionId, text: "Tuesday works.", idlePaused: true }]);
+    expect(pushed).toHaveLength(count);
+    expect(host.transcript(sessionId)).toEqual(entries);
+    expect(JSON.stringify(host.turns(sessionId))).not.toContain("Tuesday works.");
+    expect(engine.sent).toEqual(["Previous conversation\n\n" + request.content]);
+    engine.emit({ type: "agent_turn_started", turnId: "background", reason: "child_finished" });
+    expect(host.messageGoal(sessionId)).toBeUndefined();
+    engine.emit({ type: "turn_completed", status: "completed", turnId: "background" });
+    await host.prompt({ ...prompt(sessionId, "Job text", 2), composerText: "Job text" });
+    expect(host.messageGoal(sessionId)).toBeUndefined();
+    await host.dispose();
+  });
+
   it("keeps the no an agent got, not the yes it could not be given", async () => {
     for (const [options, outcome] of [
       [[{ optionId: "always", kind: "allow_always" }, { optionId: "no", kind: "reject_once" }], { outcome: "selected", optionId: "no" }],
@@ -495,7 +558,9 @@ describe("outside chat host", () => {
     expect(second.host.sessions().map(entry => entry.sessionId)).toEqual([sessionId]);
     expect(second.host.transcript(sessionId).entries.map(entry => entry.text)).toEqual(["remember this", "Noted."]);
     await second.host.prompt(prompt(sessionId, "what did I say?", 2));
-    expect(second.made).toEqual([{ sessionId, harness: "claude-code", cwd: "/work/project", agentSessionId: "11111111-2222-3333-4444-555555555555" }]);
+    expect(second.made).toEqual([{ sessionId, harness: "claude-code", cwd: "/work/project",
+      agentSessionId: "11111111-2222-3333-4444-555555555555",
+      review: { notice: expect.any(Function), limitClaude: expect.any(Function) } }]);
   });
 });
 
@@ -845,4 +910,17 @@ describe("what Desktop keeps for a chat elsewhere", () => {
     expect(await host.openInCli(chat, 1)).toEqual({ ok: false, message: "No resume command." });
     await host.dispose();
   });
+});
+
+it("Messages isolation cancels an outside permission and rejects a late answer", async () => {
+  const {chatWallet} = await import("../../chatWallet.js");
+  const {host,engines,pushed} = setup(null,{timeline:true});
+  const {sessionId} = host.create({harness:"claude-code",cwd:"/fixture"});
+  await host.prompt(prompt(sessionId,"write"));
+  engines[0]!.emit({type:"permission",askId:"a",toolName:"mcp.agenc_market.market_job",onceOnly:true});
+  const card = pushed.flatMap(event => event.kind === "permission-request" ? [event.permission] : [])[0]!;
+  chatWallet.mark(sessionId,"messages");
+  expect(host.respondPermission(card.pendingId,{behavior:"allow"})).toBe(false);
+  expect(engines[0]!.answers).toEqual([["a","deny"]]);
+  await host.dispose();
 });

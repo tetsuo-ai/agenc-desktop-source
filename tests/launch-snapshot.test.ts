@@ -86,3 +86,34 @@ describe("launch snapshot", () => {
     expect(LAUNCH_SNAPSHOT.argv[0]).toBe(process.argv[0]);
   });
 });
+
+it("keeps the packaged launch restrictions in an unpackaged Messages pilot", () => {
+  const { outputFiles } = buildSync({ entryPoints: ["src/main/launchSnapshot.ts"],
+    define: { __ARC_PINS__: "{}", __AGENC_TEST_CDP__: "false" }, format: "cjs", platform: "node", write: false });
+  const compiled = { exports: {} as { refusedSwitch: typeof refusedSwitch } };
+  new Function("module", "exports", "require", outputFiles[0]!.text)(compiled, compiled.exports, () => ({}));
+  const guard = compiled.exports.refusedSwitch;
+  expect(guard(false, ["--remote-debugging-port=0"], () => false)).toBe("remote-debugging-port");
+  expect(guard(false, [], key => key === "remote-debugging-pipe")).toBe("remote-debugging-pipe");
+  expect(guard(true, ["--no-sandbox"], () => false)).toBe("no-sandbox");
+  expect(guard(false, [], key => key === "disable-web-security")).toBe("disable-web-security");
+  expect(guard(false, ["--lang=de"], () => false)).toBeNull();
+});
+
+it("allows only CDP transports in a Messages CDP test copy and keeps them on relaunch", () => {
+  const { outputFiles } = buildSync({ entryPoints: ["src/main/launchSnapshot.ts"],
+    define: { __ARC_PINS__: "{}", __AGENC_TEST_CDP__: "true" }, format: "cjs", platform: "node", write: false });
+  const compiled = { exports: {} as { refusedSwitch: typeof refusedSwitch; captureLaunchSnapshot: typeof captureLaunchSnapshot } };
+  new Function("module", "exports", "require", outputFiles[0]!.text)(compiled, compiled.exports, () => ({}));
+  const { refusedSwitch: guard, captureLaunchSnapshot: snapshot } = compiled.exports;
+  const args = ["app", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"];
+  for (const packaged of [true, false]) {
+    expect(guard(packaged, args, name => name === "remote-debugging-port")).toBeNull();
+    expect(guard(packaged, [], name => name === "remote-debugging-pipe")).toBeNull();
+    for (const name of ["disable-web-security", "no-sandbox", "load-extension", "ssl-key-log-file", "renderer-cmd-prefix"])
+      expect(guard(packaged, args, switchName => switchName === name)).toBe(name);
+    for (const name of ["no-sandbox", "disable-web-security", "js-flags", "remote-debugging-targets"])
+      expect(guard(packaged, [...args, "--" + name], () => false)).toBe(name);
+  }
+  expect(snapshot(args, {}).argv).toEqual(args);
+});

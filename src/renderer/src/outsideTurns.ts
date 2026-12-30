@@ -273,6 +273,24 @@ export function outsideTurnView(
 }
 
 /**
+ * The rows of an outside chat with the lines its host refused. Such a line starts no turn, so only the projection has it,
+ * with the reason. It stays where the person wrote it: before the next message the host did take.
+ */
+export function withRefusedLines(items: readonly TranscriptItem[], projected: readonly TranscriptItem[]): readonly TranscriptItem[] {
+  if (!projected.some(item => item.kind === "user" && item.delivery === "failed")) return items;
+  const placeOf = (id: string) => rows.findIndex(row => row.kind === "user" && row.clientMessageId === id);
+  const rows = [...items];
+  let next = rows.length;
+  for (const item of [...projected].reverse()) {
+    if (item.kind !== "user" || item.clientMessageId === undefined) continue;
+    const place = placeOf(item.clientMessageId);
+    if (place >= 0) next = place;
+    else if (item.delivery === "failed") rows.splice(next, 0, item);
+  }
+  return rows;
+}
+
+/**
  * The person's last message when its outside turn ended with nothing to show for it, as `unansweredUserItem`
  * finds it in Core's items. A Codex Plan turn answers with its plan and no message, so a plan, changed files, a
  * sub-agent or a picture the agent made answer a turn too: the items alone would call it unanswered and offer a Retry.

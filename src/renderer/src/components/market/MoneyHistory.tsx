@@ -127,6 +127,12 @@ function paymentLines(rows: readonly ReceiptRow[], payout: readonly Leg[], job: 
   }), ...payout.map(leg => said(leg))];
 }
 
+/** The wallet names credits after every refund in USDC. The receipt tells one that is back from one that waits as a credit. */
+export function refundIsBack(job: JobView & { usdcReceipts?: ReceiptRow[] }): boolean {
+  const own = (job.usdcReceipts ?? []).flatMap(row => row.failed ? [] : (row.usdcMovements ?? []).filter(leg => leg.recipient === row.account));
+  return job.role === "buying" && job.status === "refunded" && own.some(leg => leg.kind === "refund") && !own.some(leg => leg.deferred);
+}
+
 /** The payments of a USDC job: who got what in the open. Every step, account and exact sum stands behind one Details. */
 export function JobReceipt({ job, own, children }: {
   job: JobView & { usdcReceipts?: ReceiptRow[]; usdcPayout?: Leg[] };
@@ -256,6 +262,7 @@ function HistoryPage(first: Props) {
     <ul>{joinTransfers(rows).map((r) => "pair" in r
       ? <TransferEntry key={r.pair[0].account + r.pair[0].signature} pair={r.pair} amount={first.amount} onReceipt={first.onReceipt}/>
       : <HistoryEntry key={r.account + r.signature} row={r} amount={first.amount} onReceipt={first.onReceipt}/>)}</ul>
+    {rows.length === 0 && gaps.length === 0 && !next && !first.catchingUp && <p className="market-muted">No money has moved yet.</p>}
     {next && <button disabled={busy} onClick={() => void loadOlder()}>Older</button>}
     {older && <button disabled={busy} onClick={() => { setOlder(undefined); setError(""); }}>Latest</button>}
     {error && <p role="alert">{error}</p>}

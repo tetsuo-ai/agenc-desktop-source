@@ -233,6 +233,20 @@ const startingWith = (names: readonly string[]): string => `(${names.map(regexTe
 export const MAC_PRODUCTS = "(JetBrains|Google)/[^/]+";
 
 /**
+ * macOS: folders below Application Support of developer tools that make, rename and delete folders of their own there and
+ * never keep a web session. Every other folder there stays where it is (seatbeltCommand); a chat runs these tools, so in
+ * theirs it still moves and deletes folders.
+ */
+export const MAC_TOOL_FOLDERS: readonly string[] = [
+  // Python: the packages each new environment starts with, Poetry's own environment, and the environments of the others.
+  "virtualenv", "pypoetry", "pipx", "hatch", "pdm",
+  // Node versions, each moved into place once it is there.
+  "fnm",
+  // Go's settings and counters.
+  "go",
+];
+
+/**
  * macOS: what is private by its name wherever it lies below a folder: that folder, relative to the home folder, and a
  * regular expression of the path in it.
  *

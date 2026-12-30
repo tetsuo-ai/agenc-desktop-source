@@ -3,6 +3,7 @@
  * the session hierarchy scrolls independently between the header and profile.
  */
 
+import { MessagesIcon } from "./MessagesIcon.js";
 import { MOTION, motionEnabled } from "../motion.js";
 import { isCustomAgentId } from "../../../shared/outsideAgents.js";
 import { agentLabel, agentLogo, AgentMark } from "./AgentPicker.js";
@@ -528,7 +529,7 @@ export const Sidebar = memo(function Sidebar({
   pluginsActive,
   onOpenRoutines,
   routinesActive = false,
-  onOpenMarket,
+  onOpenMarket, onOpenMessages, messagesActive,
   marketActive = false,
   marketWaiting = 0,
   projectCwd = null,
@@ -584,6 +585,8 @@ export const Sidebar = memo(function Sidebar({
   readonly onOpenRoutines?: () => void;
   readonly routinesActive?: boolean;
   readonly onOpenMarket?: () => void;
+  readonly onOpenMessages?: () => void;
+  readonly messagesActive?: boolean;
   readonly marketActive?: boolean;
   /** Hires waiting for a yes; shown as a count beside Market. */
   readonly marketWaiting?: number;
@@ -645,6 +648,12 @@ export const Sidebar = memo(function Sidebar({
     sessions.map((session) => session.cwd ?? "").filter((cwd) => cwd.length > 0),
   );
   const [activityOpen, setActivityOpen] = useState(false);
+  // The primary navigation unmounts while Activity is open. The inbox
+  // publishes changes only, so keep its count for the lifetime of the rail.
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  useEffect(() => {
+    if (window.agenc.openMessages) return window.agenc.onMessagesCount?.(setUnreadMessages);
+  }, []);
   const activityButtonRef = useRef<HTMLButtonElement>(null);
   const sideScrollRef = useRef<HTMLElement>(null);
   const previousSessionLayoutRef = useRef<
@@ -1307,6 +1316,7 @@ export const Sidebar = memo(function Sidebar({
               <span>Market</span>
               {marketWaiting > 0 && <span className="side-primary-badge" aria-label={`${marketWaiting} waiting for you`}>{marketWaiting}</span>}
             </button>}
+            {window.agenc.openMessages && <InboxButton unread={unreadMessages} active={messagesActive} onClick={onOpenMessages} />}
           </nav>
 
           <nav ref={sideScrollRef} className="side-scroll" aria-label="Sessions" onKeyDown={onSessionListKeyDown}>
@@ -1578,4 +1588,20 @@ export function usageLine(usage: {
   readonly costUsd: number;
 }): string {
   return `${formatCount(usage.totalTokens)} tok`;
+}
+
+function InboxButton({ unread, active, onClick }: { unread: number; active?: boolean | undefined; onClick?: (() => void) | undefined }) {
+  // Lines that come into the open page are read there, also several in a row. Their number shows only once it has stood for two seconds.
+  const [stood, setStood] = useState(unread);
+  useEffect(() => {
+    const wait = setTimeout(() => setStood(unread), active && unread > stood ? 2000 : 0);
+    return () => clearTimeout(wait);
+  }, [unread, active]);
+  const shown = active ? Math.min(unread, stood) : unread;
+  return <button className={"side-primary-item" + (active ? " active" : "")} type="button" onClick={onClick}
+    aria-current={active ? "page" : undefined} title="Open private messages">
+    <MessagesIcon />
+    <span>Messages</span>
+    {shown > 0 && <span className="side-primary-badge" aria-label={`${shown} unread ${shown === 1 ? "message" : "messages"}`}>{shown}</span>}
+  </button>;
 }

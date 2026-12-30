@@ -187,6 +187,8 @@ export function useWhisperMode(): WhisperState {
     preview ? getWhisperPreviewSnapshot : runtime.snapshot, () => SERVER_SNAPSHOT);
 }
 
+/** The chosen look of the wave and the rest of the settings, for code outside React. */
+export const getWhisperConfig = (): WhisperConfig => isWhisperPreview() ? snapshot.config : runtime.snapshot().config;
 /** Live level stays out of React state; the SVG samples it inside its animation. */
 export const getWhisperLevel = (): number => runtime.getLevel();
 /** The same VAD classification that decides utterance boundaries, sampled outside React. */

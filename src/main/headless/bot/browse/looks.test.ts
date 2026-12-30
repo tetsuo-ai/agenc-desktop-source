@@ -17,7 +17,7 @@ import { MODULES } from "../registry.js";
 const LISTING = "FakeService111111111111111111111111111111111";
 const usd = (cents: number) => ({ lamports: String(cents * 100_000), usdCents: cents });
 let price = 100;
-vi.mock("../programs.js", () => ({ serviceFile: () => "service.mjs" }));
+vi.mock("../programs.js", async original => ({ ...await original<object>(), serviceFile: () => "service.mjs" }));
 vi.mock("../../../market/marketFind.js", async original => ({ ...await original<object>(), createPublicCatalogClient: () => ({ close() {},
   search: async () => ({ discovery: "service-discovery-v1", total: 1, networkFee: usd(1), services: [{ listing: LISTING, name: "Haiku Writer", summary: "A poem.", description: "A poem.", category: "writing", tags: [], inputs: [],
     outputs: [], terms: [], details: "ready", specHashHex: "a".repeat(64), listingVersion: "1", price: usd(price), rating: null, ratingCount: 0, jobsDone: 0, paid: usd(0), buyers: 0, record: "ready",

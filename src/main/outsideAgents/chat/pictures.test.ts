@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdtemp, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -188,4 +188,28 @@ describe("approved prompt files and tool pictures", () => {
     emitPictures([{ type: "content", content: block }], "made", event => events.push(event));
     expect(events).toEqual([{ type: "picture_bytes", origin: "made", ...images[0] }]);
   });
+});
+
+it("a selected private file reserves the chat, Messages refuses even ordinary attachments", async () => {
+  const {chatWallet} = await import("../../chatWallet.js");
+  const profile = await directory();
+  const project = await directory();
+  const appData = await directory();
+  const secondProfile = join(appData, "AgenC");
+  await mkdir(secondProfile);
+  const other = join(secondProfile, "settings.txt");
+  await writeFile(other, "another profile");
+  const file = join(profile,"settings.txt"), note = join(project,"note.txt");
+  await writeFile(file,"invented settings");
+  await writeFile(note,"ordinary text");
+  const approved = new Map([[file,await stat(file)],[note,await stat(note)],[other,await stat(other)]]);
+  const send = (sessionId:string, path:string) => outsideInput({
+    sessionId,operationId:"op",clientMessageId:"cm",content:"read",textAttachments:[path],
+  },approved,profile,appData);
+  expect((await send("attached",file)).files[0]!.text).toBe("invented settings");
+  expect(chatWallet.state("attached")).toBe("wallet");
+  chatWallet.mark("talks","messages");
+  expect((await send("plain",note)).files[0]!.text).toBe("ordinary text");
+  expect(chatWallet.state("plain")).toBeUndefined();
+  for (const path of [note, file, other]) await expect(send("talks",path)).rejects.toThrow(/Messages and public Market/);
 });

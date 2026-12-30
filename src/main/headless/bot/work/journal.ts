@@ -29,6 +29,11 @@ export interface Brief { request: string; acceptance: readonly string[] }
 export interface Row {
   job: string;
   task: string;
+  /** Wallet identities. Older notes acquire these from the held claim. */
+  agentId?: string;
+  worker?: string;
+  buyer?: string;
+  claimId?: string;
   from: "open" | "service";
   /** The buyer's words. */
   title: string;

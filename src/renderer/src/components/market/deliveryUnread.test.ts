@@ -5,7 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { deliveryReadWarning } from "../../../../shared/deliveryUnread.js";
+import { decidedUnread, deliveryReadWarning } from "../../../../shared/deliveryUnread.js";
 import { DELIVERY_UNREAD_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { approveBlocked } from "./approveBlocked.js";
 import { DeliveryReadWarning, deliveryUnreadLines, unreadWaitLines } from "./DeliveryUnread.js";
@@ -92,4 +92,13 @@ describe("a delivery that was read and does not hold what was asked for", () => 
     for (const other of [{ role: "working" }, { status: "paid" }, { terms: { contest: {} } }, { finalMissingFile: true }] as unknown as Partial<JobView>[])
       expect(deliveryReadWarning({ ...read, deliveryLack: "declined", ...other })).toBeNull();
   });
+});
+
+it("explains why a provider file is too large and still allows a decision", () => {
+  const large = { ...job, role: "buying", status: "delivered", result: null, deliveryUnread: "too_large" } as unknown as JobView;
+  expect(deliveryUnreadLines(large, NOW)).toEqual([
+    "The file at the worker's address is larger than 16 MB, so Desktop can't check it. You can turn it down or ask for changes without reading it.",
+    "If nobody reviews it, it is paid in 15 hours.",
+  ]);
+  expect(decidedUnread(large)).toBe(true);
 });

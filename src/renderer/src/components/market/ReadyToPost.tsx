@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { resting, whenMarketShown } from "../../market.js";
 import { onWindowShown } from "../../windowVisibility.js";
@@ -116,6 +116,10 @@ export function usePostList(scope: string | null, shown: boolean, journal: { epo
     const cancel = whenMarketShown(() => void recover());
     return () => { live = false; cancel(); };
   }, [scope, shown, paused]);
+  const { postedCount, anySent } = useMemo(() => {
+    const posted = snapshot.rows.filter(row => row.posted);
+    return { postedCount: posted.length, anySent: posted.some(row => row.sent) };
+  }, [snapshot.rows]);
   if (scope === null || !journal) return null;
   // `posts`: this may have posted something. Otherwise nothing is waited for after the work: the next request's form has just
   // opened, and its text can take the focus only when the list is no longer busy.
@@ -150,8 +154,9 @@ export function usePostList(scope: string | null, shown: boolean, journal: { epo
   };
   return {
     ...snapshot, ready, busy, formVersion, message, posting,
-    posted: taken + snapshot.rows.filter(row => row.posted).length,
-    sent: sent || snapshot.rows.some(row => row.posted && row.sent),
+    posted: taken + postedCount,
+    hasUnposted: postedCount < snapshot.rows.length,
+    sent: sent || anySent,
     closePosted: () => { setTaken(0); setSent(false); },
     add: (revision: string | undefined, press: QuotePress) =>
       run(() => move(addPost(scope, snapshot, revision, press), "Request added.")),
@@ -205,26 +210,48 @@ function rowStatus(row: PreparedPost, held: boolean, posting: boolean) {
   return row.problem ? "Not posted. " + row.problem : "Waiting";
 }
 
-export function ReadyToPost({ formHeading, list, disabled, connectionPaused, canEdit }: {
+/** Compare the full first lines, before jobTitle shortens them for display. */
+function repeatedTitles(waiting: readonly PreparedPost[]) {
+  const first = new Map<string, string>();
+  const repeated = new Set<string>();
+  for (const row of waiting) {
+    const title = row.fields.request.split(/[\r\n]/, 1)[0]!.trim().toLowerCase();
+    if (!title) continue;
+    const previous = first.get(title);
+    if (previous === undefined) first.set(title, row.revision);
+    else {
+      repeated.add(previous);
+      repeated.add(row.revision);
+    }
+  }
+  return repeated;
+}
+
+export const ReadyToPost = memo(function ReadyToPost({ formHeading, list, disabled, connectionPaused, canEdit }: {
   formHeading?: { readonly current: HTMLElement | null };
   list: PostList; disabled: boolean; connectionPaused: boolean; canEdit: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const toTitle = focusOnLoss(heading, formHeading);
+  const toTitle = useMemo(() => focusOnLoss(heading, formHeading), [formHeading]);
+  // New handlers can arrive with the same rows. Keep Edit and Remove current without rebuilding the list.
+  const actions = useRef(list);
+  useLayoutEffect(() => { actions.current = list; }, [list]);
   const { rows, pending, posting, message } = list;
-  const waiting = rows.filter(row => !row.posted && !reserved(pending, row.revision));
-  const count = waiting.length;
-  const total = totals(waiting), record = recordOnce(waiting);
+  const { count, total, record, repeated, postKey } = useMemo(() => {
+    const waiting = rows.filter(row => !row.posted && !reserved(pending, row.revision));
+    return {
+      count: waiting.length, total: totals(waiting), record: recordOnce(waiting), repeated: repeatedTitles(waiting),
+      postKey: waiting.length > 0 && !pending ? JSON.stringify(rows) : undefined,
+    };
+  }, [rows, pending]);
   const locked = disabled || list.busy || !list.ready;
   const blocked = locked || connectionPaused;
   const amount = total.usdCents === undefined ? null : costText(total);
   const payment = amount === null ? null : paymentLabel(`Post all ${count} for ${amount} from your main balance`, total.usdc ? null : solText(total.sol));
-  const position = rows.findIndex(row => row.revision === posting);
+  const position = useMemo(() => rows.findIndex(row => row.revision === posting), [rows, posting]);
   const active = rows[position];
   const note = active ? "Posting " + (position + 1) + " of " + rows.length + ". " + jobTitle(active.fields.request) : message;
-  if (rows.every(row => row.posted) && !pending) return <p aria-hidden="true" hidden={!note}>{note}</p>;
-  return <section className="market-post-list" aria-label="Ready to post">
-    <h3 ref={heading} tabIndex={-1}>Ready to post</h3>
+  const items = useMemo(() => (
     <ol>
       {rows.map((row, index) => {
         if (row.posted) return null;
@@ -235,7 +262,10 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
         const time = f.date ? "by " + whenWords(deadlineMs(f.date)) : f.days + (f.days === "1" ? " day" : " days");
         return <li key={row.revision}>
           <div className="market-service-main">
-            <strong>{title}</strong>
+            <div className="market-post-title">
+              <strong>{title}</strong>
+              {repeated.has(row.revision) && <small className="market-warn">Repeated title</small>}
+            </div>
             <span>Reward {rewardText(row.cost, f.reward!)} · {time}</span>
             <span className="market-muted" data-market-exact-amount={f.usdc ? "" : undefined}>Total {costText(row.cost) ?? "unavailable"}</span>
             <details className="market-details">
@@ -255,13 +285,18 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
           </div>
           <div className="market-actions">
             <button ref={toTitle} type="button" className="market-button" aria-label={"Edit " + label} disabled={blocked || held || !canEdit}
-              onClick={() => void list.edit(index)}>Edit</button>
+              onClick={() => void actions.current.edit(index)}>Edit</button>
             <button ref={toTitle} type="button" className="market-button" aria-label={"Remove " + label} disabled={blocked || held}
-              onClick={() => void list.remove(index)}>Remove</button>
+              onClick={() => void actions.current.remove(index)}>Remove</button>
           </div>
         </li>;
       })}
     </ol>
+  ), [rows, pending, repeated, active, blocked, canEdit, toTitle]);
+  if (count === 0 && !pending) return <p aria-hidden="true" hidden={!note}>{note}</p>;
+  return <section className="market-post-list" aria-label="Ready to post">
+    <h3 ref={heading} tabIndex={-1}>Ready to post</h3>
+    {items}
     {count > 0 && (amount ? <>
       <p data-market-exact-amount={total.usdc ? "" : undefined}>{count} {count === 1 ? "request" : "requests"}, {costText(total, " and ")} in total.
         {total.usdc > 0n && ` ${solText(total.back)} of it comes back later.`}</p>
@@ -273,6 +308,7 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
         : `Each total includes ${solText(record)} for your marketplace record. Only the first request pays it.`}</p>}
     </> : <p className="market-muted">Edit each request without a total to get a new price.</p>)}
     <p role="status">{active ? note : note && <span aria-hidden="true">{note}</span>}</p>
+    {active && count > 1 && <p className="market-muted">Stay on Hire until all are posted. If you leave, the rest waits here.</p>}
     {!canEdit && count > 0 && <p className="market-muted">Add or cancel the open request before editing another.</p>}
     {pending && !active && <>
       <p className="market-warn">Posting not confirmed. Check Jobs before repeating it. Check later keeps it separate from new purchases.</p>
@@ -281,8 +317,8 @@ export function ReadyToPost({ formHeading, list, disabled, connectionPaused, can
     </>}
     {count > 0 && !pending &&
       <button ref={toTitle} type="button" className="market-button market-button-primary market-purchase-decision" disabled={blocked || !payment}
-        key={JSON.stringify(rows)} onKeyDown={event => { if (event.repeat) event.preventDefault(); }}
+        key={postKey} onKeyDown={event => { if (event.repeat) event.preventDefault(); }}
         onClick={event => { if (payment && !(event.detail > 1)) void list.post(); }}
         {...(payment ?? { children: "Cost unavailable" })} />}
   </section>;
-}
+});

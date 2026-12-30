@@ -82,12 +82,24 @@ function harness(initial: SessionMetaMap = {}) {
   const app = runInNewContext(code, context) as {
     startGoalRun: (goal: string, cwd: string, check: string) => Promise<void>;
     sendPrompt: (sessionId: string, text: string) => boolean;
-    createSession: (request: object, prompt?: string, images?: string[], model?: undefined, guard?: undefined, oldSessionId?: string) => Promise<string | null>;
+    createSession: (request: object, prompt?: string | { content: string; composerText?: string }, images?: string[], model?: undefined, guard?: undefined, oldSessionId?: string) => Promise<string | null>;
     forkSession: (session: { sessionId: string; cwd: string; lightMode: boolean }) => void;
   };
   return { app, prompt, goalStart, create, directoryExists, setCreateError, moveChatDraft, sessionMetaRef, goalChatRunIdsRef, persistedSessionMetaRef,
     metadata: () => metadata, render: () => { persistedSessionMetaRef.current = metadata; } };
 }
+
+it("keeps the composer's own words separate from attachments and never infers them on recovery", async () => {
+  const h = harness();
+  const composerText = "Agree a meeting time";
+  const content = `Plan mode\n${composerText}\n\nAttached file: /fixture/chart`;
+  const options = { cwd: "/fixture", provider: "deepseek", model: "deepseek-flash", permissionMode: "default" };
+  await h.app.createSession({ ...options, origin: "settings-default" }, { content, composerText });
+  expect(h.prompt.mock.calls[0]?.[0]).toMatchObject({ content, composerText });
+  await h.app.createSession({ ...options, origin: "continuation" }, content);
+  expect(h.prompt.mock.calls[1]?.[0]).toMatchObject({ content });
+  expect(h.prompt.mock.calls[1]?.[0]).not.toHaveProperty("composerText");
+});
 
 it("keeps a newly started home Goal associated with an ordinary live follow-up", async () => {
   const h = harness();

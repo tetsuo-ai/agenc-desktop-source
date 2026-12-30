@@ -8,6 +8,7 @@ import type { WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { nothingSent } from "../background/asks.js";
 import { BotFailure, type AskEnd, type AskHandler, type BotContext } from "../contract.js";
 import { amountOf, refusedWords, words } from "../money.js";
+import { messagesRestricted, unsupported } from "../money-policy.js";
 import { moneyComesIn, quoted } from "../words.js";
 
 const CAME_MS = 10 * 60_000;
@@ -58,6 +59,10 @@ export const collect: AskHandler<string> = {
     });
     if (!quote) return { gone: HERE };
     const amount = words(amountOf(quote.credit)), cost = amountOf(quote.maximumDebit);
+    if (messagesRestricted(ctx.paths) && (cost.asset !== "SOL" || quote.fee.mint || quote.rent.mint ||
+      BigInt(quote.fee.lamports) <= 0n || BigInt(quote.rent.lamports) < 0n ||
+      BigInt(cost.units) !== BigInt(quote.fee.lamports) + BigInt(quote.rent.lamports)))
+      throw unsupported("This credit has no verified network fee and rent.");
     return {
       quoteId: quote.id, expiresAt: quote.expiresAt, heading: `Bring ${amount}${forWhat(owed)} into the bot's wallet`,
       lines: [{ label: "Comes in", value: amount }, { label: "Network", value: `${words(amountOf(quote.fee))}${BigInt(quote.rent.lamports) > 0n ? `, and ${words(amountOf(quote.rent))} to open the wallet's USDC account` : ""}` }],

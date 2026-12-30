@@ -20,11 +20,26 @@ const ARRIVING = ["secret", "wallet", "config.json"] as const;
 const STAGED = /^new-[0-9a-f]{12}$/;
 const READY = "ready.json";
 const CONNECTION = "connection.json";
+// writeWhole in create mode may publish a relative link to this private sibling.
+// Both names belong to the bot, even while the connector is creating them.
+const profileKey = (name: string): boolean => name === "messages.key" || /^\.messages\.key\.\d+\.[0-9a-f]{32}$/.test(name);
 
 /** A file in `state` that says something about the wallet that arrives, such as that it came from a backup. */
 export interface StateNote { readonly name: string; readonly text: string }
 /** `aside`: where what was in the place goes, and where anything goes that turns up in the way later. */
-interface Move { readonly aside: string; readonly cleared: boolean; readonly note?: StateNote }
+interface Move {
+  readonly aside: string;
+  readonly cleared: boolean;
+  readonly note?: StateNote;
+  /** Names only. Older moves installed the entire directory in a single rename. */
+  readonly secretNames?: readonly string[];
+}
+
+function stagedSecrets(folder: string): string[] {
+  const names = readdirSync(privateFolder(folder)).sort();
+  if (names.some(profileKey)) throw new BotFailure("failed", import.meta.agencMarketOnly ? "A wallet cannot replace a private test profile." : "A wallet cannot replace the Messages profile.");
+  return names;
+}
 
 /** Flush all there is below `folder`. A wallet that is announced as saved is on the disk, not on its way there. */
 function syncTree(folder: string): void {
@@ -118,9 +133,10 @@ export class Home {
     }
   }
 
-  /** Anything of an earlier wallet in the way. The owner's Solana connection alone is none: `stage` copied it. */
+  /** Neither the bot's Messages profile nor the connection copied by `stage` is a wallet. */
   #occupied(): boolean {
-    return existsSync(this.paths.config) || inside(this.paths.wallet).length > 0 || inside(dirname(this.paths.machineKey)).some((name) => name !== CONNECTION);
+    return existsSync(this.paths.config) || inside(this.paths.wallet).length > 0 ||
+      inside(dirname(this.paths.machineKey)).some((name) => name !== CONNECTION && !profileKey(name));
   }
 
   /** Move a checked wallet into place. Whatever runs on the old one must have ended. */
@@ -129,7 +145,8 @@ export class Home {
     syncTree(staged);
     const occupied = this.#occupied();
     const aside = asideName(now);
-    this.#mark(staged, { aside, cleared: !occupied, ...(note && { note }) });
+    const secretNames = stagedSecrets(join(staged, "secret"));
+    this.#mark(staged, { aside, cleared: !occupied, secretNames, ...(note && { note }) });
     this.#finish(staged);
     return { aside: occupied ? this.path(aside) : null };
   }
@@ -175,6 +192,38 @@ export class Home {
     for (const folder of [aside, dirname(aside), this.paths.home]) syncFolder(folder);
   }
 
+  /** Keep secret/ in place. Messages can open or create its key independently of wallet setup. */
+  #moveSecrets(aside: string, arriving?: { folder: string; names: readonly string[] }): void {
+    const live = privateFolder(this.path("secret"));
+    const here = readdirSync(live);
+    const pending = arriving ? stagedSecrets(arriving.folder) : [];
+    // On a retry, an expected name missing from staging has already arrived.
+    // Anything else that turned up in the meantime still goes aside.
+    const arrived = new Set(arriving?.names.filter(name => !pending.includes(name)));
+    if (arriving) {
+      if (pending.some(name => !arriving.names.includes(name)) || [...arrived].some(name => !here.includes(name)))
+        throw new BotFailure("failed", "The files of the wallet being set up have changed.");
+      if (pending.includes(CONNECTION)) arrived.add(CONNECTION); // Replace the copied setting directly.
+    }
+    const leaving = here.filter(name => !profileKey(name) && !arrived.has(name));
+    if (leaving.length) {
+      privateFolder(dirname(aside));
+      privateFolder(aside);
+      // Keep relative machine-key links with their targets, including on a second start.
+      let target = privateFolder(join(aside, "secret"));
+      for (let count = 2; leaving.some(name => lstatSync(join(target, name), { throwIfNoEntry: false })); count += 1)
+        target = privateFolder(join(aside, `secret-${count}`));
+      // Move the machine key last so a new one cannot appear midway through the archive.
+      const machine = basename(this.paths.machineKey);
+      for (const name of leaving) if (name !== machine) renameSync(join(live, name), join(target, name));
+      if (leaving.includes(machine)) renameSync(join(live, machine), join(target, machine));
+      for (const folder of [target, aside, dirname(aside), this.paths.home]) syncFolder(folder);
+    }
+    if (arriving) for (const name of pending) renameSync(join(arriving.folder, name), join(live, name));
+    syncFolder(live);
+    if (arriving) syncFolder(arriving.folder);
+  }
+
   #mark(staged: string, move: Move): void {
     writeWhole(join(staged, READY), `${JSON.stringify(move)}\n`);
     syncFolder(this.paths.home);
@@ -185,7 +234,10 @@ export class Home {
     const move = readWhole<Move>(join(staged, READY))!;
     const aside = this.path(move.aside);
     if (!move.cleared) {
-      for (const name of LEAVING) this.#makeWay(this.path(name), aside);
+      for (const name of LEAVING) {
+        if (name === "secret") this.#moveSecrets(aside);
+        else this.#makeWay(this.path(name), aside);
+      }
       // From here on what stands in the folder is the new wallet.
       this.#mark(staged, { ...move, cleared: true });
     }
@@ -196,7 +248,13 @@ export class Home {
     }
     for (const name of ARRIVING) {
       if (!existsSync(join(staged, name))) continue;
-      if (name === "secret") rmSync(join(this.path(name), CONNECTION), { force: true });
+      if (name === "secret") {
+        const folder = join(staged, name);
+        const names = move.secretNames ?? stagedSecrets(folder);
+        if (!move.secretNames) this.#mark(staged, { ...move, cleared: true, secretNames: names });
+        this.#moveSecrets(aside, { folder, names });
+        continue;
+      }
       this.#makeWay(this.path(name), aside);
       renameSync(join(staged, name), this.path(name));
       syncFolder(this.paths.home);

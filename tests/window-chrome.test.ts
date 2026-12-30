@@ -324,7 +324,8 @@ describe("desktop window chrome", () => {
     expect(sidebarSource).toMatch(
       /!usesIntegratedWindowChrome && showWindowNavigation[\s\S]*?<ChatNavigationControls/,
     );
-    expect(appSource).toContain("showWindowNavigation={!sidebarHidden}");
+    expect(appSource).toContain('const railCollapsed = view === "messages" ? messagesRailHidden :');
+    expect(appSource).toContain('showWindowNavigation={view === "messages" ? !railCollapsed : !sidebarHidden}');
     expect(integratedChrome).toMatch(
       /<SidebarReveal[\s\S]*?<ChatNavigationControls[\s\S]*?className="topbar-chat-navigation"/,
     );
@@ -433,7 +434,7 @@ describe("desktop window chrome", () => {
   it("lets an open pane column reach the window top and host the shell controls", () => {
     // Chat column and pane column are siblings; the pane column is not under the topbar.
     expect(appSource).toMatch(/<main className="main">\s*<div className="main-column">/);
-    const mainColumnEnd = appSource.indexOf("</div>\n        {view !== \"plugins\" && view !== \"routines\" && view !== \"market\" && sideMounted && (");
+    const mainColumnEnd = appSource.indexOf("</div>\n        {view !== \"plugins\" && view !== \"routines\" && view !== \"market\" && view !== \"messages\" && sideMounted && (");
     expect(mainColumnEnd).toBeGreaterThan(appSource.indexOf('<div className="main-column">'));
     expect(appSource).toContain('const paneHeaderHostsWindowControls = view === "main" && sideOpen;');
     // The pane toggles stay in the chat topbar beside the column; only window controls move.

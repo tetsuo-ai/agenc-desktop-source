@@ -25,10 +25,18 @@ files:
   - "!out/*/bundled-packages.json"
   - "!out/main/outside-agents/**"
   - "!out/agenc-web/**"
+  # The release hook adds the page and preload back only for a shipping target.
+  # Only the private pilot builder includes messages-assets.
+  - "!out/main/messages-assets/**"
+  - "!out/preload/messages.cjs"
+  - "!out/renderer/messages.html"
+  - "!out/renderer/assets/messages-*"
 
 # node-pty is native and runs a helper binary: both have to sit on disk as
 # real files, which they cannot inside the asar archive.
 asarUnpack:
+  - "out/main/messages-assets/arc"
+  - "out/main/messages-assets/relay.txt"
   - "**/node_modules/node-pty/**"
 
 # The stdio bridge an outside agent's CLI (Claude Code, Codex) starts to reach
@@ -130,6 +138,8 @@ mac:
   # cannot start a virtual machine (scripts/stage-job-room.mjs, verify:dist:mac).
   signIgnore:
     - "/Contents/Resources/agenc-wallet/vfkit$"
+    # Preserve both pinned ad hoc signatures. Inherited entitlements and hardened runtime change hashes and prevent library loading. Revisit for notarization.
+    - "/Contents/Resources/agenc-tor/"
   # electron-builder uses notarytool when one of its supported Apple
   # credential sets is present, and explicitly reports a skip otherwise.
   notarize: true

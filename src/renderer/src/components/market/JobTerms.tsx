@@ -85,14 +85,18 @@ export function toSeconds(text: string, unit: string): string {
 /** The person types their own time. What is kept stays the same second in UTC, so a saved draft never moves. */
 function DeadlineField({ kept, busy, onKept }: { kept: string; busy: boolean; onKept: (kept: string) => void }) {
   const [typed, setTyped] = useState("");
+  const [partial, setPartial] = useState(false);
   // The typed text stays while it means the kept second: a time the clocks skip is not rewritten under the person's hands.
   const shown = typed !== "" && deadlineFromLocal(typed) === kept ? typed : deadlineToLocal(kept);
   const note = clockChangeNote(shown, kept);
   return <>
     <label className="market-field">Deliver by (your time)
-      <input className="market-input" type="datetime-local" step="1" value={shown} disabled={busy}
-        onChange={event => { setTyped(event.target.value); onKept(deadlineFromLocal(event.target.value)); }} />
+      <input className="market-input" type="datetime-local" step="1" max="9999-12-31T23:59:59" value={shown} disabled={busy}
+        onChange={event => { setPartial(false); setTyped(event.target.value); onKept(deadlineFromLocal(event.target.value)); }}
+        // Half a date has no value, so the job would go out without the deadline and nobody would say so.
+        onBlur={event => setPartial(event.target.validity.badInput)} />
     </label>
+    {partial && <p role="alert" className="market-warn">Add the time too. Without it this job has no deadline of its own.</p>}
     {note && <p className="market-muted" role="status">{note}</p>}
   </>;
 }

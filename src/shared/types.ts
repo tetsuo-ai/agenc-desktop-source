@@ -25,6 +25,7 @@ export const DAEMON_STOPPED_TURN_NOTICE =
 export type PermissionMode = "default" | "plan" | "acceptEdits" | "bypassPermissions";
 
 export interface SessionInfo {
+  readonly walletOff?: boolean;
   readonly title?: string;
   readonly reasoningEffort?: string;
   /**
@@ -179,6 +180,7 @@ export interface GoalVerification {
 
 /** What the app hands the daemon to open a verified-change run. */
 export interface GoalRunRequest {
+  readonly chatSessionId?: string;
   readonly continuation?: { readonly sourceRunId: string; readonly requestId: string };
   readonly goal: string;
   /** Absent: Core's default, which is Light, or for a continuation the mode of the Goal it continues. */
@@ -306,6 +308,7 @@ export interface StateSnapshot {
 }
 
 export interface CreateSessionOptions {
+  readonly forkFrom?: string;
   readonly cwd: string;
   /** Compact prompt and on-demand tools; independent of permissions. */
   readonly lightMode?: boolean;
@@ -344,6 +347,8 @@ export interface ActiveTurnInfo {
 }
 
 export interface PromptRequest {
+  /** Only a fresh composer submission carries the person's words before modes and attachments. */
+  readonly composerText?: string;
   readonly includePreviousChat?: boolean;
   readonly sessionId: string;
   /** Core run whose authoritative evidence should accompany this chat follow-up. */
@@ -910,6 +915,7 @@ export type ElicitationResponsePayload =
 
 /** Envelope pushed over the `agenc:event` channel. */
 export type IpcEvent =
+  | { readonly kind: "message-reply"; readonly sessionId: string; readonly text: string; readonly idlePaused?: boolean; readonly blockNotice?: boolean }
   /** Every delegation job, whole (timeline switch on). The renderer replaces its list. */
   | { readonly kind: "delegation-jobs"; readonly jobs: readonly import("./delegation.js").DelegationJobView[] }
   /**

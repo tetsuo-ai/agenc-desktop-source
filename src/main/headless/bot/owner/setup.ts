@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { WalletClientError } from "../../../../vendor/agenc-wallet/socket-client.js";
 import type { AgentView } from "../../../../vendor/agenc-wallet/types.js";
 import { BotFailure, type BotConfig } from "../contract.js";
+import { messagesRestricted, unsupported, withMoneyLock } from "../money-policy.js";
 import { when } from "../words.js";
 import {
   findBackups, noteRestored, readBackupHeader, typedPath, usualFolders, type FoundBackup,
@@ -125,7 +126,13 @@ export async function make(tools: SetupTools, source: BackupSource | null, over 
           say(chosen === "new" ? "Making a wallet for your bot." : `Taking ${letters(chosen.name, 40)} as your bot's wallet.`);
           return chosen;
         };
-        ({ aside } = await makeWallet({ ...making, say, whichBot }, passphrase, source));
+        const build = () => makeWallet({ ...making, say, whichBot }, passphrase, source);
+        // A restored wallet can start automatic upkeep as soon as it opens, before the bot sees its jobs.
+        ({ aside } = source === null ? await build() : await withMoneyLock(making.home.paths, () => {
+          if (messagesRestricted(making.home.paths))
+            throw unsupported("A backup can restart automatic wallet payments. It cannot be restored into this bot.");
+          return build();
+        }));
         built = true;
         say("Opening it once more from its place.");
         return openAgain(making, passphrase);

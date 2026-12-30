@@ -67,6 +67,25 @@ describe("short chat card words", () => {
     expect(details).not.toMatch(/\$\d+\.\d{3,}/);
   });
 
+  it("names somebody else's share of every hire in the open, before every other line, and the whole address behind Details", () => {
+    const operator = "7o1nQ4s8dTq2mVfYpR3bKxWcEhJtLuZaSgN9kMvB5rXe";
+    const ask = poemAsk();
+    const quote = { ...ask.quote!, sellerTerms: { ...ask.quote!.sellerTerms!, operator, operatorFeeBps: 2000 },
+      proceeds: { operatorFee: usd("0.1", "1500000"), marketFee: null, sellerNet: null } } as EarnFundingQuote;
+    const plain = shortOfferCard(ask), card = shortOfferCard({ ...ask, kind: "terms", quote });
+    expect(card.lines).toEqual([{ label: "20% of each hire goes to another address", amount: "$0.10" }, ...plain.lines]);
+    expect(card.details).toContainEqual({ label: "Operator, the other address", value: operator });
+    expect(card.details).toContainEqual({ label: "Operator share per hire", value: "$0.10 (0.0015 SOL)" });
+    // A share too small to pay on this price, or one the wallet gave no figure for, is a share all the same.
+    expect(shortOfferCard({ ...ask, quote: { ...quote, proceeds: { ...quote.proceeds!, operatorFee: zero } } }).lines[0]!.amount).toBe("$0.00");
+    expect(shortOfferCard({ ...ask, quote: { ...quote, proceeds: undefined } as EarnFundingQuote }).lines[0]!.amount).toBe("20%");
+    for (const none of [{ operator: null, operatorFeeBps: 0 }, { operator, operatorFeeBps: 0 }]) {
+      const card = shortOfferCard({ ...ask, quote: { ...quote, sellerTerms: { ...quote.sellerTerms!, ...none } } });
+      expect(card.lines).toEqual(plain.lines);
+      expect(card.details.some(row => row.label.startsWith("Operator"))).toBe(false);
+    }
+  });
+
   it("plans the steps a yes goes through", () => {
     expect(plannedSteps(poemAsk())).toEqual(["Checking the figures and the service", "Checking the job room", "Turning on Take jobs", "Publishing the service"]);
     expect(plannedSteps({ ...poemAsk(), roomSetup: undefined, kind: "pause" } as MarketOfferAsk)).toEqual(["Checking the figures and the service", "Taking it off offer"]);

@@ -2,6 +2,9 @@ import { useRef, useState } from "react";
 import type { ServicePin } from "../../../../vendor/agenc-wallet/seller-terms.js";
 import { capabilityWords } from "./sellerAmounts.js";
 
+/** Shown under the sample client request field; it is never part of the request sent to the rehearsal. */
+export const SAMPLE_REQUEST_HINT = "Use fictional examples, and leave out personal details.";
+
 export interface RehearseRequest {
   files: { name: string; bytes: Uint8Array }[];
   entry: string;
@@ -13,6 +16,19 @@ export type Rehearse = (draft: RehearseRequest, sample: string) => Promise<{
   pin: ServicePin; tools: string[]; costUsd: number;
   files: { name: string; bytes: number; sha256: string }[];
 }>;
+
+function duplicateName(selected: File[]): string | null {
+  const seen = new Set<string>();
+  for (const file of selected) {
+    if (seen.has(file.name)) return file.name;
+    seen.add(file.name);
+  }
+  return null;
+}
+
+function duplicateMessage(name: string) {
+  return `Duplicate input filename "${name}". Choose files with different names.`;
+}
 
 export function ServiceRehearsal({ rehearse, onChange, disabled }: {
   rehearse: Rehearse; onChange: (pin: ServicePin | null) => void; disabled: boolean;
@@ -35,6 +51,10 @@ export function ServiceRehearsal({ rehearse, onChange, disabled }: {
     if (selected.length > 14 || selected.reduce((n, f) => n + f.size, 0) > 4 * 1024 * 1024) {
       setError("Choose up to 14 files totalling 4 MB."); return;
     }
+    const duplicate = duplicateName(selected);
+    if (duplicate !== null) {
+      setError(duplicateMessage(duplicate)); return;
+    }
     try {
       const hashes = await Promise.all(selected.map(async f => Array.from(new Uint8Array(
         await crypto.subtle.digest("SHA-256", await f.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join("")));
@@ -42,6 +62,13 @@ export function ServiceRehearsal({ rehearse, onChange, disabled }: {
     } catch { if (revision.current === rev) setError("The selected files could not be read."); }
   }
   async function run() {
+    const duplicate = duplicateName(files);
+    if (duplicate !== null) {
+      invalidate();
+      setFiles([]); setDigests([]); setEntry("");
+      setError(duplicateMessage(duplicate));
+      return;
+    }
     const rev = revision.current;
     setBusy(true); setError("");
     try {
@@ -64,7 +91,8 @@ export function ServiceRehearsal({ rehearse, onChange, disabled }: {
         {files.length > 1 && " The entry point can read the selected references in /inbox."}</p>
       <label>Required output filenames, one per line<textarea value={outputs} onChange={e => { invalidate(); setOutputs(e.target.value); }} /></label>
       <label>Run limit in seconds<input type="number" min={1} max={120} value={seconds} onChange={e => { invalidate(); setSeconds(e.target.value); }} /></label>
-      <label>Sample client request<textarea value={sample} onChange={e => { invalidate(); setSample(e.target.value); }} /></label>
+      <label>Sample client request<textarea aria-describedby="service-rehearsal-sample-hint" value={sample} onChange={e => { invalidate(); setSample(e.target.value); }} /></label>
+      <p className="market-muted" id="service-rehearsal-sample-hint">{SAMPLE_REQUEST_HINT}</p>
       <button type="button" disabled={!entry || !outputs.trim() || !sample.trim()} onClick={() => void run()}>{busy ? "Running rehearsal" : "Rehearse"}</button>
     </>}
     {result && <div role="status">

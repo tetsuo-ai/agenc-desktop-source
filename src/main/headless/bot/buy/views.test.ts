@@ -8,7 +8,7 @@ import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 import type { Ask, AskInput, BotContext, Quote } from "../contract.js";
 import { quoteBody } from "../owner/asks.js";
 import { Ui } from "../owner/pages.js";
-import { reviewAsk } from "./asks.js";
+import { cancelAsk, reviewAsk } from "./asks.js";
 import { Desk, FOR_AN_ORDER } from "./desk.js";
 import { shortId } from "../ids.js";
 import { openEvents } from "../store/events.js";
@@ -174,7 +174,7 @@ it("keeps quiet while AgenC sends a delivery without its files back, then says o
   expect([said, asks]).toEqual([[], []]);
   see(job("changes_requested", null, { requiredFileNotice: "Asked for changes: notes.md is missing." }));
   see(job("changes_requested", null, { requiredFileNotice: "Asked for changes: notes.md is missing." }));
-  expect(said).toEqual(["\"Haiku\" came back. The delivery had no file notes.md. AgenC sent it back. Nothing was paid. 1.00 USDC stays held."]);
+  expect(said).toEqual(["\"Haiku\" came back. The delivery had no file notes.md. AgenC sent it back. The worker was not paid. Network fees may apply. 1.00 USDC stays held."]);
   expect(asks).toEqual([]);
 });
 
@@ -185,7 +185,7 @@ it.each([
 ])("says why a delivery went back by itself: %s", (notice, why) => {
   const { said, see } = desk();
   see(job("changes_requested", null, { requiredFileNotice: notice }));
-  expect(said).toEqual([`"Haiku" came back. ${why} AgenC sent it back. Nothing was paid. 1.00 USDC stays held.`]);
+  expect(said).toEqual([`"Haiku" came back. ${why} AgenC sent it back. The worker was not paid. Network fees may apply. 1.00 USDC stays held.`]);
 });
 
 it("says nothing about changes the owner asked for", () => {
@@ -252,6 +252,20 @@ it("says once what is missing when a refund waits for its network fee", () => {
   expect(said).toEqual(["\"Haiku\": The money cannot come back yet. The bot's wallet needs 0.0021 SOL more for the network. The AgenC screen shows where to send it. Then the money comes back by itself."]);
   // Once the SOL is there, the sentence goes.
   expect(d.say(see(job("waiting")))).not.toContain("cannot come back");
+});
+
+it("ignores payAlone when Messages is enabled on a running desk", async () => {
+  const calls: string[] = [];
+  const { desk: d, asks } = desk(async (_, method) => {
+    calls.push(method);
+    return method === "jobs.get" ? { job: job("delivered", END) } : { jobs: [] };
+  });
+  d.ctx = { ...d.ctx, limits: async () => ({ state: "on", limits: { buy: { payAlone: true } } }) as never };
+  mkdirSync(join(d.ctx.paths.home, "messages"));
+  writeFileSync(join(d.ctx.paths.home, "messages", "restricted"), "");
+  expect(await d.pay("order-1", "")).toMatchObject({ ok: true, data: { state: "asked" } });
+  expect(asks.at(-1)).toMatchObject({ kind: "pay" });
+  expect(calls).not.toContain("jobs.approve");
 });
 
 it("counts a long delivery as read only from its first part to its last, before the bot may pay alone", async () => {
@@ -795,4 +809,117 @@ describe("a request about a delivery that can be read only now and then", () => 
       expect(await asking).toMatchObject({ text: "", warning: "The text of this delivery could not be read just now." });
     } finally { vi.useRealTimers(); }
   });
+});
+
+it("quotes cancellation separately, includes the first record and never treats the refund as spending room", async () => {
+  const money = (lamports: string) => ({ lamports, usdCents: null });
+  const refund = {
+    back: { ...money("1000000"), units: "1000000", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals: 6 },
+    to: "agent" as const, fees: money("110000"), record: money("1000000"),
+  };
+  const existing = job("waiting", null, { canRefund: true, refundQuote: "Refund", refund });
+  const { desk: d } = desk(async () => ({ job: existing }));
+  const order = d.order("order-1");
+  order.state = "placed";
+  d.book.save(order);
+  const handler = cancelAsk(() => d);
+  const ask = { id: "cancel-one", data: { order: "order-1", job: "job_1" } } as never;
+  expect(await handler.quote(d.ctx, ask)).toMatchObject({ costs: [{ asset: "SOL", units: "1110000" }] });
+  expect((await handler.decline(d.ctx, ask)).state).toBe("declined");
+  await expect(handler.quote(d.ctx, { data: { order: "order-1", job: "other" } } as never)).resolves.toHaveProperty("gone");
+  Object.assign(existing, { refundUnread: true });
+  await expect(handler.quote(d.ctx, ask)).rejects.toThrow("No confirmed refund");
+  Object.assign(existing, { status: "working" });
+  expect(await handler.quote(d.ctx, ask)).toHaveProperty("gone");
+});
+
+describe("a provider file without a text preview", () => {
+  const hash = "a".repeat(64), uri = "https://provider.test/haiku.zip";
+  const result = { file: { kind: "zip" as const, bytes: 1572864 }, verified: true, hash, uri, text: null, files: [] };
+  function provider(payload = result, quotedHash = hash) {
+    const calls: string[] = [];
+    const got = job("delivered", END, { result: payload });
+    const created = desk(async (_, method) => {
+      calls.push(method);
+      if (method === "jobs.get") return { job: got };
+      if (method === "jobs.delivery") return { result: payload };
+      if (method === "jobs.reviewRecord") return { quote: { id: "terms-1", canPay: true, deliveryHash: quotedHash,
+        reviewEndsAt: END, submissionCount: 1, claim: "c", claimGeneration: 1, missing: {}, fee: {lamports:"5000"}, rejectionTotal: {lamports:"7000"}, actions: ["change","reject"] } };
+      if (method === "jobs.readDeliveryChunk") return { offset: 0, base64: "", totalBytes: 0 };
+      if (method === "jobs.approve") return { job: job("paid") };
+      return { jobs: [], agents: [] };
+    });
+    created.see(got);
+    return { ...created, calls };
+  }
+
+  it("shows size and source as the provider's data without recording an inspection", async () => {
+    const { desk:d, calls, asks } = provider();
+    const seen = await d.read("order-1", 1, CALL);
+    expect(seen).toMatchObject({ ok: true, text: expect.stringContaining("did not open"),
+      data: { delivery: { kind: "zip", bytes: 1572864, uri, hash, about: expect.any(String) } } });
+    if (!seen.ok) throw Error(seen.message);
+    expect(seen.text).not.toContain(uri);
+    expect(d.order("order-1").readFor).not.toBe(END);
+    expect(asks).toHaveLength(0);
+    expect(calls).not.toContain("jobs.readDeliveryChunk");
+    expect(calls).not.toContain("jobs.approve");
+  });
+
+  it("cannot pay a new external file using the previous delivery's read state", async () => {
+    const { desk:d, calls } = provider();
+    d.ctx = { ...d.ctx, limits: async () => ({ state: "on", limits: { buy: { payAlone: true } } }) as never };
+    d.book.save({ ...d.order("order-1"), readFor: END });
+    await expect(d.pay("order-1", "")).rejects.toMatchObject({ message:expect.stringContaining("file") });
+    expect(calls).not.toContain("jobs.readDeliveryChunk");
+    expect(calls).not.toContain("jobs.approve");
+  });
+
+  it("never represents a chat yes as the person's file inspection", async () => {
+    const {desk:d,calls} = provider();
+    const pay = reviewAsk("pay", () => d);
+    const ask = d.openReview(d.order("order-1"), "pay", "") as never;
+    await expect(pay.quote(d.ctx, ask)).rejects.toMatchObject({ message:expect.stringContaining("file") });
+    await expect(pay.approve(d.ctx, ask, { quoteId:"stale" } as Quote, async () => { throw Error("No action"); }))
+      .rejects.toMatchObject({ message:expect.stringContaining("file") });
+    expect(calls).not.toContain("jobs.approve");
+  });
+
+  it.each(["turn_down", "changes"] as const)("shows a file on %s and offers no automatic payment", async kind => {
+    const { desk:d, calls } = provider();
+    const handler = reviewAsk(kind, () => d);
+    const ask = d.openReview(d.order("order-1"), kind, "I need the editable version.") as never;
+    const quote = await handler.quote(d.ctx, ask) as Quote;
+    expect(quote.lines).toEqual(expect.arrayContaining([
+      { label: "Provider file", value: "zip, 1,572,864 bytes. AgenC did not open it." },
+      { label: "Address", value: uri, theirs: true },
+    ]));
+    expect(quote.instead).not.toContainEqual(expect.objectContaining({ choice: "pay" }));
+    expect(calls).not.toContain("jobs.delivery");
+    expect(calls).not.toContain("jobs.approve");
+  });
+
+  it("waits for the correct file if the quoted delivery changed", async () => {
+    const { desk:d, calls } = provider(result, "b".repeat(64));
+    const ask = d.openReview(d.order("order-1"), "changes", "Please update it.") as never;
+    await expect(reviewAsk("changes", () => d).quote(d.ctx, ask)).rejects.toThrow("A new delivery");
+    expect(calls).not.toContain("jobs.approve");
+  });
+
+  it.each([16777216,16777217,0])("uses verified size metadata at the 16 MiB boundary, %i bytes", async bytes => {
+    const { desk:d, calls } = provider({ ...result, file: { ...result.file, bytes } });
+    const seen = await d.read("order-1", 1, CALL);
+    expect(seen).toMatchObject({ data: bytes === 16777216 ? { delivery: { bytes } } : { unreadable: expect.any(String) } });
+    expect(calls).not.toContain("jobs.readDeliveryChunk");
+    expect(calls).not.toContain("jobs.approve");
+  });
+
+  it.each(["http://provider.test/a", "https://name:password@provider.test/", "https://provider.test/a\nnext"])(
+    "keeps an unsuitable address out of the report, case %#", async uri => {
+      const { desk:d } = provider({ ...result, uri });
+      const seen = await d.read("order-1", 1, CALL);
+      expect(JSON.stringify(seen)).not.toContain("provider.test");
+      expect(seen).toMatchObject({ data: { unreadable: expect.any(String) } });
+      expect(d.order("order-1").readFor).not.toBe(END);
+    });
 });

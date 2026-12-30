@@ -186,9 +186,15 @@ export interface OutsideFileChange {
   readonly movedTo?: string;
 }
 
+/** Probe the approval while starting. Consume it only when writing the line. */
+export type ShareAllowed = (delivering?: boolean) => boolean;
+export type ExitForMessages = "stopped" | "crashed" | "unconfirmed";
+
 /** A running CLI process, one JSON message per line each way. */
 export interface AgentProcess {
   write(line: string): void;
+  /** Only a restricted Claude process can accept transferred words. */
+  writeChecked?(line: string, allowed: ShareAllowed): Promise<Record<string, unknown>>;
   closeInput(): void;
   onLine(listener: (line: string) => void): void;
   onExit(listener: (code: number | null, signal: NodeJS.Signals | null) => void): void;
@@ -200,6 +206,8 @@ export interface AgentProcess {
 import type { PromptFiles } from "./attachments.js";
 
 export interface OutsideAgentEngine {
+  /** The live agent may enter Plan independently of the permission chip. */
+  readonly planning?: boolean;
   readonly harness: import("../../../shared/outsideAgents.js").OutsideAgentId;
   /** A custom ACP agent may advertise a terminal login at initialize, before it can open a session. */
   readonly hasTerminalLogin?: boolean;
@@ -209,7 +217,8 @@ export interface OutsideAgentEngine {
   onEvent(listener: (event: OutsideAgentEvent) => void): () => void;
   /** Sends one message from the person. Starts the CLI if needed. Resolves when the CLI took it. */
   acceptsImages?(): Promise<boolean>;
-  send(text: string, attachments?: PromptFiles): Promise<void>;
+  send(text: string, attachments?: PromptFiles, allowed?: ShareAllowed): Promise<void>;
+  stopForMessages?(): Promise<ExitForMessages>;
   /** `feedback` goes back with a plan revision; `questionAnswers` fill an AskUserQuestion by question text. */
   answer(askId: string, answer: PermissionAnswer, feedback?: string, questionAnswers?: Readonly<Record<string, string>>): boolean;
   /** Stops the turn under way, keeping the session. */

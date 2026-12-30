@@ -103,3 +103,44 @@ it("redacts structured, controlled and split secrets in actual MCP results", asy
       expect(await call(name)).toBe("[redacted]\n");
   } finally { await client.close(); await server.close(); }
 });
+
+it("rechecks a marked Core chat at dispatch even when a saved permission skipped the question", async () => {
+  const {chatWallet} = await import("./chatWallet.js");
+  const handler = vi.fn();
+  const server = createDesktopToolServer({openTab:handler} as unknown as BrowserPane,
+    {runOwned:handler} as unknown as TerminalHost, {ui:handler} as unknown as DesktopControl,
+    {sessionId:"previously-approved", windowId:1, cwd:"/project"});
+  const client = new Client({name:"fixture",version:"1"});
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(b);
+    await client.connect(a);
+    chatWallet.mark("previously-approved","messages");
+    for (const args of [
+      {name:"desktop_state",arguments:{}},
+      {name:"browser_open_tab",arguments:{url:"https://example.invalid"}},
+      {name:"terminal_run",arguments:{terminalId:"tab",command:"fixture"}},
+    ]) {
+      const result = await client.callTool(args);
+      expect(result).toMatchObject({isError:true,content:[{text:expect.stringContaining("Open a new chat for files or commands.")}]});
+    }
+    expect(handler).not.toHaveBeenCalled();
+  } finally { await client.close(); await server.close(); }
+});
+
+it("retires the ordinary Desktop binding on the first marked attachment only", async () => {
+  const { BrowserMcpServer } = await import("./browserMcp.js");
+  const { chatWallet } = await import("./chatWallet.js");
+  const server = new BrowserMcpServer({} as BrowserPane, {} as TerminalHost, async () => "", {} as DesktopControl);
+  vi.spyOn(server, "url", "get").mockReturnValue("http://localhost/mcp");
+  const owner = { sessionId:"handoff", windowId:1, cwd:"/project" };
+  const other = { ...owner, sessionId:"another" };
+  const prior = server.sessionConfig(owner);
+  const independent = server.sessionConfig(other);
+  expect(chatWallet.mark(owner.sessionId, "messages")).toBeUndefined();
+  const next = server.sessionConfig(owner);
+  expect(next.headers?.Authorization === prior.headers?.Authorization).toBe(false);
+  expect(server.ownerCount).toBe(2);
+  expect(server.sessionConfig(owner)).toEqual(next);
+  expect(server.sessionConfig(other)).toEqual(independent);
+});
