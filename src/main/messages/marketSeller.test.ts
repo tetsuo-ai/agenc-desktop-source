@@ -9,12 +9,16 @@ import { readSellers, sellerForButton, sellerForRow, sellerNames } from "../mark
 import { registerMarketTools } from "../market/marketTools.js";
 import { messageReviewHost } from "./agentReview.js";
 import { registerMessageTools } from "./agentTools.js";
+import { identityDouble } from "./identityDouble.js";
 import { ManagedInbox } from "./managed.js";
 import type { Session } from "./process.js";
 import type { Identity, Vault } from "./vault.js";
 
 const ask = vi.hoisted(() => vi.fn());
-vi.mock("electron", () => ({ dialog: { showMessageBox: ask }, BrowserWindow: { getFocusedWindow: vi.fn() } }));
+vi.mock("electron", () => ({
+  dialog: { showMessageBox: ask }, BrowserWindow: { getFocusedWindow: vi.fn() },
+  systemPreferences: { canPromptTouchID: () => false },
+}));
 vi.mock("../secureStorage.js", () => ({ secureStorage: {} }));
 
 const clean: (() => unknown)[] = [];
@@ -48,17 +52,24 @@ async function fixture() {
     read: () => profile, write: (value: Identity) => Object.assign(profile, value) };
   const chat = { with: { person: account }, id: 8, unread: 0, waiting: 0, state: "active", hold: null };
   const chats: typeof chat[] = [];
-  const found = { account, nickname: name };
+  const found = { account };
+  const person = { code, account, nickname: name, is_verified: false, has_new_identity: false, safety_number: "12345 67890 12345" };
+  const arc = identityDouble(person, chat);
   const replies: Record<string, unknown> = {
     settings: { route: "direct", relay: "fixture" }, account: { id: me, is_removed: false },
     retention: { retention: "forever" }, chats, nicknames: { [account]: name }, chat,
     status: { status: "online", has_chats: true }, messages: [], find_person: found,
-    look_up: { account, nickname: name }, open_chat: { chat: 8 },
+    look_up: { account, nickname: name },
     identity: { code: "Y".repeat(43) },
-    person: { code, account, nickname: name, is_verified: false, has_new_identity: false, safety_number: "12345 67890 12345" },
+    person,
   };
-  const call = vi.fn<Session["call"]>(async method => {
-    if (method === "open_chat" && !chats.length) chats.push(chat);
+  const call = vi.fn<Session["call"]>(async (method, args) => {
+    if (method === "look_up" && args?.account === account) return { ...arc.lookup(), ...replies.look_up as object };
+    if (method === "expect_identity" && args?.account === account) return arc.expect(String(args.code), args.replaces);
+    if (method === "open_chat") {
+      if (!chats.length) chats.push(chat);
+      return arc.open();
+    }
     return replies[method] ?? null;
   });
   const start = () => {
@@ -359,7 +370,7 @@ it("counts ten starts across chats and a restart, without limiting known contact
     const { account, name: nickname } = row.contact;
     f.chat.with.person = account;
     f.chats.length = 0;
-    Object.assign(f.replies, { nicknames: { [account]: nickname }, find_person: { account, nickname },
+    Object.assign(f.replies, { nicknames: { [account]: nickname }, find_person: { account },
       look_up: { account }, person: { ...f.replies.person as object, account, nickname } });
     await f.find();
   };
@@ -539,10 +550,11 @@ it("checks a known seller even if the agent changes the case of the public name"
   expect(f.profile.peers[f.account]?.codeMismatch).toBe(true);
 });
 
-it.each(["person", "agent"])("blocks a conflicting seller code on name lookup for a %s", async who => {
+it.each(["person", "agent"])("blocks a conflicting seller code on account lookup for a %s", async who => {
   const f = await fixture();
   await f.find();
-  Object.assign(f.found, { code: "A".repeat(43) });
+  Object.assign(f.replies.person as object, { code: null });
+  Object.assign(f.replies.look_up as object, { code: "A".repeat(43) });
   if (who === "person") expect(await f.host.checkSeller(sellerForRow(f.row.agent)!)).toMatch(/does not match/);
   else expect(await f.send()).toMatchObject(declined);
   expect(f.call.mock.calls.some(([m]) => m === "open_chat" || m === "send")).toBe(false);
@@ -655,7 +667,6 @@ it.each([false,true])("keeps a seller name out of a search that crosses the swit
 it.each(["person", "agent"])("accepts only ASCII case changes in Messages answers for a %s writing to a seller", async who => {
   const f = await fixture();
   await f.find();
-  f.found.nickname = f.name.toUpperCase();
   Object.assign(f.replies.look_up as object, { nickname: f.name.toUpperCase() });
   Object.assign(f.replies.person as object, { nickname: f.name.toUpperCase() });
   if (who === "person") {
@@ -664,7 +675,7 @@ it.each(["person", "agent"])("accepts only ASCII case changes in Messages answer
     expect((await f.host.handle({ action: "send", chat: 8, account: f.account, text })).ok).toBe(true);
   } else expect(await f.send()).toMatchObject({ status: "submitted" });
   expect(f.call.mock.calls.filter(([m]) => m === "send")).toHaveLength(1);
-  f.found.nickname += "_";
+  f.found.account = other;
   expect(await f.host.checkSeller(sellerForRow(f.row.agent)!)).toBe(changed);
 });
 
@@ -700,7 +711,6 @@ it.each(["person", "agent"])("does not touch a good comparison for a stale selle
   f.chats.push(f.chat);
   const good = "g".repeat(43);
   Object.assign(f.replies.person as object, { code: good });
-  Object.assign(f.found, { code: good });
   expect(await f.host.handle({ action: "open", account: "agenc:" + f.name + ":" + good }))
     .toMatchObject({ inbox: { current: { checked: true } } });
   const saved = structuredClone(f.profile.peers[f.account]);
@@ -798,10 +808,10 @@ it.each(["look_up", "person", "open_chat"])("never promotes a seller after a fai
     .toMatchObject({ inbox: { current: { checked: false, marketName: f.name, stopped: "" } } });
 });
 
-it.each(["find_person", "look_up"])("rejects a removed seller in %s even with a matching cached person", async step => {
+it("rejects a removed seller on lookup even with a matching cached person", async () => {
   const f = await fixture();
   await f.find();
-  Object.assign(f.replies[step] as object, { is_removed: true });
+  Object.assign(f.replies.look_up as object, { is_removed: true });
   expect(await f.host.checkSeller(sellerForRow(f.row.agent)!)).not.toBe("ready");
   expect(await f.send()).toMatchObject(declined);
   expect(f.call.mock.calls.some(([m]) => ["open_chat", "send"].includes(m))).toBe(false);
@@ -842,4 +852,17 @@ it("reopens after sleep during a Market contact check without accepting the late
   expect(await f.host.handle({ action: "start" })).toMatchObject({ inbox: { state: "open" } });
   expect(f.profile.peers[f.account]).toEqual({ contactCode: code, pendingMarket: true });
   expect(f.call.mock.calls.some(([m]) => ["look_up", "open_chat", "send"].includes(m))).toBe(false);
+});
+
+it.each([true, false])("refuses a changed seller in the pane and for an agent without pinning the new key (accepted %s)", async accepted => {
+  const f = await fixture();
+  f.chats.push(f.chat);
+  f.profile.peers[f.account] = { accepted };
+  Object.assign(f.replies.person as object, { has_new_identity: true });
+  await f.find();
+  expect(await f.send()).toMatchObject(declined);
+  expect(await f.host.checkSeller(sellerForRow(f.row.agent)!)).toBe(changed);
+  expect(f.profile.peers[f.account]).toEqual({ accepted });
+  expect(f.call.mock.calls.some(([m]) => ["expect_identity", "open_chat", "send", "accept_identity"].includes(m))).toBe(false);
+  expect(ask).not.toHaveBeenCalled();
 });

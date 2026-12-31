@@ -1152,14 +1152,20 @@ function stillWhole(whole: JobView, row: JobView): boolean {
 /** What the panel has of a job, from the row and what was read for it (keyed by the job's own state). */
 export function wholeJobOf(
   row: JobView,
-  read: { readonly key: string; readonly job: JobView } | null,
+  read: { readonly key: string | null; readonly job: JobView } | null,
   failed: { readonly key: string; readonly message: string } | null,
 ): Omit<WholeJob, "retry"> {
   if (!needsJobDetails(row)) return { job: row, state: "whole" };
   const key = wholeJobKey(row);
-  if (read !== null && (read.key === key || stillWhole(read.job, row))) return { job: read.job, state: "whole" };
-  if (failed !== null && failed.key === key) return { job: row.terms?.contest && read?.job.id === row.id ? read.job : row, state: { failed: failed.message } };
-  return { job: row, state: "reading" };
+  if (read?.key != null && (read.key === key || stillWhole(read.job, row))) return { job: read.job, state: "whole" };
+  // Keep the last page in place through a refresh or a failed read. Never
+  // bring back a quote, a claim or a refund that the new row dropped.
+  const prior = read?.job;
+  const job = row.terms?.contest && prior?.id === row.id && prior.task === row.task && prior.role === row.role &&
+    prior.contestEntries?.length && !row.contestEntries?.length
+    ? { ...row, contestEntries: prior.contestEntries, contestNext: prior.contestNext,
+        contestReleaseOpen: row.contestReleaseOpen ?? prior.contestReleaseOpen } : row;
+  return { job, state: failed?.key === key ? { failed: failed.message } : "reading" };
 }
 
 function wholeJobKey(job: JobView): string {
@@ -1178,16 +1184,19 @@ function wholeJobKey(job: JobView): string {
  */
 export function useWholeJob(job: JobView, open: boolean): WholeJob {
   const needsDetails = needsJobDetails(job);
-  const [read, setRead] = useState<{ readonly key: string; readonly job: JobView } | null>(null);
+  const [read, setRead] = useState<{ readonly key: string | null; readonly job: JobView } | null>(null);
+  // A complete page can also come from the list. Keep it for display only:
+  // it cannot satisfy a later request for the full job.
+  const listed = open && !needsDetails && job.contestEntries?.length ? job : null;
   const [failed, setFailed] = useState<{ readonly key: string; readonly message: string } | null>(null);
   const retry = useCallback(() => setFailed(null), []);
   const shown = wholeJobOf(job, read, failed);
   const due = open && shown.state === "reading";
   useEffect(() => {
     if (open && needsDetails) return;
-    setRead(null);
+    setRead(listed && { key: null, job: listed });
     setFailed(null);
-  }, [open, needsDetails]);
+  }, [open, needsDetails, listed]);
   useEffect(() => {
     if (!due) return;
     const key = wholeJobKey(job);

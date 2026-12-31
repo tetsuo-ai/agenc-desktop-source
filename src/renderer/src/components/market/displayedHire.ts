@@ -13,6 +13,7 @@ export function matchesDisplayedHire(service: ServiceView, approval: ApprovalVie
   const quoted = approval.service;
   const proceeds = ["marketFee", "operatorFee", "sellerNet", "sellerNetIfForfeited"] as const;
   return quoted?.listing === service.listing &&
+    quoted.provider === service.provider &&
     sameAmount(service.price, approval.price) && sameAmount(service.price, quoted.price) &&
     (service.listingVersion === undefined || quoted.listingVersion === service.listingVersion) &&
     (service.operator === undefined || quoted.operator === service.operator) &&

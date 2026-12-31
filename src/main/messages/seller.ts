@@ -9,7 +9,7 @@ import type { Identity } from "./vault.js";
 export const unavailableSeller = "The seller’s Messages name could not be confirmed.";
 export class SellerUnavailable extends Error {}
 
-export const sellerChanged = "This Messages name now belongs to another account.";
+export { sellerChanged } from "./contactCode.js";
 export const sellerBlocked = "You blocked this contact.";
 
 // Update the current sealed profile synchronously. A refusal outlives the

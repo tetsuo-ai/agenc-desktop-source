@@ -49,7 +49,7 @@ function fixture(missing = false) {
   vi.useFakeTimers();
   const home = mkdtempSync(join(tmpdir(),"conn-"));
   cleanup.push(()=>rmSync(home,{recursive:true,force:true}));
-  const gate = {port:9999,close:vi.fn(),disconnect:vi.fn(),heard:vi.fn(()=>performance.now()),asked:vi.fn(():number|undefined=>undefined)};
+  const gate = {port:9999,improve:vi.fn(()=>false),cancel:vi.fn(),close:vi.fn(),disconnect:vi.fn(),heard:vi.fn(()=>performance.now()),asked:vi.fn(():number|undefined=>undefined)};
   const listen = vi.fn(async()=>gate);
   const torCommand = vi.fn(async()=>({file:"tor",args:[],env:{}}));
   const launch = vi.fn(()=>{
@@ -59,7 +59,7 @@ function fixture(missing = false) {
   });
   const changed = vi.fn();
   const way = vi.fn(async()=>"192.168.1.20");
-  const session = {waits:vi.fn(()=>false),dial:vi.fn(),ask:vi.fn()};
+  const session = {idle:vi.fn(()=>true),waits:vi.fn(()=>false),dial:vi.fn(),ask:vi.fn()};
   const make = () => {
     const c = new MessageConnection(home,"bundle",undefined,missing ? undefined : target,changed,{listen,torCommand,launchTor:launch},undefined,session,way);
     cleanup.push(()=>c.stop());
@@ -776,4 +776,95 @@ it("checks Tor after opening the listener, even if the files change while bindin
   expect(result).toBeNull();
   expect(f.gate.close).toHaveBeenCalledOnce();
   expect(f.c.state).toBe("damaged");
+});
+
+it("staggers checks after a steady minute and marks only the planned reconnect for the page",async()=>{
+  const f = fixture();
+  vi.spyOn(Math,"random").mockReturnValue(0.5);
+  f.session.waits.mockReturnValue(true);
+  await f.c.route();
+  f.c.report("online");
+  await vi.advanceTimersByTimeAsync(89_999);
+  expect(f.gate.improve).not.toHaveBeenCalled();
+  f.session.idle.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.gate.improve).toHaveBeenLastCalledWith(false);
+  f.session.idle.mockReturnValue(true);
+  f.gate.improve.mockReturnValueOnce(true);
+  f.changed.mockClear();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.gate.improve).toHaveBeenLastCalledWith(true);
+  f.c.report("waiting");
+  await vi.advanceTimersByTimeAsync(2000);
+  f.c.report("waiting");
+  expect(f.changed.mock.calls).toEqual([["connecting",true]]);
+  f.c.report("online");
+  f.gate.improve.mockClear();
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(f.gate.improve).not.toHaveBeenCalled();
+  expect(f.launch).toHaveBeenCalledOnce();
+  f.c.report("waiting");
+  expect(f.changed.mock.calls.at(-1)).toEqual(["connecting"]);
+});
+
+it.each(["slow","offline","waiting","Tor exit","direct","lock","deletion"])("stops preparing a private stream on %s",async why=>{
+  const f = fixture();
+  f.session.waits.mockReturnValue(true);
+  await f.c.route();
+  f.c.report("online");
+  await vi.advanceTimersByTimeAsync(125_000);
+  expect(f.gate.improve).toHaveBeenCalled();
+  f.gate.improve.mockClear();
+  f.gate.cancel.mockClear();
+  if (why === "slow") {
+    f.session.waits.mockReturnValue(false);
+    await greeting(f,3000);
+    f.session.waits.mockReturnValue(true);
+  }
+  if (why === "offline") f.way.mockResolvedValue("");
+  if (why === "waiting") f.c.report("waiting");
+  if (why === "Tor exit") f.child().emit("exit");
+  if (why === "direct") f.c.save(false);
+  if (why === "lock") f.c.stop();
+  if (why === "deletion") f.session.waits.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(f.gate.improve).not.toHaveBeenCalled();
+  expect([f.gate.cancel,f.gate.disconnect,f.gate.close].some(fn=>fn.mock.calls.length)).toBe(true);
+});
+
+it("ends the notice of a planned exchange when the network changes meanwhile", async () => {
+  const f = fixture();
+  vi.spyOn(Math,"random").mockReturnValue(0);
+  f.session.waits.mockReturnValue(true);
+  await f.c.route();
+  f.c.report("online");
+  f.gate.improve.mockReturnValueOnce(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(f.changed.mock.calls.at(-1)).toEqual(["connecting",true]);
+  f.way.mockResolvedValue("10.0.0.7");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(f.gate.disconnect).toHaveBeenCalledOnce();
+  expect(f.c.online).not.toBe(true);
+  expect(f.changed.mock.calls.at(-1)).toEqual(["connecting"]);
+});
+
+it("leaves a signed out private connection alone across deadlines and network changes", async () => {
+  const f = fixture();
+  f.session.waits.mockReturnValue(true);
+  await f.c.route();
+  f.child().stdout.emit("data", Buffer.from("Bootstrapped 100%\n"));
+  f.c.report("online");
+  f.c.report("waiting");
+  f.c.report("signedOut");
+  f.c.report("waiting");
+  await vi.advanceTimersByTimeAsync(180_000);
+  f.way.mockResolvedValue("10.0.0.7");
+  await vi.advanceTimersByTimeAsync(180_000);
+  expect(f.changed.mock.calls.flat()).not.toContain("away");
+  expect(f.launch).toHaveBeenCalledOnce();
+  expect(f.child().kill).not.toHaveBeenCalled();
+  expect(f.gate.improve).not.toHaveBeenCalled();
+  expect(f.session.ask).not.toHaveBeenCalled();
+  f.c.report("online");
+  expect(f.c.state).toBe("ready");
 });

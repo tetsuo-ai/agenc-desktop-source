@@ -71,7 +71,7 @@ export function installDictation(wc: WebContents, page: string, focused: () => b
     invalidate() { target = undefined; stop(); },
     observe(inbox: Inbox) {
       const c = inbox.state === "open" && inbox.current;
-      const next = inbox.state === "open" && c && c.safety && !c.request && !c.changed && !c.stopped && !c.checkingDevice
+      const next = inbox.state === "open" && !inbox.signedOut && c && c.safety && !c.request && !c.changed && !c.stopped && !c.checkingDevice
         ? JSON.stringify([inbox.account, c.chat, c.account, c.safety]) : undefined;
       if (next !== target) stop();
       target = next;

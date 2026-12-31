@@ -1,6 +1,6 @@
 import type { ConversationView, StopConversation } from "../../../main/messages/conversationView.js";
 import type { Answer, ConnectionState, Inbox, Keep, Line, MessagesApi, Request, Thread } from "../../../shared/messages.js";
-import { marketNotice, mostLines, privateOffline } from "../../../shared/messages.js";
+import { marketNotice, mostLines, privateOffline, removedHere, signInHidden } from "../../../shared/messages.js";
 import { dictation, type Phase } from "./dictation.js";
 import { followMessagesTheme } from "./theme.js";
 import { drawWritingCursor } from "../writingCursor.js";
@@ -19,6 +19,7 @@ const api = (window as unknown as {
 const root = document.querySelector("main")!;
 let inbox: Inbox = { state: "locked" };
 let loading: boolean | "refresh" = false;
+let revealing = false;
 let waitingSend: { input: HTMLTextAreaElement; text: string } | undefined;
 // Whether the open conversation is being read right now. Its row then needs no unread line.
 const never = () => false;
@@ -37,6 +38,8 @@ let draft = "";
 const pinned = new Set<string>();
 let editor: { input: HTMLTextAreaElement; submit: HTMLButtonElement; repaint(): void } | undefined;
 let choosing: false | "contact" | "new" | "settings" = false;
+// Pasted under New conversation for a contact that is known already. Contact details takes it over once.
+let pastedContact = "";
 let settingsRequested = false;
 let seller: { name: string; account: string } | undefined;
 // The seller whose conversation is being opened. The person shown before must not stay on the page meanwhile.
@@ -84,7 +87,9 @@ function clearPrivateNotice() {
 }
 let paintConnection: ((signup?: boolean) => void) | undefined;
 let quietReconnect: ReturnType<typeof setTimeout> | undefined;
+let keepOnline = false;
 function endQuietReconnect() {
+  keepOnline = false;
   clearTimeout(quietReconnect);
   quietReconnect = undefined;
 }
@@ -113,7 +118,7 @@ function connectionNotice(withSwitch: boolean) {
   paintConnection = (signup = false) => {
     const setup = inbox.state === "locked" || inbox.state === "enroll";
     const starting = connection === "connecting" || (signup && (connection === "hidden" || connection === "ready"));
-    const words = starting && setup ? "Connecting privately. This can take a few seconds."
+    const words = inbox.state === "open" && inbox.signedOut ? "" : starting && setup ? "Connecting privately. This can take a few seconds."
       : quietReconnect ? "" : connectionWords[connection];
     const problem = !!words && !starting && connection !== "offline";
     box.hidden = !setup && !words;
@@ -285,6 +290,8 @@ function form(title: string, submitLabel: string, go: () => void, ...fields: HTM
 }
 function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"saved"}, history?: Keep) {
   ++epoch;
+  if (revealing) next = { ...next, notice:signInHidden };
+  revealing = false;
   endQuietReconnect();
   afterRefresh = undefined;
   loading = refresh = false;
@@ -309,16 +316,31 @@ function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"sa
   pinned.clear();
   updateOpen = undefined;
   editor = undefined;
-  message.textContent = status.textContent = "";
+  status.textContent = "";
   message.removeAttribute("data-quiet");
+  // The initial Lock, its event and the answer can describe the same
+  // screen. Keep the person's button and focus, including on a save error.
+  if (inbox.state === "locked" && inbox.mode === "saved" && next.mode === "saved" &&
+      !!inbox.touchID === !!next.touchID) {
+    inbox = next;
+    if (message.textContent !== (next.notice ?? "")) message.textContent = next.notice ?? "";
+    return;
+  }
   root.replaceChildren();
   inbox = next;
   root.className = "locked";
   welcome(next, undefined, history);
 }
 function lock() {
-  reset();
-  void api.request({ action: "lock" }).catch(() => window.close());
+  reset({ state:"locked", mode:"saved", touchID:inbox.state === "open" && inbox.touchID });
+  const started = epoch;
+  // The Mac may have gained Touch ID since opening Messages.
+  void api.request({ action: "lock" }).then(reply => {
+    if (epoch > started + 1 || loading || inbox.state !== "locked" || inbox.mode !== "saved" ||
+        !reply.ok || reply.inbox.state !== "locked" || reply.inbox.mode !== "saved") return;
+    if (!!reply.inbox.touchID === !!inbox.touchID && !reply.inbox.notice) return;
+    reset({ ...reply.inbox, notice: reply.inbox.notice || inbox.notice });
+  }).catch(() => window.close());
 }
 
 function reload() {
@@ -332,6 +354,7 @@ async function act(request: Request, background = false) {
   if (loading) return;
   blockedDuringRequest.clear();
   loading = background ? "refresh" : true;
+  revealing = request.action === "reveal";
   let canSend = false;
   let reread = false;
   let ask = false;
@@ -344,17 +367,17 @@ async function act(request: Request, background = false) {
     message.removeAttribute("data-quiet");
   }
   if (request.action === "signup") paintConnection?.(true);
-  const generation = epoch;
+  const generation = epoch, duringExchange = keepOnline;
   try {
     const reply = await api.request(request);
     if (generation !== epoch) {
       // Successful removal locks the old session before its IPC reply arrives.
       // Accept only the empty setup screen after that one lock. Never restore
       // account data or interrupt an unlock that has already started.
-      if (request.action === "delete" && generation + 1 === epoch && !loading &&
+      if ((request.action === "delete" || request.action === "removeLocal") && generation + 1 === epoch && !loading &&
           inbox.state === "locked" && inbox.mode === "saved" && reply.ok &&
           reply.inbox.state === "locked" && reply.inbox.mode === "new") {
-        reset({state:"locked",mode:"new",notice:accountDeleted});
+        reset({state:"locked",mode:"new",notice:request.action === "removeLocal" ? removedHere : accountDeleted});
       }
       return;
     }
@@ -424,6 +447,8 @@ async function act(request: Request, background = false) {
     quietNotice = "";
     const previous = inbox;
     if (reply.inbox.state === "locked") {
+      if (background && reply.inbox.mode === "saved" && !reply.inbox.notice && message.textContent === signInHidden)
+        return reset({ ...reply.inbox, notice:signInHidden });
       // An interrupted signup or refused name keeps the chosen retention,
       // but never carry it across a lock, an unlock or a restored account.
       const retry = request.action === "signup" && (reply.inbox.mode === "new" || reply.inbox.mode === "retry");
@@ -433,29 +458,37 @@ async function act(request: Request, background = false) {
     inbox = request.action === "unblock" && reply.inbox.state === "open" && reply.inbox.current?.account === request.account
       ? { ...reply.inbox, current: null }
       : reply.inbox;
-    // A view requested before the disconnect can finish after it.
-    if (disconnected && inbox.state === "open") inbox = { ...inbox, online:false };
-    checkDevice(inbox.state === "open" ? inbox.current : null);
+    // A view can finish after the disconnect, or after ARC came back.
+    if (inbox.state === "open" && (disconnected || (duringExchange && connection === "ready")))
+      inbox = { ...inbox, online:keepOnline || !disconnected };
+    if (inbox.state === "open" && inbox.signedOut) {
+      endQuietReconnect();
+      waitingSend = rechecked = undefined;
+    }
+    checkDevice(inbox.state === "open" && !inbox.signedOut ? inbox.current : null);
     if (previous.state === "open" && inbox.state === "open") {
       // Without a connection the server could not say who can write.
-      ask = settingsShown() && !previous.online && inbox.online && inbox.directMessages == null;
+      ask = !inbox.signedOut && settingsShown() && !previous.online && inbox.online && inbox.directMessages == null;
       const before = previous.current;
       const after = inbox.current;
       const sameKey = previous.account === inbox.account && before?.chat === after?.chat &&
         before?.account === after?.account && before?.safety === after?.safety;
       const sameIdentity = sameKey && before?.changed === after?.changed && before?.verified === after?.verified &&
+        before?.closedForIdentity === after?.closedForIdentity &&
         before?.request === after?.request && before?.name === after?.name;
       if (!sameIdentity) {
         // Never take an interrupted send to another safety number.
-        if (waitingSend && before) {
-          heldDraft = { owner: previous.account, peer: before.account, chat: before.chat, safety: before.safety, text: waitingSend.text };
+        const keep = waitingSend?.text ?? (previous.signedOut && draft);
+        if (keep && before) {
+          heldDraft = { owner: previous.account, peer: before.account, chat: before.chat, safety: before.safety, text: keep };
         }
         // The other person can write first. The words typed here come back with the text field after Answer.
         if (!sameKey || after?.changed || after?.closedForIdentity) draft = "";
         choosing = verifying = false;
         if (background) message.textContent = "";
       }
-      if (request.action === "privacy" || request.action === "block") message.textContent = inbox.notice ?? "";
+      if (request.action === "block" || (request.action === "privacy" && (!background || message.textContent !== signInHidden)))
+        message.textContent = inbox.notice ?? "";
       // The block worked. This is news and no error.
       if (request.action === "block") message.setAttribute("data-quiet", "");
       if (request.action === "send") { draft = ""; rechecked = undefined; }
@@ -464,7 +497,9 @@ async function act(request: Request, background = false) {
       const sameCheck = before?.marketName === after?.marketName && before?.contactName === after?.contactName &&
         before?.renamed === after?.renamed && before?.checked === after?.checked && before?.codeMismatch === after?.codeMismatch &&
         before?.cannotCheck === after?.cannotCheck && before?.codeRequired === after?.codeRequired;
-      if (sameIdentity && sameCheck && updateOpen &&
+      // A chat can change its notice and pause its editor in place. The forms have different controls.
+      const accessChanged = previous.signedOut !== inbox.signedOut;
+      if (sameIdentity && sameCheck && updateOpen && (!accessChanged || (after && !choosing && !after.request)) &&
           (background || request.action === "send" || request.action === "read" ||
             request.action === "copy" || request.action === "privacy" || request.action === "unblock")) {
         if (request.action === "send" && editor) {
@@ -472,7 +507,7 @@ async function act(request: Request, background = false) {
           editor.input.readOnly = false;
         }
         updateOpen(inbox, request.action === "send");
-        canSend = background && previous.online === inbox.online;
+        canSend = background && !accessChanged && previous.online === inbox.online;
         return reply;
       }
     }
@@ -483,8 +518,11 @@ async function act(request: Request, background = false) {
       draft = heldDraft.text;
       heldDraft = undefined;
     }
+    const old = previous.state === "open" ? previous.current : null;
     if (!background) {
-      if (request.action === "checkContact" && inbox.state === "open" && inbox.current?.chat !== request.chat) {
+      // ARC reuses the number even when the previous editor belonged to a different key.
+      if (request.action === "checkContact" && inbox.state === "open" &&
+          (selected?.reopened || selected?.chat !== request.chat || old?.changed || old?.closedForIdentity)) {
         draft = "";
         heldDraft = waitingSend = undefined;
         choosing = false;
@@ -494,8 +532,7 @@ async function act(request: Request, background = false) {
     }
     // The first safety number of a new conversation arrives after its page.
     // Whoever waits there goes on in the message field.
-    const old = previous.state === "open" ? previous.current : null;
-    const now = inbox.state === "open" ? inbox.current : null;
+    const now = selected;
     const waited = !!old && !old.safety && old.account === now?.account && old.chat === now.chat &&
       document.activeElement === root.querySelector(".lines");
     const typing = background && editor && document.activeElement === editor.input && old && now &&
@@ -513,6 +550,7 @@ async function act(request: Request, background = false) {
     clearPrivateNotice();
     if (generation === epoch) {
       loading = false;
+      revealing = false;
       if (request.action === "signup") paintConnection?.();
       status.textContent = "";
       root.removeAttribute("aria-busy");
@@ -558,7 +596,7 @@ function encryptionNotice() {
   return el("p", "Messages are encrypted from your computer to theirs. The encryption is new and nobody outside has reviewed it yet.", "encryption-notice");
 }
 
-function setupScreen(title: string, description: string, controls: HTMLFormElement, secondary?: HTMLButtonElement, compact = false, pane?: HTMLElement) {
+function setupScreen(title: string, description: string, controls: HTMLElement, secondary?: HTMLButtonElement, compact = false, pane?: HTMLElement) {
   const layout = el("section", "", "setup-screen");
   const intro = el("div", "", "setup-intro");
   const heading = el("h1", title);
@@ -606,11 +644,11 @@ function setupScreen(title: string, description: string, controls: HTMLFormEleme
   return layout;
 }
 
+const restoring = "This signs out your other computer and gives you a new contact text to send to your contacts. Your old messages stay on the old computer.";
 function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode === "recover",
     initialHistory: Keep = "forever", draftName = "") {
   message.textContent = state.notice ?? "";
-  // The one notice here that is no problem.
-  if (state.notice === accountDeleted) message.setAttribute("data-quiet", "");
+  if (state.notice === accountDeleted || state.notice === removedHere) message.setAttribute("data-quiet", "");
   if (state.mode === "manual") {
     const secret = field("Local passphrase", "password");
     const enter = form("", "Unlock", () => {
@@ -624,7 +662,9 @@ function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode ==
   }
   if (state.mode === "saved") {
     const enter = form("", "Unlock Messages", () => void act({action:"resume"}));
-    setupScreen("Messages is locked", "Unlock on this computer to reconnect and receive message notifications.",enter);
+    setupScreen("Messages is locked", state.touchID
+      ? "Unlock with Touch ID or your Mac’s password to reconnect and receive message notifications."
+      : "Unlock on this computer to reconnect and receive message notifications.", enter);
     if (document.hasFocus()) enter.querySelector("button")?.focus();
     return;
   }
@@ -633,6 +673,13 @@ function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode ==
   login.minLength = 3;
   login.value = state.pendingName ?? (recover ? "" : draftName);
   login.readOnly = !!state.pendingName;
+  if (recover && state.pendingName) {
+    // The code was entered here already. The other computer may have none to show any more.
+    const finish = form("", "Finish setup", () => void act({action:"resume"}), setupField(login, "Username"));
+    setupScreen("Restore Messages", restoring, finish);
+    if (document.hasFocus()) finish.querySelector("button")?.focus();
+    return;
+  }
   if (recover) {
     const code = field("Sign-in code", "password");
     const restore = form("", "Replace old identity and restore", () => {
@@ -641,9 +688,8 @@ function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode ==
       void act({action:"recover", name:login.value.trim(), password});
     }, setupField(login, "Username", "Your username"), setupField(code, "Sign-in code", "From your other computer"));
     const back = button("Back", () => welcome(state, false, initialHistory, draftName));
-    setupScreen("Restore Messages", "This signs out your previous devices and changes your safety number. Your old messages stay on the old computer.",
-      restore, state.pendingName ? undefined : back);
-    if (document.hasFocus()) (state.pendingName ? code : login).focus();
+    setupScreen("Restore Messages", restoring, restore, back);
+    if (document.hasFocus()) login.focus();
     return;
   }
   const keep = policy(initialHistory);
@@ -677,6 +723,7 @@ const paths = {
   bell:"M3.75 7a4.25 4.25 0 0 1 8.5 0v1.75c0 1.1.5 1.85 1.5 2.5H2.25c1-.65 1.5-1.4 1.5-2.5V7ZM6.5 13.75h3",
   whisper:"M2.25 6.75v2.5M5.25 4.75v6.5M8.25 2.75v10.5M11.25 4.75v6.5M14.25 6.75v2.5",
   down:"M8 3.4v9M4.2 8.6 8 12.4l3.8-3.8",
+  copy:"M6.8 4.8h4.8a1.6 1.6 0 0 1 1.6 1.6v4.8a1.6 1.6 0 0 1-1.6 1.6H6.8a1.6 1.6 0 0 1-1.6-1.6V6.4a1.6 1.6 0 0 1 1.6-1.6ZM10.8 4.8V4c0-1-.8-1.8-1.8-1.8H4c-1 0-1.8.8-1.8 1.8v5c0 1 .8 1.8 1.8 1.8h1.2",
   lock:"M4.75 6.75V5a3.25 3.25 0 0 1 6.5 0v1.75M4.25 6.75h7.5q1.5 0 1.5 1.5v4.5q0 1.5-1.5 1.5h-7.5q-1.5 0-1.5-1.5v-4.5q0-1.5 1.5-1.5ZM8 9.75v1.5",
   // The marks of a line: it left, it waits, or it needs a look.
   sent:"M3.4 8.6 6.5 11.7 12.7 4.7",
@@ -710,6 +757,15 @@ const movement = () => parseFloat(window.getComputedStyle?.(document.documentEle
 const glideCurve = "cubic-bezier(.33,1,.68,1)";
 
 type Person = Open["contacts"][number];
+/** The letters a person has in the list and on the question of a first message. */
+function avatarOf(c: Pick<Person, "name" | "account">) {
+  const words = c.name?.trim().split(/[ _-]+/u).filter(Boolean);
+  const letters = words && words.length > 1 ? words.slice(0,2).map(part => Array.from(part)[0]).join("") :
+    Array.from(c.name || c.account.slice(2)).slice(0,2).join("");
+  const avatar = el("span",letters.toUpperCase(),"avatar");
+  avatar.setAttribute("aria-hidden","true");
+  return avatar;
+}
 const archived = new Set<string>();
 let expanded = false;
 let otherExpanded = false;
@@ -751,9 +807,9 @@ function showAccountSettings() {
   if (loading || inbox.state !== "open") return;
   choosing = "settings";
   verifying = false;
-  message.textContent = "";
+  if (message.textContent !== signInHidden) message.textContent = "";
   render(true);
-  void act({action:"privacy"},true);
+  if (!inbox.signedOut) void act({action:"privacy"},true);
 }
 function startConversation() {
   choosing = "new";
@@ -825,7 +881,7 @@ function contacts(view: Open) {
   function showConnection() {
     clearTimeout(copied);
     copied = undefined;
-    const label = quietReconnect ? "" : view.online ? "Connected" : "Offline";
+    const label = quietReconnect && !keepOnline ? "" : view.online ? "Connected" : "Offline";
     if (connection.textContent !== label) connection.textContent = label;
     connection.className = view.online ? "online" : "";
   }
@@ -845,8 +901,9 @@ function contacts(view: Open) {
     ownName.hidden = !view.ownName;
   };
   showName();
-  own.append(ownName,el("span",view.account,"account"),button("Copy contact",copy),
-    connection, button("Lock",lock));
+  const copyButton = button("Copy contact",copy);
+  own.append(ownName,el("span",view.account,"account"),connection,button("Lock",lock));
+  if (!view.signedOut) own.insertBefore(copyButton,connection);
   bar.append(title,list);
 
   function togglePin(c: Person) {
@@ -863,13 +920,8 @@ function contacts(view: Open) {
     row.title = c.name ? c.name + " · " + c.account : c.account;
     row.setAttribute("data-account",c.account);
     if (selected) row.setAttribute("aria-current","true");
-    const initials = c.name?.trim().split(/[ _-]+/u).filter(Boolean);
-    const letters = initials && initials.length > 1 ? initials.slice(0,2).map(part => Array.from(part)[0]).join("") :
-      Array.from(c.name || c.account.slice(2)).slice(0,2).join("");
     // Keep even the selected row independent of the private transcript.
-    const avatar = el("span",letters.toUpperCase(),"avatar");
-    avatar.setAttribute("aria-hidden","true");
-    row.append(avatar,el("span",(c.request ? "Request · " : "") + personName(c) +
+    row.append(avatarOf(c),el("span",(c.request ? "Request · " : "") + personName(c) +
       (c.closedForIdentity ? " (closed)" : ""),"display-name"));
     if (c.request) row.title = "Message request · " + row.title;
     let badge: HTMLElement | undefined;
@@ -899,7 +951,7 @@ function contacts(view: Open) {
           else { pinned.delete(c.account); archived.add(c.account); }
           fill();
         }));
-      if (selected) menu.append(action("Contact details",showDetails));
+      if (selected && !view.signedOut) menu.append(action("Contact details",showDetails));
       menu.append(action("Block", () => block(c)));
       menu.onkeydown = e => e.stopPropagation();
       menu.onclick = e => { if (e.target === menu) menu.close(); };
@@ -962,6 +1014,8 @@ function contacts(view: Open) {
     view = next;
     if (!copied || before.online !== next.online) showConnection();
     if (before.ownName !== next.ownName) showName();
+    if (next.signedOut) copyButton.remove();
+    else if (before.signedOut) own.insertBefore(copyButton,connection);
     let restored = false;
     for (const c of view.contacts) if ((c.request || c.unread) && archived.delete(c.account)) restored = true;
     if (options) {
@@ -1009,7 +1063,71 @@ function blockControl(c: Pick<Person, "chat" | "account">) {
   return button("Block", () => block(c), "danger");
 }
 
+/** The other direction on the page of a new conversation: what this person gives to others stands right below what they paste. One press copies it. */
+function ownContact(view: Open) {
+  const row = el("div","","setup-field own-contact");
+  const words = el("span");
+  let name = view.ownName, said = "", back: ReturnType<typeof setTimeout> | undefined;
+  const press = button("", async () => {
+    const reply = await act({ action: "copy" });
+    if (!row.isConnected || !reply?.ok || reply.inbox.state !== "open" || !reply.inbox.notice) return;
+    status.textContent = said = reply.inbox.notice;
+    paint();
+    clearTimeout(back);
+    back = setTimeout(() => { said = ""; paint(); }, 2500);
+  });
+  press.title = "Copy your contact";
+  press.setAttribute("aria-label", press.title);
+  // The code is long and nobody reads it: it is copied, not shown.
+  const paint = () => {
+    words.textContent = said || (name ? `agenc:${name}:…` : press.title);
+    press.replaceChildren(words, drawIcon(said ? "sent" : "copy"));
+  };
+  paint();
+  row.append(el("span","Your contact"), press);
+  return { row, update(next: Open) { if (next.ownName !== name) { name = next.ownName; paint(); } } };
+}
+
+function messageSettings(preferences: HTMLElement, toggle?: () => void) {
+  preferences.id = "account-settings";
+  preferences.hidden = choosing !== "settings";
+  unfolded = preferences;
+  const manage = button("Message settings", () => {
+    preferences.hidden = !preferences.hidden;
+    toggle?.();
+    manage.setAttribute("aria-expanded",String(!preferences.hidden));
+  });
+  manage.setAttribute("aria-expanded",String(!preferences.hidden));
+  manage.setAttribute("aria-controls",preferences.id);
+  return manage;
+}
+
 function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
+  const keep = policy(view.history);
+  const change = form(
+    "Local history",
+    "Apply to all chats",
+    () => void act({ action: "history", history: keep.value as Keep }),
+    el(
+      "p",
+      "Shortening retention can erase messages you already marked read. Other devices keep their own copies.",
+    ),
+    keep,
+  );
+  if (view.signedOut) {
+    const controls = el("div"), row = el("div","","setup-submit");
+    row.append(button("Remove from this computer…", () => void act({action:"removeLocal",account:view.account}), "danger"),status);
+    controls.append(row);
+    const preferences = el("section","","account-settings");
+    preferences.append(change);
+    const manage = messageSettings(preferences);
+    const layout = setupScreen("This computer is signed out",
+      "The chat server no longer accepts this computer. That happens when you move your account to another one. Your messages stay here.",
+      controls,manage,false,pane);
+    if (view.current) layout.querySelector(".setup-intro")!.append(tool("Back","close",back,"exit-new"));
+    layout.append(preferences);
+    return () => {};
+  }
   if (openingSeller) {
     const layout = el("section","","setup-screen");
     const intro = el("div","","setup-intro");
@@ -1065,7 +1183,10 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
           const known = view.contacts.find(person => person.account === id);
           if (known) {
             const answer = await act({ action: "show", chat: known.chat });
-            if (answer?.ok && answer.inbox.state === "open" && answer.inbox.current?.account === id) showDetails();
+            if (answer?.ok && answer.inbox.state === "open" && answer.inbox.current?.account === id) {
+              pastedContact = typed;
+              showDetails();
+            }
             return;
           }
           // No chat was opened. A correction still needs an explicit decision.
@@ -1139,25 +1260,18 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
     }
     blocked.replaceChildren(el("h2", "Blocked contacts"), ...people.map(p => blockedRow(p.account, p.name)));
   };
-  const keep = policy(view.history);
-  const change = form(
-    "Local history",
-    "Apply to all chats",
-    () => void act({ action: "history", history: keep.value as Keep }),
-    el(
-      "p",
-      "Shortening retention can erase messages you already marked read. Other devices keep their own copies.",
-    ),
-    keep,
-  );
   const account = el("div", "", "details");
   if (view.managed) {
     account.append(unnamed, el("p", "Only a Mac with Touch ID can show the sign-in code for another computer."));
-    if (view.canReveal) account.append(button("Show my sign-in for another computer", () => void act({action:"reveal"})));
+    if (view.canReveal) account.append(button("Show my sign-in for another computer", () => {
+      account.append(message);
+      void act({action:"reveal"});
+    }));
     // The page of the settings has its own line for this.
     const working = el("p");
     working.setAttribute("role","status");
     account.append(button("Delete my account…", async () => {
+      account.append(message);
       if (choosing !== "settings") working.textContent = wait;
       await act({action:"delete",account:view.account});
       working.textContent = "";
@@ -1175,19 +1289,15 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
   }
   if (!view.current || choosing === "new") {
     const preferences = el("section","","account-settings");
-    preferences.id = "account-settings";
-    preferences.hidden = true;
-    unfolded = preferences;
-    const manage = button("Message settings",() => {
-      preferences.hidden = !preferences.hidden;
+    const manage = messageSettings(preferences, () => {
+      if (preferences.hidden && account.contains(message)) start.append(message);
       if (!preferences.hidden) void act({action:"privacy"},true);
-      manage.setAttribute("aria-expanded",String(!preferences.hidden));
     });
-    manage.setAttribute("aria-expanded","false");
-    manage.setAttribute("aria-controls",preferences.id);
     const layout = setupScreen("New conversation",
       "Paste their contact text to check their account. You can also enter a Messages name or full account ID.",
       start,manage,true,pane);
+    const mine = ownContact(view);
+    start.insertBefore(mine.row, start.querySelector(".setup-submit"));
     layout.append(connectionNotice(false));
     preferences.append(own,addressSwitch(),privacy,blocked,change,account);
     layout.append(recovery, preferences);
@@ -1195,39 +1305,47 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
       const close = tool("Back","close",back,"exit-new");
       layout.querySelector(".setup-intro")!.append(close);
     }
-    return update;
+    return (next: Open) => { mine.update(next); update(next); };
   }
   const c = view.current;
-  const details = el("div", "", "details");
+  // The layout of the page of a new conversation: one column, small headings, each field with its button in one row.
+  const page = el("section", "", "setup-screen contact-page");
   const key = {chat:c.chat,account:c.account};
+  const intro = el("div", "", "setup-intro");
+  // The saved name stands on top. The bar above already says that these are the contact details.
+  intro.append(el("h1",personName(c)),tool("Back","close",back,"exit-new"));
+  page.append(intro,el("span", c.account,"account"),
+    ...(c.checked && c.contactName && c.contactName !== c.name ? [el("strong", c.contactName)] : []),
+    el("p", c.checked && !c.codeMismatch ? "Checked with the contact code." : c.marketName ? "Named by a seller in Market." : "Not checked yet."));
+  if (c.renamed) page.append(el("p", "Now calls itself " + c.renamed + ", not checked."));
+  if (c.cannotCheck) page.append(el("p", "This version of Messages cannot check contacts. Update AgenC and try again."));
+  if (c.changed && !c.codeRequired) page.append(el("p", "Accepting the new identity can send waiting messages."));
+  else if (c.codeMismatch) page.append(el("p", c.changed ? "Their identity changed. Sending is paused." : "The code did not match. Sending is paused."));
+  if (!c.cannotCheck && !verifying) {
+    const input = contactField("Contact text");
+    input.value = pastedContact;
+    pastedContact = "";
+    page.append(form("Check contact", c.changed && !c.codeRequired ? "Check and accept new identity" : "Check code",
+      () => void act({ action: "checkContact", ...key, text: input.value }),
+      el("p", "Ask for their contact text and paste it here."), input));
+  }
+  if (c.changed && c.safety && !c.codeRequired && !c.codeMismatch && !c.checked)
+    page.append(button("Accept new identity", () => void act({ action: "acceptIdentity", ...key })));
+  if (!c.changed && c.safety && !c.codeMismatch) {
+    if (c.verified && !c.checked && !c.marketName) {
+      const compared = el("div", "", "compare");
+      compared.append(el("h2", "Verified safety number"), el("strong", c.safety));
+      page.append(compared);
+    } else if (!c.checked) page.append(comparison(c));
+  }
   const label = field("Local name","text",false);
   label.maxLength = 64;
   label.placeholder = "Only on this computer";
   label.value = c.label ?? "";
-  const local = form("Local name","Save name", () => void act({action:"label", ...key, label:label.value.trim()}),label);
-  // The saved name stands on top. The bar above already says that these are the contact details.
-  details.append(el("h2",personName(c)),el("span", c.account,"account"), encryptionNotice(),
-    ...(c.checked && c.contactName && c.contactName !== c.name ? [el("strong", c.contactName)] : []),
-    el("p", c.checked && !c.codeMismatch ? "Checked with the contact code." : c.marketName ? "Named by a seller in Market." : "Not checked yet."));
-  if (c.renamed) details.append(el("p", "Now calls itself " + c.renamed + ", not checked."));
-  if (c.cannotCheck) details.append(el("p", "This version of Messages cannot check contacts. Update AgenC and try again."));
-  if (c.changed && !c.codeRequired) details.append(el("p", "Accepting the new identity can send waiting messages."));
-  else if (c.codeMismatch) details.append(el("p", "The code did not match. Sending is paused."));
-  if (!c.cannotCheck && !verifying) {
-    const input = contactField("Contact text");
-    const verify = form("Check contact", c.changed && !c.codeRequired ? "Check and accept new identity" : "Check code",
-      () => void act({ action: "checkContact", ...key, text: input.value }),
-      el("p", "Ask for their contact text and paste it here."), input);
-    details.append(verify);
-  }
-  if (c.changed && c.safety && !c.codeRequired && !c.codeMismatch && !c.checked)
-    details.append(button("Accept new identity", () => void act({ action: "acceptIdentity", ...key })));
-  if (!c.changed && c.safety && !c.codeMismatch) {
-    if (c.verified && !c.checked && !c.marketName) details.append(el("p", "Verified safety number"), el("strong", c.safety));
-    else if (!c.checked) details.append(comparison(c));
-  }
-  details.append(local, blockControl(c), button("Back", back));
-  pane.append(details);
+  const end = el("div", "", "contact-end");
+  end.append(encryptionNotice(),blockControl(c));
+  page.append(form("Local name","Save name", () => void act({action:"label", ...key, label:label.value.trim()}),label),end);
+  pane.append(page);
   return () => {};
 }
 // In words only what the person has to know or do. A line that waits or left has its mark, and these words for screen readers.
@@ -1249,8 +1367,8 @@ function sameLine(a: Line, b: Line) {
 }
 // One to three emoji alone stand larger. The "v" flag knows whole emoji, with skin tones, flags and joined ones.
 const onlyEmoji = new RegExp("^\\p{RGI_Emoji}{1,3}$", "v");
-type Drawn = { node: HTMLElement; line: Line; change(next: Line): void };
-function showLine(m: Line, contact: Person): Drawn {
+type Drawn = { node: HTMLElement; line: Line; change(next: Line, signedOut?: boolean): void };
+function showLine(m: Line, contact: Person, signedOut?: boolean): Drawn {
   const node = el("article", "", m.state === "notice" ? "notice" : m.mine ? "mine" : "");
   // Seen, the side of the chat says who wrote. App notices have their own colour.
   if (!m.mine && m.state === "received") node.append(el("small", "From " + personName(contact), "visually-hidden"));
@@ -1264,11 +1382,11 @@ function showLine(m: Line, contact: Person): Drawn {
   stamp.append(word, clock, ...(m.mine && m.state !== "notice" ? [mark] : []), spoken);
   bubble.append(stamp);
   node.append(bubble);
-  const drawn: Drawn = { node, line: m, change(next) {
+  const drawn: Drawn = { node, line: m, change(next, signedOut) {
     const before = states[drawn.line.state].mark, state = states[next.state], time = new Date(next.time);
     // Words that go leave their place empty, so that nothing in the bubble moves.
     if (word.textContent) word.style.minWidth = word.getBoundingClientRect().width + "px";
-    word.textContent = state.shown ?? "";
+    word.textContent = signedOut && next.state === "queued" ? "Not sent" : state.shown ?? "";
     word.className = next.state;
     clock.textContent = Number.isFinite(+time) ? time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
     spoken.textContent = state.spoken ?? "";
@@ -1295,7 +1413,7 @@ function showLine(m: Line, contact: Person): Drawn {
     }
     drawn.line = next;
   } };
-  drawn.change(m);
+  drawn.change(m, signedOut);
   return drawn;
 }
 /** Puts the wanted nodes in place and leaves those alone that already stand there. */
@@ -1522,8 +1640,8 @@ function composer(c: Thread, pane: HTMLElement, whisper: HTMLButtonElement) {
   hint.className = "visually-hidden";
   footer.append(area, capsule, submit, indicator);
   pane.append(footer, hint);
-  return (thread: Thread, online: boolean) => {
-    const closed = !!thread.request || !thread.safety || thread.changed || !!thread.codeMismatch;
+  return (thread: Thread, online: boolean, signedOut = false) => {
+    const closed = signedOut || !!thread.request || !thread.safety || thread.changed || !!thread.codeMismatch;
     // A check of the other device only holds back the sending. It lasts a moment
     // in every new conversation, and whoever is writing then keeps the field.
     held = thread.checkingDevice && !closed;
@@ -1536,13 +1654,14 @@ function composer(c: Thread, pane: HTMLElement, whisper: HTMLButtonElement) {
     repaint();
     hint.textContent = online ? "Enter to send · Shift+Enter for a new line" :
       "Enter to queue on this device. Messages sends it once connected.";
-    hint.hidden = input.disabled || !!quietReconnect;
+    hint.hidden = input.disabled || (!!quietReconnect && !keepOnline);
   };
 }
 
 function comparison(c: Thread) {
     const compare = el("div", "", "compare");
     compare.append(
+      el("h2", "Safety number"),
       el("p", "Compare this entire safety number with the other person in a separate trusted channel."),
       el("strong", c.safety),
     );
@@ -1575,7 +1694,7 @@ function comparison(c: Thread) {
     return compare;
 }
 
-function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof contacts>) {
+function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof contacts>, signedOut = false) {
   const header = el("header","","chat-title");
   const safety = c.changed || c.codeMismatch ? "Identity changed" :
     c.verified && c.safety && !c.marketName ? "Encrypted · Verified contact" : "Encrypted · Not compared yet";
@@ -1595,11 +1714,13 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
     tool("Lock Messages","lock",lock),tool("Conversations","panel",toggleList,"toggle-list"));
   root.append(header);
   syncListToggle();
-  if (c.changed) {
-    const changed = el("p", "Identity changed. Sending is paused. Check with your contact separately.", "warning");
-    changed.setAttribute("role", "alert");
-    pane.append(changed);
-  } else if (!c.safety) pane.append(el("p", "Waiting for a safety number."));
+  const identity = c.changed ? el("p", "Identity changed. Sending is paused. Check with your contact separately.", "warning") :
+    !c.safety ? el("p", "Waiting for a safety number.") : undefined;
+  if (c.changed && identity) {
+    identity.setAttribute("role", "alert");
+    identity.append(button("Contact details", showDetails));
+  }
+  if (identity) pane.append(identity);
   const warning = el("div", "", "warning");
   warning.setAttribute("role", "status");
   const lines = el("section", "", "lines");
@@ -1630,19 +1751,32 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
   };
   pane.append(warning, lines, jumpPlace, message, read);
   const overflow = el("small");
-  if (c.request) {
-    const actions = el("div","","request");
-    const key = {chat:c.chat,account:c.account};
-    actions.append(el("span", c.account, "account"), el("p","AgenC never asks for passwords or recovery codes in Messages."), overflow,
-      button("Answer",() => void act({action:"answer",...key}),"accent"),
-      blockControl(c));
-    pane.append(actions);
+  if (c.request && !signedOut) {
+    // A question like the ones in a chat with an agent, in the place and the shape of the text box that follows the yes.
+    const ask = el("section","","request");
+    const head = el("h2","","request-head");
+    head.id = "request-title";
+    ask.setAttribute("aria-labelledby",head.id);
+    head.append(avatarOf(c),el("span",personName(c),"display-name"),el("span","wants to chat"));
+    const known = !!c.checked && !c.codeMismatch;
+    const foot = el("div","","request-foot");
+    const answers = el("div","","request-answers");
+    answers.append(blockControl(c),button("Accept",() => void act({action:"answer",chat:c.chat,account:c.account})));
+    if (!known) {
+      head.append(el("small","Not checked yet"));
+      foot.append(button("Check contact",showDetails));
+    }
+    foot.append(answers);
+    // A name can look like the one of somebody else. The account can not.
+    ask.append(head,el("span",c.account,"account"),el("p","Accept to write back. They can't see that you read this."),
+      el("p","AgenC never asks for passwords or recovery codes in Messages."),overflow,foot);
+    pane.append(ask);
   }
   if (c.marketName) pane.append(el("p", marketNotice(c.marketName), "warning"));
   const updateComposer = c.request ? undefined : composer(c, pane, whisper);
   history.className = "retention";
   // One line in the box says what it keeps, or for now what the connection is doing. Nothing stands around the box.
-  (pane.querySelector("footer") ?? pane).append(connectionNotice(false), status, history);
+  (pane.querySelector("footer") ?? pane).append(connectionNotice(false), status, ...(c.request ? [] : [history]));
   let reading: number | null = null;
   // The line the wait runs for, and one that was looked at long enough while the host was still busy.
   let waiting: number | null = null, looked: number | null = null;
@@ -1751,19 +1885,28 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
     const thread = view.current!;
     overflow.hidden = !thread.trimmed;
     overflow.textContent = thread.trimmed ? "More messages were not kept." : "";
-    if (previous?.stopped !== thread.stopped || previous?.checkingDevice !== thread.checkingDevice ||
+    const accessChanged = signedOut !== !!view.signedOut;
+    signedOut = !!view.signedOut;
+    details.disabled = signedOut;
+    if (identity) identity.hidden = signedOut;
+    if (accessChanged) paintConnection?.();
+    if (signedOut) {
+      window.clearTimeout(notice);
+      warning.hidden = false;
+      if (!previous || accessChanged) warning.textContent = "This computer is signed out. You can read here, but not write.";
+    } else if (accessChanged || previous?.stopped !== thread.stopped || previous?.checkingDevice !== thread.checkingDevice ||
         previous?.codeMismatch !== thread.codeMismatch) {
       const mismatch = !!thread.codeMismatch && !thread.closedForIdentity;
-      warning.textContent = mismatch ? "The code did not match. Sending is paused." : thread.stopped;
+      warning.textContent = thread.changed ? "" : mismatch ? "The code did not match. Sending is paused." : thread.stopped;
       if (!thread.checkingDevice) {
         window.clearTimeout(notice);
-        warning.hidden = !thread.stopped;
+        warning.hidden = thread.changed || !thread.stopped;
         // The way back is a page further on.
-        if (thread.codeMismatch) warning.append(button("Contact details", showDetails));
+        if (thread.codeMismatch && !thread.changed) warning.append(button("Contact details", showDetails));
       } else {
         warning.append(button("Check again", reload));
         // Most checks are over in a moment. Only one that lasts says so.
-        if (!previous?.checkingDevice) {
+        if (accessChanged || !previous?.checkingDevice) {
           warning.hidden = true;
           notice = window.setTimeout(() => { warning.hidden = false; }, 3000);
         }
@@ -1780,7 +1923,7 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
       }
     }
     const wasWaiting = previous?.checkingDevice && document.activeElement === lines;
-    updateComposer?.(thread, view.online);
+    updateComposer?.(thread, view.online, signedOut);
     if (wasWaiting && editor && !editor.input.disabled && document.hasFocus() &&
         document.visibilityState === "visible" && !root.querySelector("dialog[open]")) editor.input.focus();
     history.textContent = historyNames[view.history] + (thread.unread > 40 ? " · First 40 unread" : "");
@@ -1788,14 +1931,14 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
     else if (thread.unread > 40 && previous?.readThrough !== through) following = false;
     const older = thread.older?.length ?? 0;
     // Online, a line waits only for the one before it, so it is on its way. Its words are for when there is no connection.
-    const connected = view.online || !!quietReconnect;
+    const connected = !signedOut && (view.online || !!quietReconnect);
     const all = [...thread.older ?? [], ...thread.lines].map((line): Line =>
       connected && line.state === "queued" ? { ...line, state: "sending" } : line);
     const head = thread.earlier ? showOlder : thread.earlier === false ? full : undefined;
     // After midnight "Today" is yesterday.
     const today = new Date().toDateString();
     let news = false;
-    const changedLines = !previous || today !== drawnOn || head !== above || prior.length !== all.length ||
+    const changedLines = accessChanged || !previous || today !== drawnOn || head !== above || prior.length !== all.length ||
       all.some((line, i) => !sameLine(line, prior[i]));
     if (changedLines) {
       const top = lines.scrollTop;
@@ -1817,10 +1960,10 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
       drawn = all.map((line, i) => {
         const old = known.get(line.id);
         if (old && sameWords(old.line, line)) {
-          if (!sameLine(old.line, line)) old.change(line);
+          if (!sameLine(old.line, line) || (accessChanged && line.state === "queued")) old.change(line, signedOut);
           return old;
         }
-        const x = showLine(line, thread);
+        const x = showLine(line, thread, signedOut);
         if (!line.mine) news = true;
         if (previous && following && i >= older && !old) {
           x.node.setAttribute("data-arrived","");
@@ -1904,11 +2047,13 @@ function render(moveFocus = false) {
   root.className = inbox.state;
   if (inbox.state === "locked") return welcome(inbox);
   if (inbox.state === "enroll") return welcome({state:"locked",mode:"new"});
+  if (inbox.signedOut && choosing === "contact") choosing = verifying = false;
   const c = inbox.current;
   const pane = el("div", "", "pane");
   const inThread = !!c && !choosing;
-  if (!inThread) endQuietReconnect();
-  else if (!settingsRequested) privacyNote = "";
+  if (!inThread) {
+    if (!keepOnline) endQuietReconnect();
+  } else if (!settingsRequested) privacyNote = "";
   const newChat = !c || choosing === "new" || choosing === "settings";
   if (inThread && window.matchMedia?.("(max-width:680px)").matches) collapsed = true;
   // The list stays as it is while a seller's conversation opens.
@@ -1939,7 +2084,7 @@ function render(moveFocus = false) {
   const restored = el("p", "Relay restored. Some messages may be missing.", "warning");
   restored.setAttribute("role", "alert");
   pane.append(restored);
-  const updatePane = c && !choosing ? conversation(c, pane, sidebar) : settings(inbox, pane, sidebar.own);
+  const updatePane = c && !choosing ? conversation(c, pane, sidebar, inbox.signedOut) : settings(inbox, pane, sidebar.own);
   if (!newChat) {
     if (!inThread) pane.append(status, message);
     sidebar.own.hidden = true;
@@ -1994,10 +2139,14 @@ async function openSeller() {
 api.subscribe((kind, account) => {
   if (typeof kind === "object") {
     if ("connection" in kind) {
-      if (kind.connection !== "connecting") endQuietReconnect();
-      else if (connection !== "connecting" && inbox.state === "open" && inbox.current && inbox.online && !choosing) {
+      if (kind.connection !== "connecting" || (keepOnline && !kind.online)) endQuietReconnect();
+      else if (connection !== "connecting" && inbox.state === "open" && inbox.online && (kind.online || (inbox.current && !choosing))) {
+        // Main already has a stream for ARC. Keep the whole page steady,
+        // including snapshots that arrive before ARC is online again.
+        keepOnline = kind.online === true;
         quietReconnect = setTimeout(() => {
-          quietReconnect = undefined;
+          if (keepOnline && inbox.state === "open") inbox = { ...inbox, online:false };
+          endQuietReconnect();
           paintConnection?.();
           if (inbox.state === "open") updateOpen?.(inbox);
         }, 10_000);
@@ -2005,7 +2154,7 @@ api.subscribe((kind, account) => {
       connection = kind.connection;
       disconnected = connection === "direct" ? kind.online === false : connection !== "ready";
       clearPrivateNotice();
-      if (inbox.state === "open" && disconnected && inbox.online) {
+      if (inbox.state === "open" && disconnected && !keepOnline && inbox.online) {
         inbox = { ...inbox, online:false };
         updateOpen?.(inbox);
       }
@@ -2051,16 +2200,17 @@ api.subscribe((kind, account) => {
     // has never been submitted, in memory. An explicit Lock already reset it.
     const pending = current && inbox.state === "open" && draft && !editor?.input.readOnly &&
       !current.changed && !current.closedForIdentity && !current.codeMismatch && !current.request
-      ? { owner: inbox.account, peer: current.account, chat: current.chat, safety: current.safety, text: draft } : undefined;
+      ? { owner: inbox.account, peer: current.account, chat: current.chat, safety: current.safety, text: draft } : heldDraft;
     const unanswered = privacyNote === wait;
-    reset();
+    reset(inbox.state === "locked" && inbox.mode === "saved" ? inbox : undefined);
     heldDraft = pending;
     // Messages opens again by itself. The settings then show what the server has.
     if (unanswered) {
       settingsRequested = true;
       privacyNote = unchanged;
     }
-    if (interrupted) message.textContent = "The session ended. Check your conversation before sending again.";
+    if (interrupted && message.textContent !== signInHidden)
+      message.textContent = "The session ended. Check your conversation before sending again.";
   } else if (inbox.state === "locked" && inbox.mode === "saved" && !loading) {
     void act({action:"start"},true);
   } else reload();

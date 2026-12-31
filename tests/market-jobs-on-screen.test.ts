@@ -85,6 +85,54 @@ it("reads a job at once when another screen asks for it", async () => {
   expect(about(await show(jobs, () => ({ ok: true, result: { job: jobs[2] } }), "job_2"))).toEqual(["job_2"]);
 });
 
+it("keeps the contest page during a slow refresh and drops decisions the new row no longer offers", async () => {
+  const row = { ...deliveredJob(), kind: "request", result: null, canApprove: false, canRefund: false, previewTruncated: true,
+    terms: { contest: { maxEntries: 2, releaseAt: Math.floor(Date.now() / 1000) + 60 }, reviewWindowSecs: 86400, deadline: null } } as JobView;
+  const entry = { id: "one", hash: "a", worker: "worker", recipient: "recipient", dataHex: "", text: "The first poem.",
+    uri: null, status: "submitted", submittedAt: 1_800_000_000 };
+  const quote = { id: "first", action: "winner", entryId: entry.id, proof: entry.hash, prize: row.price, networkFee: row.price,
+    recordCost: row.price, payer: "payer", recipient: entry.recipient, expiresAt: Date.now() + 60_000 };
+  const full = { ...row, previewTruncated: false, contestEntries: [entry], contestQuote: quote };
+  const next = Promise.withResolvers<unknown>();
+  const read = () => ({ ok: true, result: { job: full } });
+  await show([row], read);
+  await move(rows()[0]!, true);
+  await wait(150);
+  const field = dom.document.querySelector("textarea")!;
+  expect(field).toBeDefined();
+  expect(buttonNamed(dom, "Confirm and pay winner")).toBeDefined();
+  const update = { ...row, updatedAt: row.updatedAt + 1 };
+  await show([update], () => next.promise);
+  await wait(35_000);
+  expect(dom.document.body.textContent).toContain(entry.text);
+  expect(dom.document.body.textContent).not.toContain("reading all of this job");
+  expect(dom.document.querySelector("textarea") === field).toBe(true);
+  expect(buttonNamed(dom, "Pay this winner")?.hasAttribute("disabled")).toBe(false);
+  expect(buttonNamed(dom, "Confirm and pay winner")).toBeUndefined();
+  const second = { ...entry, id: "two", hash: "b", text: "The second poem." };
+  await act(async () => next.resolve({ ok: true, result: { job: { ...update, previewTruncated: false, contestEntries: [second] } } }));
+  expect(dom.document.body.textContent).not.toContain(entry.text);
+  expect(dom.document.body.textContent).toContain(second.text);
+  // Sometimes the list itself contained the last complete page.
+  await show([{ ...full, contestEntries: [entry, second], updatedAt: row.updatedAt + 2 } as JobView], read);
+  await wait(150);
+  const failed = Promise.withResolvers<unknown>();
+  const receipt = { action: "reject" as const, quoteId: "reject", entryId: entry.id, signature: "sent", transfers: [] };
+  await show([{ ...row, updatedAt: row.updatedAt + 3, contestReceipt: receipt }], () => failed.promise);
+  expect(dom.document.body.textContent).toContain(entry.text);
+  expect(dom.document.querySelectorAll("textarea")).toHaveLength(1);
+  await wait(26_000);
+  expect(buttonNamed(dom, "Pay this winner")).toBeUndefined();
+  expect(buttonNamed(dom, "Reject this entry")).toBeUndefined();
+  await show([{ ...row, updatedAt: row.updatedAt + 4, status: "paid", contestReleaseOpen: true }], () => failed.promise);
+  expect(dom.document.body.textContent).toContain(second.text);
+  expect(buttonNamed(dom, "Release this share")).toBeUndefined();
+  await act(async () => failed.resolve({ ok: false, error: { code: "NETWORK", message: "Offline." } }));
+  expect(dom.document.body.textContent).toContain(second.text);
+  expect(buttonNamed(dom, "Reject this entry")).toBeUndefined();
+  expect(buttonNamed(dom, "Try again")).toBeDefined();
+});
+
 it("shows Cancel from the first moment, says that it reads the figures, and frees it only with them", async () => {
   const job: JobView = { ...deliveredJob(), status: "waiting", statusText: "Waiting for the provider to start.", canApprove: false, result: null, autoApproveAt: null };
   const whole = { ...job, refundQuote: "The full price comes back." };
@@ -102,6 +150,19 @@ it("shows Cancel from the first moment, says that it reads the figures, and free
   await act(async () => answer({ ok: true, result: { job: whole } }));
   expect(cancel().hasAttribute("disabled")).toBe(false);
   expect(dom.document.body.textContent).not.toContain("reading what comes back");
+});
+
+it("reads no review for a cancelled job but keeps the history of a refunded delivery", async () => {
+  const returned: JobView = { ...deliveredJob(), status: "refunded", canApprove: false, canRefund: false, autoApproveAt: null };
+  const open = async (job: JobView) => {
+    const calls = await show([job], () => { throw Error("Unexpected read"); });
+    await act(async () => { rows()[0]!.querySelector("button")!.dispatchEvent(new MiniEvent("click")); });
+    return calls;
+  };
+  const cancelled = await open({ ...returned, id: "cancelled", result: null });
+  expect(rows()[0]!.textContent).toContain("cancelled");
+  expect(cancelled).toEqual([]);
+  expect(await open(returned)).toContain("jobs.reviewRecord " + returned.id);
 });
 
 it("keeps Cancel on the card while the wallet cannot read the job, and frees it with the next row", async () => {
@@ -131,4 +192,37 @@ it("keeps Cancel on the card while the wallet cannot read the job, and frees it 
   await wait(1_000);
   expect(cancel()).toBeFalsy();
   expect(dom.document.body.textContent).not.toContain("could not be read");
+});
+
+it("keeps the review of a refunded delivery that cannot be fetched now", async () => {
+  const job: JobView = { ...deliveredJob(), status: "refunded", statusText: "Your price was refunded.", result: null,
+    deliveryUnread: "unreachable", canApprove: false, canRefund: false, autoApproveAt: null };
+  await show([job], () => { throw Error("unexpected call"); });
+  const note = "The wrong document was delivered.";
+  dom.window.agenc.marketCall = async () => ({ ok: true, result: { termsAvailable: true, historyAvailable: true, quote: null,
+    entries: [{ action: "reject", at: Date.now(), note, hash: "print", signature: "done", fee: job.price, rent: null, deadline: null, attachments: [] }] } }) as never;
+  expect(rows()[0].textContent).not.toContain("cancelled");
+  await act(async () => { rows()[0].querySelector("button")!.dispatchEvent(new MiniEvent("click")); });
+  await wait(1_000);
+  expect(rows()[0].textContent).toContain(note);
+});
+
+it.each([["winner", "Winner ·"], ["release", "Share released ·"], ["reject", "Rejected ·"]] as const)(
+  "says what the receipt of a decision (%s) says while the entries cannot be read again", async (action, words) => {
+  const entry = { id: "one", hash: "a", worker: "worker", recipient: "recipient", dataHex: "", text: "A short poem.",
+    uri: null, status: "submitted", submittedAt: 1_800_000_000 } as const;
+  const base = { ...deliveredJob(), kind: "request", result: null, canApprove: false, canRefund: false, autoApproveAt: null, previewTruncated: true,
+    terms: { contest: { maxEntries: 2, releaseAt: Math.floor(Date.now() / 1000) + 60 }, reviewWindowSecs: 86_400, deadline: null } } as JobView;
+  await show([base], () => ({ ok: true, result: { job: { ...base, previewTruncated: false, contestEntries: [entry, { ...entry, id: "two" }] } } }));
+  await move(rows()[0], true);
+  await wait(150);
+  expect(rows()[0].textContent.split("Submitted ·")).toHaveLength(3);
+  await show([{ ...base, updatedAt: base.updatedAt + 1, status: action === "winner" ? "paid" : base.status,
+    contestReceipt: { action, entryId: entry.id, proof: entry.hash, quoteId: "q", signature: "payment", transfers: [] } } as JobView],
+    () => ({ ok: false, error: { code: "NETWORK", message: "Offline." } }));
+  await wait(1_000);
+  const text = rows()[0].textContent;
+  expect(text).toContain(entry.text);
+  expect(text.split(words)).toHaveLength(2);
+  expect(text.split("Submitted ·")).toHaveLength(2);
 });

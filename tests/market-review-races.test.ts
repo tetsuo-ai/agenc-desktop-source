@@ -251,6 +251,68 @@ it("takes no yes for the next delivery in the moment the list moves", async () =
   expect(await pay(12_700)).toEqual(["first", "second"]);
 });
 
+it("keeps Change request through every review page and refuses a press only when the pay button moves", async () => {
+  const { MarketJobs } = await import("../src/renderer/src/components/market/MarketJobs.js");
+  const job = deliveredJob();
+  const quote = { id: "second", submissionCount: 2, deliveryHash: job.result!.hash, actions: ["reject"], fee: job.price, canPay: true };
+  const change = { action: "change", signature: "sent", at: Date.now(), hash: "h", note: "Fix the title.",
+    attachments: [], deadline: null, fee: job.price };
+  const history = Promise.withResolvers<void>(), last = Promise.withResolvers<void>();
+  const paid: string[] = [];
+  let reads = 0;
+  dom.window.agenc = { timeline: true, marketCall: async (method: string, params: { termsOnly?: boolean; before?: string; quoteId: string }) => {
+    if (method === "jobs.approve") { paid.push(params.quoteId); return { ok: true, result: null }; }
+    if (method !== "jobs.reviewRecord") throw Error(method);
+    if (params.termsOnly) reads++;
+    else if (reads === 2) await (params.before ? last : history).promise;
+    const more = reads === 2 && !params.termsOnly && !params.before;
+    return { ok: true, result: { quote: { ...quote, id: "terms-" + reads }, termsAvailable: true, historyAvailable: !params.termsOnly,
+      entries: params.termsOnly || more ? [] : [change], ...(more && { continuation: "older" }), resubmitBy: null } };
+  } };
+  const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+  const changedDeadline = Date.now() + 60_000;
+  const draw = (n: number) => act(async () => root.render(createElement(MarketJobs, {
+    data: { overview: { agents: [] }, buying: [{ ...job, updatedAt: job.updatedAt + n,
+      ...(n >= 2 && { autoApproveAt: changedDeadline }) }], working: [] } as never,
+    role: "buying", onRole() {}, focusJobId: null, onFocused() {}, onFindSomeone() {}, refresh() {},
+  })));
+  const details = () => dom.document.querySelectorAll("details").find(el => el.hasAttribute("data-market-review-details"));
+  const press = () => act(async () => {
+    dom.document.querySelectorAll("button").find(b => b.textContent.startsWith("Approve and pay"))!.dispatchEvent(new MiniEvent("click"));
+  });
+  // The mini DOM has no layout. Model a reflow above the button, then an unchanged refresh.
+  let top = 300;
+  const rect = MiniElement.prototype.getBoundingClientRect;
+  vi.spyOn(MiniElement.prototype, "getBoundingClientRect").mockImplementation(function (this: MiniElement) {
+    return { ...rect.call(this), top: this.textContent.startsWith("Approve and pay") ? top : 0 };
+  });
+  await draw(0);
+  const opened = details()!;
+  opened.open = true;
+  clock.mockReturnValue(12_000);
+  await draw(1);
+  expect(reads).toBe(2);
+  expect.soft(details() === opened).toBe(true);
+  await act(async () => history.resolve());
+  expect.soft(details() === opened).toBe(true);
+  await act(async () => last.resolve());
+  expect.soft(details()?.open).toBe(true);
+  top = 180;
+  await draw(2);
+  // A new deadline retires the costs but is still the same delivery.
+  expect(details() === opened).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(reads).toBe(3);
+  clock.mockReturnValue(12_699);
+  await press();
+  expect(paid).toEqual([]);
+  expect(dom.document.body.textContent).toContain("Ready in a moment");
+  clock.mockReturnValue(12_700);
+  await draw(3);
+  await press();
+  expect(paid).toEqual(["terms-4"]);
+});
+
 async function reviewCosts() {
   const { MarketJobs } = await import("../src/renderer/src/components/market/MarketJobs.js");
   const job = { ...deliveredJob(), id: "costs" };

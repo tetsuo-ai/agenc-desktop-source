@@ -23,7 +23,8 @@ export function useRoutineNotifications(enabled: boolean, onOpenSession: (routin
         seen.current.add(run.id);
         if (seen.current.size > 500) seen.current.delete(seen.current.values().next().value!);
         if (!enabled || !routine.notifyOnCompletion || document.hasFocus() || typeof Notification === "undefined") return;
-        const notification = new Notification("AgenC · Routines", { body: `${routine.name}: ${run.status === "completed" ? "finished" : run.status}.` });
+        const body = run.status === "completed" ? "Routine finished." : run.status === "failed" ? "Routine failed." : "Routine interrupted.";
+        const notification = new Notification("AgenC · Routines", { body });
         if (run.sessionId) notification.onclick = () => { window.focus(); void callback.current(routine, run).catch(() => {}); notification.close(); };
         }).catch(() => { /* Deletion or disconnect cannot become a false completion. */ });
       } while (alive && dirty.has(event.id));

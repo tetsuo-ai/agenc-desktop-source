@@ -99,8 +99,10 @@ beforeAll(async () => {
         state.quoteId = "review_q2"; state.updatedAt = 2; state.hash = "cd".repeat(32);
         draw();
         await wait(() => payable() && !costShown());
-        const shot = await pay(state);
-        return shot;
+        // The lines about the new delivery have just moved the button. This press was meant for the one before.
+        button("Approve and pay").click();
+        await new Promise(r => setTimeout(r, 750));
+        return { early: state.approve, ...await pay(state) };
       });
       // rt8-a 4: the same delivery is read again (the job changed, a quiet re-read) and its review quote
       // renewed. The five stars stay picked, their cost is read again and the approval pays them.
@@ -222,7 +224,7 @@ it("does not pay for stars chosen before a decision form was opened and put away
 });
 
 it("does not carry stars over to a new delivery's review quote", () => {
-  expect(result.newDelivery).toEqual({ pressed: "No rating", costShown: false, approve: { jobId: "job_1", quoteId: "review_q2" } });
+  expect(result.newDelivery).toEqual({ early: null, pressed: "No rating", costShown: false, approve: { jobId: "job_1", quoteId: "review_q2" } });
 });
 
 it("keeps the stars picked when the same delivery's review quote is renewed (rt8-a 4)", () => {

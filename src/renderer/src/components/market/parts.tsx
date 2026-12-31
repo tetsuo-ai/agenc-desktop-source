@@ -26,7 +26,7 @@ import { ApprovalText } from "../approvalText.js";
 import { durationWords } from "./plainWords.js";
 import { isWebAddress, webAddressesIn } from "./webAddress.js";
 import { offerUnpriced } from "./offerUnpriced.js";
-import { briefReviewNote, IF_NEEDED_LABEL, POST_LIMIT_WORDS, requiredFileSettlementNote, unpricedNote } from "./chatCardWords.js";
+import { briefReviewNote, hireAddresses, IF_NEEDED_LABEL, POST_LIMIT_WORDS, requiredFileSettlementNote, unpricedNote } from "./chatCardWords.js";
 import { CREATOR_RENT_LABEL, CREATOR_STAKE_LABEL, DEPOSIT_LABEL, FIRST_RECORD_LABEL, RENT_LABEL } from "./approvalSplit.js";
 
 export { focusOnLoss, useFocusBack };
@@ -527,7 +527,9 @@ export function JobQuoteDetails({ approval, compact = false }: { approval: Appro
           ...(ifNeeded ? [{ label: IF_NEEDED_LABEL, amount: ifNeeded }] : []),
         ]}
       />
-      {(!approval.price.mint || hire || usdc) && <SolDetails rows={approval.price.mint ? [] : [["Together", neededNow]]}>
+      {(!approval.price.mint || service || hire || usdc) && <SolDetails rows={approval.price.mint ? [] : [["Together", neededNow]]}>
+        {hireAddresses({ service }).map(({ label, value }) =>
+          <p key={label}>{label} <bdi dir="ltr" className="market-id market-delivery-address">{value}</bdi></p>)}
         {hire && <HirePayout quote={hire} />}
         {usdc && <p>The deposit comes back once nobody has USDC left to collect from this job.</p>}
       </SolDetails>}
@@ -577,9 +579,9 @@ let lastCardAnswer: { card: object | null; at: number } = { card: null, at: -Inf
  * click as a slow answer lands, would then say yes to the next, different payment. So a card takes an
  * answer only once it has been on screen for a moment (`settled`, its buttons are off until then), and
  * not within that moment of another card's answer (`take` says no and nothing is sent). For a card in a
- * list only the moment counts in which the list last moved (`movedAt`).
+ * list count only actual movement of the list or of this card's button.
  */
-export function useCardGuard(movedAt?: { readonly current: number }): { readonly settled: boolean; readonly take: () => boolean; readonly answered: () => void; readonly held: boolean } {
+export function useCardGuard(movedAt?: { readonly current: number }, buttonMovedAt?: { readonly current: number }): { readonly settled: boolean; readonly take: () => boolean; readonly answered: () => void; readonly held: boolean } {
   const card = useRef<object>({}).current;
   const shownAt = useRef(Number.POSITIVE_INFINITY);
   const [settled, setSettled] = useState(false);
@@ -603,11 +605,11 @@ export function useCardGuard(movedAt?: { readonly current: number }): { readonly
       if (left > 0) hold(left);
       return left > 0;
     };
-    if (movedAt) return !tooSoon(movedAt.current);
+    if (movedAt) return !tooSoon(Math.max(movedAt.current, buttonMovedAt?.current ?? -Infinity));
     if (tooSoon(shownAt.current) || (lastCardAnswer.card !== card && tooSoon(lastCardAnswer.at))) return false;
     lastCardAnswer = { card, at: now };
     return true;
-  }, [card, hold, movedAt]);
+  }, [card, hold, movedAt, buttonMovedAt]);
   const answered = useCallback((): void => { lastCardAnswer = { card, at: performance.now() }; }, [card]);
   return { settled, take, answered, held };
 }

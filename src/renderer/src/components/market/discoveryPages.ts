@@ -23,10 +23,13 @@ export function withRead(service: ServiceView, ...views: readonly ServiceView[])
   return { ...service, ...(seller && recordOf(seller)), ...(words && wordsOf(words)) };
 }
 
-/** An answer read under an open row: it only fills in what that row still lacks, so nothing moves under its form. */
-export function fillServiceRow(shown: readonly ServiceView[], fresh: readonly ServiceView[], listing: string) {
+/** Background reads begun under a form only fill gaps. An earlier read can still bring a new price. */
+export function fillServiceRow(shown: readonly ServiceView[], fresh: readonly ServiceView[], listing: string, fillOnly: boolean) {
   const read = fresh.find((row) => row.listing === listing);
-  return shown.map((row) => (read && row.listing === listing ? withRead(row, row, read) : row));
+  return shown.map(row => {
+    if (!read || row.listing !== listing) return row;
+    return fillOnly ? withRead(row, row, read) : withRead(read, read, row);
+  });
 }
 
 /** Reconcile this snapshot's eligible rows with the positions already on screen. */

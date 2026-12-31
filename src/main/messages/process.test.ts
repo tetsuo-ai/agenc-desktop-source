@@ -482,3 +482,99 @@ it.each([true, false])("rechecks direct permission before the first pipe write (
   expect(p.writes).toEqual([]);
   expect(p.child.kill).toHaveBeenCalledOnce();
 });
+
+it("allows a quiet change only with no call or receipt outstanding, even after a late chat list",async()=>{
+  const now = vi.spyOn(performance,"now").mockReturnValue(1_000_000);
+  const p = await helper(false,"onion:127.0.0.1:4141");
+  const s = await p.ready();
+  try {
+    expect(s.idle).toBe(false);
+    const list = s.call("chats");
+    p.reply({id:1,result:[{waiting:0}]});
+    await list;
+    expect(s.idle).toBe(true);
+    const call = s.call("change_account_setting");
+    expect(s.idle).toBe(false);
+    p.reply({id:2,result:null});
+    await call;
+    expect(s.idle).toBe(true);
+    const stale = s.call("chats"), send = s.call("send");
+    p.reply({id:4,result:{message:1}});
+    p.reply({id:3,result:[{waiting:0}]});
+    await Promise.all([send,stale]);
+    expect(s.idle).toBe(false);
+    now.mockReturnValue(1_020_000);
+    for (const [id,waiting] of [[5,1],[6,0]]) {
+      const current = s.call("chats");
+      p.reply({id,result:[{waiting:0},{waiting}]});
+      await current;
+      expect(s.idle).toBe(!waiting);
+    }
+    s.ask!();
+    expect(s.idle).toBe(false);
+    p.reply({id:7,result:[]});
+    expect(s.idle).toBe(true);
+    expect(p.writes).toHaveLength(8);
+  } finally { p.abort.abort(); now.mockRestore(); }
+  expect(s.idle).toBe(false);
+});
+
+it("waits for a pause of twenty seconds in the conversation before a quiet change, whoever wrote last",async()=>{
+  let at = 1_000_000;
+  const now = vi.spyOn(performance,"now").mockImplementation(()=>at);
+  const p = await helper(false,"onion:127.0.0.1:4141");
+  const s = await p.ready();
+  let id = 0;
+  const list = async () => {
+    const call = s.call("chats");
+    p.reply({id:++id,result:[{waiting:0}]});
+    await call;
+  };
+  try {
+    await list();
+    expect(s.idle).toBe(true);
+    p.reply({event:"message",chat:1});
+    expect(s.idle).toBe(false);
+    at += 19_999;
+    expect(s.idle).toBe(false);
+    at++;
+    expect(s.idle).toBe(true);
+    // Its receipt is there at once, and the conversation still goes on.
+    const send = s.call("send");
+    p.reply({id:++id,result:{message:1}});
+    await send;
+    await list();
+    expect(s.idle).toBe(false);
+    at += 19_999;
+    expect(s.idle).toBe(false);
+    at++;
+    expect(s.idle).toBe(true);
+    // Other news of the server is no line.
+    p.reply({event:"person"});
+    expect(s.idle).toBe(true);
+  } finally { p.abort.abort(); now.mockRestore(); }
+});
+
+it("reports a permanent login refusal from events and answers, ignoring stale status reads", async () => {
+  const report = setup.report = vi.fn();
+  const p = await helper(), s = await p.ready();
+  const error = { code:"LOGIN_REFUSED", retry:"never", detail:"this device was removed from the account, or the account is suspended", text:"The relay refused the login." };
+  const off = { status:"off", error };
+  const old = s.call("status");
+  p.reply({event:"status", ...off});
+  p.reply({id:1, result:{status:"online",has_chats:true}});
+  await old;
+  expect(s.authenticated).toBe(false);
+  const read = s.call("status");
+  p.reply({id:2, result:off});
+  await read;
+  for (const row of [{status:"connecting",error}, {status:"off"}, {status:"off",error:{...error,retry:"later"}}])
+    p.reply({event:"status", ...row});
+  const late = s.call("status");
+  p.reply({event:"status",status:"online",has_chats:true});
+  p.reply({id:3,result:off});
+  await late;
+  expect(s.authenticated).toBe(true);
+  p.abort.abort();
+  expect(report.mock.calls.flat()).toEqual(["signedOut","signedOut","waiting","waiting","waiting","online"]);
+});

@@ -178,6 +178,25 @@ describe("the seller's record in the hire form (0.1.35)", () => {
     await market.unmount();
   }, 60_000);
 
+  it("keeps the form open if a read started before Hire was pressed returns without that row", async () => {
+    const { market, state, box, ask } = await openHire();
+    state.takes = 5_000;
+    state.list = rows => rows.filter(row => row.listing !== HAIKU);
+    market.reset();
+    await market.advance(EVERY - 1_000);
+    expect(market.calls()["market.find"]).toBe(1);
+    await market.press("Hire", LIST);
+    const draft = box();
+    await ask("A haiku about the sea");
+    await market.advance(6_000);
+    expect(market.dom.document.querySelector(".market-hire-form")?.querySelector("textarea") === draft).toBe(true);
+    expect(draft.value).toBe("A haiku about the sea");
+    await market.press("Close", LIST);
+    await market.advance(EVERY + state.takes);
+    expect(market.textOf(LIST)).not.toContain("Haiku Writer");
+    await market.unmount();
+  }, 60_000);
+
   it("is not taken away by a list read that was under way when the row was opened, which still brings its new price", async () => {
     const { market, state } = await openHire();
     state.takes = 5_000;

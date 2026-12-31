@@ -14,7 +14,7 @@ export type Peer = {
   accepted?: boolean; blocked?: boolean; keepThrough?: number; historyChat?: number; historyUnread?: number;
   readByPerson?: Record<number, number>;
   // The pin alone is a requirement, never proof that the comparison finished.
-  contactCode?: string; codeMismatch?: boolean;
+  contactCode?: string; codeMismatch?: boolean; replacing?: string;
   contactName?: string; marketName?: string; pendingMarket?: true;
   trimmed?: boolean; label?: string; syncContact?: boolean;
 };
@@ -36,6 +36,8 @@ export type Identity = {
   contactsOnly?: true;
   listingCheck?: ListingCheck;
   locked: boolean;
+  /** Once a Mac can ask, a temporary lockout must not turn Lock into one click. */
+  requireTouchID?: true;
   peers: Record<string, Peer>;
   agentUsage?: AgentUsage;
   marketStarts?: { day: number; used: number };
@@ -50,6 +52,7 @@ function valid(state: RecordV1, setup: Setup) {
     typeof state.local !== "string" || state.local.length < 12 ||
     typeof state.password !== "string" || typeof state.name !== "string" ||
     typeof state.locked !== "boolean" || typeof state.discoverable !== "boolean" ||
+    (state.requireTouchID !== undefined && state.requireTouchID !== true) ||
     (state.created !== undefined && state.created !== true) ||
     (state.listed !== undefined && typeof state.listed !== "boolean") ||
     (state.contactsOnly !== undefined && state.contactsOnly !== true) ||
@@ -72,6 +75,7 @@ function valid(state: RecordV1, setup: Setup) {
       (p.marketName !== undefined && (!p.contactCode || !nickname(p.marketName))) ||
       (p.pendingMarket !== undefined && (p.pendingMarket !== true || !p.contactCode || p.contactName || p.marketName)) ||
       (p.codeMismatch !== undefined && typeof p.codeMismatch !== "boolean") ||
+      (p.replacing !== undefined && (!validCode(p.replacing) || !p.codeMismatch)) ||
       (p.label !== undefined && typeof p.label !== "string") ||
       (p.keepThrough !== undefined && (!Number.isSafeInteger(p.keepThrough) || p.keepThrough < 0)) ||
       (p.historyChat !== undefined && (!Number.isSafeInteger(p.historyChat) || p.historyChat < 0)) ||
@@ -101,10 +105,14 @@ export class Vault {
   private readonly path: string;
   private readonly pending: string;
   private readonly confirmed: string;
+  private readonly removing: string;
+  private readonly removed: string;
   constructor(private readonly setup: Setup) {
     this.path = join(setup.home, "desktop.sealed");
     this.pending = join(setup.home, ".deleting");
     this.confirmed = join(setup.home, ".deleted");
+    this.removing = join(setup.home, ".removing");
+    this.removed = join(setup.home, ".removed");
   }
   exists() { return existsSync(this.path); }
   profile() { return existsSync(join(this.setup.home, "inbox", "key")); }
@@ -162,22 +170,25 @@ export class Vault {
   // A rename records the relay's acknowledgement before any profile files go.
   // Recovery after that point needs neither the keychain nor a working profile.
   deletion() {
-    for (const path of [this.confirmed, this.pending]) {
+    // A crash between begin and confirm must never turn local removal into a relay request.
+    for (const path of [this.removed, this.removing, this.confirmed, this.pending]) {
       const file = lstatSync(path, { throwIfNoEntry: false });
       if (!file) continue;
       this.checkHome();
       if (!file.isFile() || file.uid !== process.getuid?.() || file.mode & 0o077 ||
           file.nlink !== 1 || file.size !== 0) throw invalid();
+      if (path === this.removed) return "removed";
+      if (path === this.removing) return "removing";
       return path === this.confirmed ? "confirmed" : "pending";
     }
   }
-  beginDeletion() {
+  beginDeletion(local = false) {
     this.checkHome();
     const stage = this.deletion();
     // Asked again after an answer that never came.
-    if (stage === "pending") return;
+    if (!local && stage === "pending") return;
     if (stage) throw invalid();
-    const file = openSync(this.pending, "wx", 0o600);
+    const file = openSync(local ? this.removing : this.pending, "wx", 0o600);
     try { fsyncSync(file); } finally { closeSync(file); }
     this.syncHome();
   }
@@ -188,11 +199,14 @@ export class Vault {
   }
   confirmDeletion() {
     this.checkHome();
-    renameSync(this.pending, this.confirmed);
+    if (this.deletion() === "removing") renameSync(this.removing, this.removed);
+    else renameSync(this.pending, this.confirmed);
     this.syncHome();
   }
   finishDeletion() {
-    if (this.deletion() !== "confirmed") throw invalid();
+    const stage = this.deletion();
+    if (stage !== "confirmed" && stage !== "removed") throw invalid();
+    const marker = stage === "removed" ? this.removed : this.confirmed;
     // This directory belongs exclusively to this relay's one Messages profile.
     // Include interrupted writes and any files ARC left beside the profile.
     const home = this.setup.home;
@@ -200,10 +214,10 @@ export class Vault {
     rmSync(this.path, { force: true });
     for (const name of readdirSync(home)) {
       const path = join(home, name);
-      if (path !== this.confirmed) rmSync(path, { recursive: true, force: true });
+      if (path !== marker) rmSync(path, { recursive: true, force: true });
     }
     this.syncHome();
-    unlinkSync(this.confirmed);
+    unlinkSync(marker);
     this.syncHome();
   }
 }

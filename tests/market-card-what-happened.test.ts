@@ -97,6 +97,56 @@ it.each(["starting", "waiting"] as const)("keeps the warning on a hire that nobo
   expect(f.box.querySelector(".market-steps")).toBeNull();
 });
 
+/** How often the eye reads these words on a page: what only a screen reader hears does not count. */
+const seenTimes = (box: MiniElement, words: string) => {
+  const count = (text: string) => text.split(words).length - 1;
+  return count(box.textContent) - [...box.querySelectorAll(".market-sr")].reduce((sum, node) => sum + count(node.textContent), 0);
+};
+
+/** The list of jobs with one job of the buyer, closed. */
+async function list(job: JobView) {
+  const { MarketJobs } = await import("../src/renderer/src/components/market/MarketJobs.js");
+  dom.window.agenc = { ...dom.window.agenc as object, timeline: true, windowVisible: () => true,
+    marketCall: async (method: string) => ({ ok: true, result: method === "jobs.get" ? { job }
+      : { entries: [], quote: null, draft: null, resubmitBy: null, termsAvailable: true, historyAvailable: true } }) };
+  return mount(createElement(MarketJobs, {
+    data: { overview: { network: "sandbox", main: { address: "buyer", balanceKnown: true, balance: { lamports: "10000000", usdCents: 0 } }, agents: [] },
+      working: [], buying: [job] } as never,
+    role: "buying", onRole() {}, focusJobId: null, onFocused() {}, onFindSomeone() {}, refresh() {},
+  }));
+}
+
+it("says once, in full and in its own column why a job did not start, and opening it is the check", async () => {
+  const why = "The marketplace refused the request. A SOL fee may apply. Check the job and balances before retrying.";
+  const job = bought("failed", { publicationVerified: false, statusText: why, error: why });
+  await hire(job);
+  const { failedSubmissions } = await import("../src/renderer/src/marketSubmissions.js");
+  const box = await list(job);
+  expect(box.querySelector(".market-job-failure")!.textContent).toBe(why);
+  expect(seenTimes(box, why)).toBe(1);
+  expect(box.textContent).not.toContain("Check job");
+  expect(failedSubmissions([job])).toHaveLength(1);
+  await click(box.querySelector(".market-job-row")!);
+  expect(failedSubmissions([job])).toHaveLength(0);
+  expect(box.querySelector(".market-job-panel")).not.toBeNull();
+});
+
+it("puts the way to check a hire without a confirmation under its words, and keeps both until somebody asks for the check", async () => {
+  const job = bought("waiting", { publicationVerified: false });
+  await hire(job);
+  const { failedSubmissions } = await import("../src/renderer/src/marketSubmissions.js");
+  const box = await list(job);
+  expect(box.querySelector(".market-job-failure")!.textContent).toBe(MISSING);
+  expect(box.querySelector(".market-job-check")!.textContent).toBe("Check job");
+  expect(seenTimes(box, MISSING)).toBe(1);
+  await click(box.querySelector(".market-job-row")!);
+  expect(failedSubmissions([job])).toHaveLength(1);
+  await click(box.querySelector(".market-job-check")!);
+  expect(failedSubmissions([job])).toHaveLength(0);
+  expect(box.querySelector(".market-job-check")).toBeNull();
+  expect(box.querySelector(".market-job-panel")).not.toBeNull();
+});
+
 const DAY = 86_400_000;
 const entry = (action: "reject" | "dispute", days: number) => ({ action, signature: action, hash: action, fee: null, rent: null,
   bond: action === "dispute" ? usdc("600000") : null, at: Date.now(), deadline: Date.now() + days * DAY, note: null, attachments: [] });

@@ -90,6 +90,12 @@ export class Conversations implements ConversationControls {
   constructor(private readonly policy: MessageGrantPolicy | undefined,
       private readonly getShell: () => BrowserWindow | null) {}
 
+  get busy() {
+    if (this.running.size) return true;
+    for (const {sessionId,agent} of this.grants.values()) if (this.policy?.turn?.(sessionId,agent)) return true;
+    return false;
+  }
+
   begin(id: string, controller: AbortController, pin?: MessageIdentity) {
     let finish!: () => void;
     const done = new Promise<void>(resolve => { finish = resolve; });

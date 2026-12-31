@@ -379,11 +379,12 @@ it.each([false, true])("shows the amount at confirmation during a 25 s transacti
   state.job = paid;
   await answer(paid, line);
   await emit();
+  let kept = "527px";
   const check = () => {
     expect(dom.document.querySelector(".market-job-row")).toBe(card);
     expect(row()).toContain("Paid");
     expect(row()).toContain("3.00 USDC");
-    expect.soft(place.style.minHeight).toBe("527px");
+    expect.soft(place.style.minHeight).toBe(kept);
     expect.soft(place.style.overflowY).toBeFalsy();
     expect(text()).not.toMatch(/Paying…|Approve and pay/);
     expect.soft(shown.data?.activity.slice(0, state.activity!.length)).toEqual(state.activity);
@@ -405,6 +406,11 @@ it.each([false, true])("shows the amount at confirmation during a 25 s transacti
   await answer(state.job);
   await advance(1);
   expect(text()).toContain("View the receipt");
+  check();
+  // The receipt was the last thing the card had to say. The space under it closes without a scroll or a press.
+  await advance(400);
+  kept = "";
+  check();
   // The next regular list has the same payment but omits its payout split.
   const { operatorPayment, ...preview } = state.job;
   state.job = preview;

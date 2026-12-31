@@ -21,6 +21,15 @@ function amount(value: Money) {
 
 type EntryView = ContestEntry & CheckedDeliveryFiles & Pick<JobResult, "file"> & Pick<JobView, "deliveryUnread">;
 
+/** The receipt of a decision can be here before the new list of entries, or without it. */
+function decided(entry: EntryView, receipt: ContestReceipt | null | undefined): EntryView {
+  if (entry.status !== "submitted" || receipt?.entryId !== entry.id || (receipt.proof && receipt.proof !== entry.hash)) return entry;
+  if (receipt.action === "winner") return { ...entry, status: "winner" };
+  if (receipt.action === "release") return { ...entry, status: "released" };
+  if (receipt.action === "reject") return { ...entry, status: "rejected", reason: receipt.reason ?? entry.reason };
+  return entry;
+}
+
 function incomplete(entry: EntryView, acceptance: readonly string[] | undefined, full?: JobResult) {
   if (entry.deliveryUnread || entry.fileCheckUnavailable) return true;
   if (entry.missingRequiredFiles) return entry.missingRequiredFiles.length > 0;
@@ -46,7 +55,7 @@ function Entry({ entry, jobId, acceptance, live, release, busy, draft, names, fu
   const opens = !!uri && isWebAddress(uri);
   const files = full?.files ?? entry.files ?? [];
   const read = useAction(() => {});
-  const pending = entry.status === "submitted";
+  const pending = live > 0 && entry.status === "submitted";
   return <li className="market-job-panel">
     <h4 tabIndex={-1} ref={heading}>{outcomes[entry.status]} · {whenWords(entry.submittedAt * 1000)}</h4>
     {/* rt12-a 3: the entrant in words, its addresses behind Details. */}
@@ -123,16 +132,25 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
   const [result, setResult] = useState("");
   const [page, setPage] = useState<{ entries: ContestEntry[]; next: string | null } | null>(null);
   const [receipts, setReceipts] = useState<{ receipts: ContestReceipt[]; next: string | null } | null>(null);
-  const entries: EntryView[] = page?.entries ?? job.contestEntries ?? [];
+  const entries = (page?.entries ?? job.contestEntries ?? []).map(entry => decided(entry, job.contestReceipt));
   const next = page ? page.next : job.contestNext;
   const draftAction = (choice: ContestAction, entryId = "", reason?: string) => {
     void action.run(() => marketCall("jobs.quoteContest", { jobId: job.id, entryId, action: choice, ...(reason && { reason }) }), entryId);
   };
-  const live = entries.filter(e => e.status === "submitted").length;
+  const now = useNow(1000);
+  const release = job.contestReleaseOpen ?? job.contestQuote?.action === "release";
+  const selectionEnds = (job.terms?.contest?.releaseAt ?? Infinity) * 1000;
+  const receipt = job.contestReceipt;
+  const deciding = !["paid", "refunded", "failed", "declined", "cancelled"].includes(job.status) &&
+    receipt?.action !== "winner" && receipt?.action !== "cancel" && (release || now < selectionEnds);
+  // A receipt can arrive in the list before the new page of entries.
+  const live = deciding ? entries.filter(e => e.status === "submitted" && e.id !== receipt?.entryId).length : 0;
   // The entry ID is the wallet's commitment to this claim and submission, including a repeated entry.
   const [opened, setOpened] = useState(new Map<string, JobResult>());
   const key = (entry: ContestEntry) => JSON.stringify([job.id, entry.id, entry.hash]);
-  const quote = job.contestQuote;
+  const offered = job.contestQuote;
+  const quote = offered && (offered.action === "winner" || offered.action === "reject" || offered.action === "release") &&
+    (!deciding || offered.entryId === receipt?.entryId || release !== (offered.action === "release")) ? undefined : offered;
   const funds = useFundingScope(action, payers.find(p => p.address === quote?.payer),
     quote && add(quote.networkFee, quote.recordCost));
   const payout = quote?.action === "winner" || quote?.action === "release";
@@ -159,8 +177,8 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
     quote?.expiresAt, facts, blocked, shown?.text, shown?.files, shown?.file]);
   const current = useCurrentQuote(decision);
   const who = (address: string): string => contestPartyWords(address, names, { treasury: quote?.treasury, entrant: quote?.recipient });
-  const now = useNow(1000);
   const draft = (entry: ContestEntry, choice: ContestAction, reason?: string) => {
+    if (!release && Date.now() >= selectionEnds) return;
     draftAction(choice, entry.id, reason);
   };
   return <section aria-label="Contest submissions" className="market-contest">
@@ -170,11 +188,12 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
       changes ? changes + " Check the new terms before confirming." : labels[quote.action] + ". Review the quote.")} />
     {held && <p role="status">Market cannot check a required file without a name. Payment is paused. This opens again when the update is finished.</p>}
     {entries.length === 0 && <p>No submissions on this page.</p>}
-    {live > 0 && <p>{job.contestReleaseOpen ? "Selection ended. Only equal shares of the remaining prize can be released. You can no longer reject entries or cancel." :
+    {live > 0 && <p>{release ? "Selection ended. Only equal shares of the remaining prize can be released. You can no longer reject entries or cancel." :
       `Choose a winner before ${whenWords(job.terms!.contest!.releaseAt * 1000)}. For that, reject every other entry first. Reject incomplete entries in any case: whoever is left after that time shares the prize. If you choose before the delivery deadline, agents that are still working lose their deposit.`}</p>}
     <ul>{entries.map(entry => <Entry key={key(entry)} entry={entry} held={held} review={entry === selected ? review : undefined}
-      full={opened.get(key(entry))} show={result => setOpened(old => new Map(old).set(key(entry), result))} jobId={job.id} acceptance={job.previewTruncated ? undefined : job.acceptance} live={live}
-      release={job.contestReleaseOpen === true} busy={action.busy} draft={draft} names={names} />)}</ul>
+      full={opened.get(key(entry))} show={result => setOpened(old => new Map(old).set(key(entry), result))} jobId={job.id} acceptance={job.previewTruncated ? undefined : job.acceptance}
+      live={entry.id === receipt?.entryId ? 0 : live}
+      release={release} busy={action.busy} draft={draft} names={names} />)}</ul>
     {(entries.some(e => e.fileCheckUnavailable) || action.error?.startsWith("The store did not respond.")) &&
       <button type="button" className="market-link" ref={focusOnLoss(heading)} disabled={action.busy}
         onClick={() => void action.run(async () => {
@@ -226,7 +245,7 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
           onClick={() => !blocked && void action.run(async () => {
             setResult("");
             const proof = payout ? await shownDelivery(job.id, quote, shown!, quote.entryId) : {};
-            if (!current() || quote.expiresAt <= Date.now()) {
+            if (!current() || quote.expiresAt <= Date.now() || ((quote.action === "winner" || quote.action === "reject") && Date.now() >= selectionEnds)) {
               throw new Error("The entry or quote changed. Review it again.");
             }
             await marketCall("jobs.decideContest", { jobId: job.id, quoteId: quote.id, approve: true, ...proof,

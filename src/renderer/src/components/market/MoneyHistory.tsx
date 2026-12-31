@@ -127,6 +127,18 @@ function paymentLines(rows: readonly ReceiptRow[], payout: readonly Leg[], job: 
   }), ...payout.map(leg => said(leg))];
 }
 
+/** What the price of a job becomes when it is over. Deposits and bonds are money of their own. */
+const FROM_THE_PRICE = new Set(["reward", "refund", "marketplace fee", "operator fee", "referrer fee"]);
+
+/** Who got what is known with the payment, the step that put the price aside is read from the chain some seconds later. Its line comes from
+ *  the price until then, so that nothing moves when that receipt arrives. Only where everything paid out adds up to exactly that price. */
+function putAside(rows: readonly ReceiptRow[], payout: readonly Leg[], job: JobView): { label: string; amount: Money }[] {
+  const legs = [...rows.flatMap(row => row.failed ? [] : row.usdcMovements ?? []), ...payout];
+  if (job.role !== "buying" || rows.some(row => row.kind === "job funding") || legs.some(leg => leg.kind === "funding")) return [];
+  const paid = legs.reduce((sum, leg) => sum + (FROM_THE_PRICE.has(leg.kind) ? usdcUnits(leg.amount) ?? 0n : 0n), 0n);
+  return paid > 0n && usdcUnits(job.price) === paid ? [{ label: "Put aside for this job", amount: job.price }] : [];
+}
+
 /** The wallet names credits after every refund in USDC. The receipt tells one that is back from one that waits as a credit. */
 export function refundIsBack(job: JobView & { usdcReceipts?: ReceiptRow[] }): boolean {
   const own = (job.usdcReceipts ?? []).flatMap(row => row.failed ? [] : (row.usdcMovements ?? []).filter(leg => leg.recipient === row.account));
@@ -144,7 +156,7 @@ export function JobReceipt({ job, own, children }: {
   const indexed = rows.some(row => row.usdcMovements?.some(leg => leg.kind === "reward"));
   const payout = indexed ? [] : job.usdcPayout ?? [];
   if (!rows.length && !payout.length) return <>{children}</>;
-  const lines = paymentLines(rows, payout, job, own);
+  const lines = [...putAside(rows, payout, job), ...paymentLines(rows, payout, job, own)];
   return <section aria-label="Payments" style={{ overflowWrap: "anywhere" }}>
     <h4>Payments</h4>
     {lines.length > 0 && <dl className="market-costs">{lines.map(({ label, amount }, index) =>

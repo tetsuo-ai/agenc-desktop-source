@@ -21,10 +21,7 @@ it("keeps the inquiry account, the seller's sign and the replies together in the
   const { createMockMarket } = await import("../../devMockMarket.js");
   dom.window.agenc = { ...createMockMarket(), timeline: true };
   Object.assign(dom.document, { compatMode: "CSS1Compat" });
-  vi.stubGlobal("getComputedStyle", (node: Element) => {
-    Object.assign(node, { offsetTop: 0, offsetLeft: 0 });
-    return { width: "200px", height: "64px" };
-  });
+  vi.stubGlobal("getComputedStyle", () => ({ width: "200px", height: "64px" }));
   const { createRoot } = await import("react-dom/client");
   const { MarketHire } = await import("./MarketHire.js");
   const { document } = dom;

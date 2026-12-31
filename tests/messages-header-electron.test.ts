@@ -32,7 +32,7 @@ it("keeps the chat and window tools on one row with either sidebar position", as
           for (const collapsed of [false,true,false]) {
             if (collapsed) root.dataset.navigation = "show";
             else delete root.dataset.navigation;
-            const tools = [".title-person",".chat-title .tool",".toggle-list"];
+            const tools = [".title-person",".chat-title .tool:not([hidden])",".toggle-list"];
             if (collapsed) tools.unshift("#show-sidebar");
             if (platform === "linux") tools.push("#minimize","#close");
             let right = collapsed && platform === "mac" ? 81 / zoom : 0;

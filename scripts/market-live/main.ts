@@ -151,6 +151,8 @@ void app.whenReady().then(async () => {
     };
     const clickText = async (text: string, scope = "body"): Promise<void> => {
       // A card that just appeared, or the next one after an answer, takes no answer for a moment (useCardGuard).
+      // Neither does Approve and pay within 0.7 seconds after it moved on the page (usePayMovement).
+      if (text.startsWith("Approve and pay")) await wait(900);
       let ok = false;
       for (let attempt = 0; attempt < 200 && !ok; attempt += 1) {
         if (attempt > 0) await wait(100);

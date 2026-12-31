@@ -319,6 +319,36 @@ it("keeps the ID visible above Copy contact and reports the result in Message se
   expect(ui.calls.filter(call => call.action === "copy")).toHaveLength(2);
 });
 
+it("shows on the page of a new conversation what to give to others, right below what to paste, and copies it with one press", async () => {
+  const ui = await mount(open(null, true, { ownName: "nora_3012" }));
+  const give = get("Copy your contact"), shown = () => give.children[0].textContent;
+  expect(shown()).toBe("agenc:nora_3012:…");
+  const names = forms()[0].children.map(child => child.className);
+  expect(names.indexOf("setup-field own-contact")).toBeGreaterThan(names.indexOf("setup-field"));
+  expect(names.indexOf("setup-field own-contact")).toBe(names.indexOf("setup-submit") - 1);
+  give.click();
+  expect(ui.calls.at(-1)).toEqual({ action: "copy" });
+  await ui.reply(open(null, true, { ownName: "nora_3012", notice: "Contact copied." }));
+  expect(shown()).toBe("Contact copied.");
+  await vi.advanceTimersByTimeAsync(2600);
+  expect(shown()).toBe("agenc:nora_3012:…");
+  // Nothing was copied: the page says why, and the row says nothing else.
+  give.click();
+  await ui.reply({ ok: false, error: "Unlock Messages first." });
+  expect(get("Unlock Messages first.")).toBeTruthy();
+  expect(shown()).toBe("agenc:nora_3012:…");
+});
+
+it("has the row of the own contact before the server confirmed the name, and then the name in the same place", async () => {
+  const ui = await mount(open(null));
+  const give = get("Copy your contact");
+  expect(give.children[0].textContent).toBe("Copy your contact");
+  ui.notify("changed");
+  await ui.reply(open(null, true, { ownName: "nora_3012" }));
+  expect(get("Copy your contact")).toBe(give);
+  expect(give.children[0].textContent).toBe("agenc:nora_3012:…");
+});
+
 it.each(["New conversation", "Account and privacy"])("keeps Copy contact on the connection line in %s", async page => {
   const ui = await mount(open(null));
   if (page === "New conversation") get("Message settings").click();
@@ -553,31 +583,124 @@ it("retains the selected history if a username is already taken", async () => {
 
 it("checks existing state instead of repeating an uncertain signup", async () => {
   const ui = await mount({ok:true,inbox:{state:"locked",mode:"saved",notice:"Check this profile."}});
+  expect(get("Unlock on this computer to reconnect and receive message notifications.")).toBeTruthy();
   expect(get("error").textContent).toBe("Check this profile.");
   forms()[0].submit();
   expect(ui.calls).toEqual([{action:"resume"}]);
   await ui.reply(open(null));
   expect(get("Name or account ID")).toBeTruthy();
 });
+
+const macUnlock = "Unlock with Touch ID or your Mac’s password to reconnect and receive message notifications.";
+
+it.each(["restart", "Lock"])("shows the Mac unlock instructions after %s and offers another try after cancellation", async how => {
+  const saved = { ok: true, inbox: { state: "locked", mode: "saved", touchID: true } } as const;
+  const ui = await mount(how === "restart" ? saved : open(first, true, { touchID: true }));
+  if (how === "Lock") {
+    get("Lock").click();
+    expect(root.className).toBe("locked");
+    const words = get(macUnlock), button = get("Unlock Messages");
+    ui.notify("lock");
+    expect(get("Unlock Messages")).toBe(button);
+    await ui.reply(saved);
+    expect(get(macUnlock)).toBe(words);
+    expect(get("Unlock Messages")).toBe(button);
+  }
+  expect(get(macUnlock)).toBeTruthy();
+  forms()[0].submit();
+  forms()[0].submit();
+  expect(ui.calls.filter(request => request.action === "resume")).toHaveLength(1);
+  await ui.reply({ ok: false, error: "Messages stayed locked." });
+  expect(get("error").textContent).toBe("Messages stayed locked.");
+  expect(get("Unlock Messages").disabled).toBe(false);
+  forms()[0].submit();
+  await ui.reply(open());
+  expect(get("Message").isConnected).toBe(true);
+});
+
+it.each(["same", "unsaved", "new capability"])("keeps the first Unlock button unless the Mac instructions change (%s)", async why => {
+  const ui = await mount(open(first, true, { touchID: false }));
+  get("Lock").click();
+  const plain = "Unlock on this computer to reconnect and receive message notifications.";
+  const words = get(plain), button = get("Unlock Messages");
+  ui.notify("lock");
+  const notice = why === "unsaved" ? "Locked for this session. Could not save the lock for next start." : "";
+  await ui.reply({ ok: true, inbox: { state: "locked", mode: "saved", touchID: why === "new capability", notice } });
+  if (why === "new capability") expect(get(macUnlock)).toBeTruthy();
+  else {
+    expect(get(plain)).toBe(words);
+    expect(get("Unlock Messages")).toBe(button);
+  }
+  expect(get("error").textContent).toBe(notice);
+});
+
+it.each(["settings", "new conversation"])("keeps the sign-in notice beside the button in %s after focus returns", async where => {
+  const view = open(null, true, { managed: true, canReveal: true });
+  const ui = await mount(view);
+  if (where === "settings") ui.notify("settings");
+  else get("Message settings").click();
+  await ui.reply(view);
+  const button = get("Show my sign-in for another computer");
+  button.click();
+  ui.event("focus");
+  await ui.reply({ ok: false, error: "Sign-in code stayed hidden." });
+  await ui.reply(view);
+  expect(get("error").textContent).toBe("Sign-in code stayed hidden.");
+  expect(get("account-settings").contains(get("error"))).toBe(true);
+  expect(root.getAttribute("aria-busy")).toBeUndefined();
+  button.click();
+  expect(ui.calls.filter(request => request.action === "reveal")).toHaveLength(2);
+});
+
+it("reports an interrupted reveal on the locked page and ignores the old reply", async () => {
+  const view = open(null, true, { managed: true, canReveal: true });
+  const ui = await mount(view);
+  ui.notify("settings");
+  await ui.reply(view);
+  get("Show my sign-in for another computer").click();
+  ui.notify("lock");
+  await ui.reply(view);
+  expect(root.className).toBe("locked");
+  expect(get("error").textContent).toBe("Sign-in code stayed hidden.");
+  ui.notify("changed");
+  await ui.reply({ ok: true, inbox: { state: "locked", mode: "saved" } });
+  expect(get("error").textContent).toBe("Sign-in code stayed hidden.");
+  expect(get("Unlock Messages").disabled).toBe(false);
+});
+
+it("keeps the sign-in notice when returning through the settings shortcut", async () => {
+  const view = open(null, true, { managed: true, canReveal: true });
+  const ui = await mount(view);
+  get("Message settings").click();
+  await ui.reply(view);
+  get("Show my sign-in for another computer").click();
+  ui.notify("settings");
+  await ui.reply({ ok: false, error: "Sign-in code stayed hidden." });
+  await ui.reply(view);
+  expect(get("error").textContent).toBe("Sign-in code stayed hidden.");
+  get("Show my sign-in for another computer").click();
+  expect(ui.calls.at(-1)).toEqual({ action: "reveal" });
+});
+
 it("shows a first-message warning and no editor until the request is answered", async () => {
   const stranger = {...first, verified:false, name:"river", request:true};
   const ui = await mount(open(stranger));
   expect(root.all().some(e=>e.tag==="textarea")).toBe(false);
   expect(get("AgenC never asks for passwords or recovery codes in Messages.")).toBeTruthy();
-  get("Answer").click();
+  get("Accept").click();
   expect(ui.calls).toEqual([{action:"answer",chat:first.chat,account:first.account}]);
   await ui.reply(open({...stranger,request:false}));
   expect(get("Message").disabled).toBe(false);
   expect(get("Encrypted · Not compared yet")).toBeTruthy();
 });
 
-it("keeps the words typed to somebody who writes first, and gives them back after Answer", async () => {
+it("keeps the words typed to somebody who writes first, and gives them back after Accept", async () => {
   const ui = await mount(open());
   get("Message").typeText("I wanted to ask you something");
   ui.notify("changed");
   await ui.reply(open({ ...first, request: true }));
   expect(root.all().some(e => e.tag === "textarea")).toBe(false);
-  get("Answer").click();
+  get("Accept").click();
   await ui.reply(open({ ...first, request: false }));
   expect(get("Message").value).toBe("I wanted to ask you something");
   // Nothing went out by itself, and nobody else gets these words.
@@ -589,7 +712,7 @@ it("keeps the words typed to somebody who writes first, and gives them back afte
   expect(get("Message").value).toBe("");
 });
 
-it("adds just one overflow note when the open request refreshes and removes it on Answer", async () => {
+it("adds just one overflow note when the open request refreshes and removes it on Accept", async () => {
   const guest = { ...first, verified:false, request:true };
   const ui = await mount(open(guest));
   const notices = () => root.all().filter(x => x.textContent === "More messages were not kept.");
@@ -599,7 +722,7 @@ it("adds just one overflow note when the open request refreshes and removes it o
     await ui.reply(open({ ...guest, trimmed:true }));
     expect(notices()).toHaveLength(1);
   }
-  get("Answer").click();
+  get("Accept").click();
   await ui.reply(open({ ...guest,request:false }));
   expect(notices()).toHaveLength(0);
 });
@@ -803,6 +926,8 @@ it("says that it is working while an account is deleted, and nothing after a ref
   await ui.reply({ ok: false, error: "The account was not deleted." });
   expect(working()).toHaveLength(0);
   expect(get("error").textContent).toBe("The account was not deleted.");
+  // Right at the button, not above the settings where it would push them down.
+  expect(get("account-settings").contains(get("error"))).toBe(true);
 });
 
 it("shows the deletion receipt after the helper locks the previous session", async () => {
@@ -1028,11 +1153,11 @@ it("waits for the focus refresh before opening the chosen conversation once", as
   await ui.reply(open(second));
 });
 
-it.each(["changed", "locked", "unfocused", "same"])("guards a pending Answer during a focus refresh (%s)", async mode => {
+it.each(["changed", "locked", "unfocused", "same"])("guards a pending Accept during a focus refresh (%s)", async mode => {
   const stranger = { ...first, verified: false, name: "test", request: true };
   const ui = await mount(open(stranger));
   ui.event("focus");
-  get("Answer").click();
+  get("Accept").click();
   if (mode === "locked") ui.notify("lock");
   if (mode === "unfocused") ui.focus(false);
   await ui.reply(open(mode === "changed" ? { ...stranger, safety: "other" } : stranger));
@@ -1082,7 +1207,7 @@ it("shows only a quiet fold until Other requests is opened, with the usual warni
   expect(f.calls).toEqual([{action:"show",chat:2}]);
   await f.reply(open(other,true,page));
   expect(get("AgenC never asks for passwords or recovery codes in Messages.")).toBeTruthy();
-  expect(get("Answer")).toBeTruthy();
+  expect(get("Accept")).toBeTruthy();
   get("Block").click();
   expect(f.calls.at(-1)).toEqual({action:"block",chat:2,account:second.account});
 });
@@ -2232,4 +2357,225 @@ it("shows Whisper in the header only where it can write", async () => {
   expect(f.top.hidden).toBe(false);
   await mount(open({ ...first, request: true }), { start: vi.fn(), transcribe: vi.fn(), cancel: vi.fn(), onInterrupt: () => () => {} } as never);
   expect(get("Whisper mode").hidden).toBe(true);
+});
+
+it.each(["thread","list"])("keeps every word and color in the %s during a two-second private exchange",async page=>{
+  const view = (online=true) => open(page === "thread" ? first : null,online);
+  const ui = await mount(view());
+  ui.notify({connection:"ready"});
+  const before = () => root.all().map(c=>[c.textContent,c.className,c.hidden,c.value]);
+  if (page === "thread") get("Message").typeText("last line");
+  const expected = before();
+  ui.notify({connection:"connecting",online:true});
+  expect(before()).toEqual(expected);
+  ui.notify("changed");
+  await ui.reply(view(false));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(before()).toEqual(expected);
+  if (page === "thread") {
+    get("Message").enter();
+    await ui.reply(view(false));
+    expect(ui.calls.filter(request=>request.action==="send")).toEqual([
+      {action:"send",account:first.account,chat:1,text:"last line"},
+    ]);
+  }
+  ui.notify({connection:"ready"});
+  ui.notify("changed");
+  await ui.reply(view());
+  await vi.advanceTimersByTimeAsync(10_001);
+  expect(get("Connected").className).toBe("online");
+  ui.notify({connection:"connecting",online:true});
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(get("connection-note").hidden).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(get("connection-note").hidden).toBe(false);
+  expect(get("Offline").className).toBe("");
+});
+
+it("does not paint an old offline snapshot after a planned reconnect, but shows a lost network at once",async()=>{
+  const ui = await mount(open());
+  ui.notify({connection:"ready"});
+  const label = get("Connected");
+  ui.notify({connection:"connecting",online:true});
+  ui.notify("changed");
+  await vi.advanceTimersByTimeAsync(2000);
+  ui.notify({connection:"ready"});
+  await ui.reply(open(first,false));
+  expect(label.textContent).toBe("Connected");
+  ui.notify({connection:"connecting",online:true});
+  ui.notify({connection:"offline"});
+  expect(label.textContent).toBe("Offline");
+  expect(get("connection-note").hidden).toBe(false);
+});
+
+it("offers Finish setup after a restore without an answer and does not ask for the code again", async () => {
+  const notice = "The chat server didn’t confirm this in time. Choose Finish setup to check and try again.";
+  const ui = await mount({ok:true,inbox:{state:"locked",mode:"recover",pendingName:"river_7",notice}});
+  const names = () => root.all().map(x => x.textContent);
+  expect(names()).toContain(notice);
+  expect(names()).not.toContain("Sign-in code");
+  expect(names()).not.toContain("Replace old identity and restore");
+  expect(names()).toContain("Finish setup");
+  forms()[0].submit();
+  expect(ui.calls).toEqual([{action:"resume"}]);
+  // The code did not fit. Now both fields are back, and the way back too.
+  await ui.reply({ok:true,inbox:{state:"locked",mode:"recover",notice:"Sign-in was refused. Check the name and code from your other computer."}});
+  for (const name of ["Sign-in code", "Replace old identity and restore", "Back"]) expect(names()).toContain(name);
+});
+
+it("keeps an unsent line through two sleeps before its chat is opened again", async () => {
+  const ui = await mount(open());
+  get("Message").typeText("conversation draft");
+  for (let i = 0; i < 2; i++) {
+    ui.notify("lock");
+    ui.notify("changed");
+    await ui.reply(open(null));
+  }
+  get(first.account).click();
+  await ui.reply(open());
+  expect(get("Message").value).toBe("conversation draft");
+});
+
+it("says Offline when the network goes away during a planned exchange of the connection", async () => {
+  const ui = await mount(open());
+  ui.notify({connection:"ready"});
+  const label = get("Connected");
+  ui.notify({connection:"connecting",online:true});
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(label.textContent).toBe("Connected");
+  ui.notify({connection:"connecting"});
+  expect(label.textContent).toBe("Offline");
+});
+
+const signedOut = { signedOut:true, managed:true, canReveal:true, ownName:"river" } as const;
+const removeHere = "Remove from this computer…";
+it("replaces New conversation on sign-out, leaving only history in Message settings", async () => {
+  const ui = await mount(open(null,true,{managed:true,canReveal:true}));
+  ui.notify("changed");
+  await ui.reply(open(null,false,signedOut));
+  expect(get("This computer is signed out")).toBeTruthy();
+  expect(get("The chat server no longer accepts this computer. That happens when you move your account to another one. Your messages stay here.")).toBeTruthy();
+  get("Message settings").click();
+  expect(ui.calls.map(c=>c.action)).toEqual(["show"]);
+  expect(root.all().some(n=>n.className === "address-choice")).toBe(false);
+  for (const label of ["Your contact","Name or account ID","Find account","Copy contact","Delete my account…",
+      "Who can write to you","Show my sign-in for another computer","Blocked contacts"])
+    expect(root.all().some(n=>n.textContent === label || n.attrs.get("aria-label") === label)).toBe(false);
+  expect(forms()).toHaveLength(1);
+  get("Local message history").value = "7";
+  forms()[0].submit();
+  expect(ui.calls.at(-1)).toEqual({action:"history",history:"7"});
+  await ui.reply(open(null,false,{...signedOut,history:"7"}));
+  get(removeHere).click();
+  expect(ui.calls.at(-1)).toEqual({action:"removeLocal",account:"a_" + "z".repeat(22)});
+  ui.notify("lock");
+  await ui.reply({ok:true,inbox:{state:"locked",mode:"new",notice:"Messages was removed from this computer."}});
+  expect(get("Set up Messages")).toBeTruthy();
+  expect(get("error").textContent).toBe("Messages was removed from this computer.");
+  expect(get("error").getAttribute("data-quiet")).toBe("");
+});
+
+it("pauses a signed out chat in place, keeping a draft and cancelling a waiting Enter", async () => {
+  const thread = {...first, lines:[{id:1,mine:true,text:"Earlier",state:"queued" as const,time:"2026-03-20T09:10:11Z"}]};
+  const ui = await mount(open(thread,false));
+  const box = get("Message"), line = get("Earlier");
+  box.typeText("Still here");
+  ui.notify("changed");
+  box.enter();
+  await ui.reply(open(thread,false,signedOut));
+  expect(get("This computer is signed out. You can read here, but not write.").className).toBe("warning");
+  expect(get("Not sent")).toBeTruthy();
+  expect(get("Earlier")).toBe(line);
+  expect(get("Message")).toBe(box);
+  expect(box).toMatchObject({disabled:true,placeholder:"Sending is paused",value:"Still here"});
+  box.enter();
+  get("New conversation").click();
+  // Cancel in the native question leaves this page as it is.
+  get(removeHere).click();
+  await ui.reply({ok:false,error:""});
+  expect(get(removeHere).disabled).toBeFalsy();
+  expect(get("error").textContent).toBe("");
+  get("Back").click();
+  expect(get("Message").value).toBe("Still here");
+  get(second.account).click();
+  await ui.reply(open(second,false,signedOut));
+  expect(get("Message").value).toBe("");
+  get(first.account).click();
+  await ui.reply(open(thread,false,signedOut));
+  expect(get("Message").value).toBe("Still here");
+  ui.notify("changed");
+  await ui.reply(open(thread));
+  expect(get("Message")).toMatchObject({disabled:false,value:"Still here"});
+  expect(ui.calls.map(c=>c.action)).toEqual(["show","removeLocal","show","show","show"]);
+});
+
+it("offers no way to accept or check a request on a signed out computer", async () => {
+  await mount(open({...first,request:true},false,signedOut));
+  expect(get("This computer is signed out. You can read here, but not write.")).toBeTruthy();
+  expect(root.all().some(n=>n.textContent === "Accept" || n.textContent === "Check contact")).toBe(false);
+});
+
+it.each([false, true])("shows one way to check a changed identity and returns to a clean editor (closed %s)", async closed => {
+  const ui = await mount(open());
+  const old = get("Message");
+  old.typeText("For the old contact");
+  ui.notify("changed");
+  const waiting = "Waiting for a safe connection to this contact.";
+  await ui.reply(open({ ...first, changed: true, verified: false, closedForIdentity: closed, codeMismatch: closed,
+    stopped: closed ? "This account does not match the contact code. Nothing was sent." : waiting }));
+  const warning = get("Identity changed. Sending is paused. Check with your contact separately.");
+  expect(root.all().some(n => n.textContent === waiting && !n.hidden)).toBe(false);
+  expect(root.all().filter(n => n.textContent === "Contact details")).toHaveLength(1);
+  expect(warning.contains(get("Contact details"))).toBe(true);
+  get("Contact details").click();
+  const field = get("Contact text");
+  field.typeText("agenc:river:" + "s".repeat(43));
+  forms().find(f => f.contains(field))!.submit();
+  await ui.reply(open({ ...first, checked: true, lines: [{ mine: true, state: "sent", id: 5, text: "My line", time: "2026-01-02T03:04:05Z" }] }));
+  expect(get("My line")).toBeTruthy();
+  expect(old.isConnected).toBe(false);
+  expect(get("Message").value).toBe("");
+  expect(get("Message").disabled).toBe(false);
+  expect(get("error").textContent).toBe("");
+  get("Details").click();
+  expect(get("Checked with the contact code.")).toBeTruthy();
+});
+
+it("goes from New conversation through Contact details to the same chat after a refused first check", async () => {
+  const ui = await mount(open(null));
+  const text = "agenc:river:" + "s".repeat(43);
+  get("Name or account ID").typeText(text);
+  forms()[0].submit();
+  await ui.reply({ ok: false, error: "This contact has a new identity. Check it in Contact details.", checkAccount: first.account });
+  get("Contact details").click();
+  expect(ui.calls.at(-1)).toEqual({ action: "show", chat: 1 });
+  await ui.reply(open({ ...first, closedForIdentity: true, codeMismatch: true, codeRequired: true,
+    stopped: "This account does not match the contact code. Nothing was sent." }));
+  // The text need not be pasted twice.
+  const field = get("Contact text");
+  expect(field.value).toBe(text);
+  forms().find(f => f.contains(field))!.submit();
+  expect(ui.calls.at(-1)).toEqual({ action: "checkContact", account: first.account, chat: 1, text });
+  await ui.reply(open({ ...checking, checked: true }));
+  expect(get("Send").disabled).toBe(true);
+  ui.notify("changed");
+  await ui.reply(open({ ...first, checked: true }));
+  get("Message").typeText("Hi again");
+  get("Send").click();
+  expect(sent(ui)).toEqual([{ action: "send", text: "Hi again", chat: 1, account: first.account }]);
+  await ui.reply(open({ ...first, checked: true }));
+  get("Details").click();
+  expect(get("Contact text").value).toBe("");
+});
+
+it("discards the previous draft when a paste first discovers the change", async () => {
+  const ui = await mount(open());
+  get("Message").typeText("Only for the previous identity");
+  get("Details").click();
+  const field = get("Contact text");
+  field.typeText("agenc:river:" + "s".repeat(43));
+  forms().find(f => f.contains(field))!.submit();
+  await ui.reply(open({ ...first, checked: true, reopened: true }));
+  expect(get("Message").value).toBe("");
+  expect(get("Message").disabled).toBe(false);
 });

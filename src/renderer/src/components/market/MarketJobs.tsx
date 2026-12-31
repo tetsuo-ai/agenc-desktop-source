@@ -43,6 +43,7 @@ import { Dollars, dollarsOnly } from "./DollarsFirst.js";
 import { ExactAmount } from "./SellerQuote.js";
 import { besideTryAgain, MarketError, marketCall, marketDollars, PANEL_READ_MS, readWholeDelivery, shownDelivery, verifyReplacement, timeAgo, useNow, useWholeJob, whenMarketShown, type MarketData, type WholeJobState } from "../../market.js";
 import { MarketTicker } from "./MarketTicker.js";
+import { MOTION, reducedMotion } from "../../motion.js";
 import { amountKey, useCurrentQuote, useQuoteChanges } from "./quoteChanges.js";
 import { reviewPayers, reviewShortfall, reviewTotal, useFundingScope, type ReviewPayer } from "./reviewMoney.js";
 import { sellerTurnDownView } from "./sellerTurnDown.js";
@@ -337,7 +338,7 @@ export function statusLabel(job: JobView, now: number = Date.now()): string {
   if (stage !== null) return turnDownLabel(stage);
   if (job.status === "refunded") {
     if (job.role === "working") return "not paid";
-    if (job.result != null) return "refunded";
+    if (job.result != null || job.deliveryUnread) return "refunded";
   }
   return STATUS_LABEL[job.status];
 }
@@ -699,6 +700,52 @@ function useOnScreen(row: { readonly current: Element | null }, open: boolean): 
   return [seen, useCallback(() => setSeen(true), [])];
 }
 
+/** When the Pay button last moved. A line above the list or the card before this one can grow, and Pay then slides
+ * under a pointer that was on its way to something else. Its place in the layout leaves out scrolling and the slide of
+ * an opening card. A fresh quote can replace the button without moving it. */
+function usePayMovement(row: { readonly current: HTMLElement | null }, watching: boolean) {
+  const moved = useRef(-Infinity);
+  const last = useRef<string | null>(null);
+  const measure = useCallback(() => {
+    const button = watching && row.current?.querySelector<HTMLButtonElement>("[data-market-pay]");
+    if (!button) { last.current = null; return; }
+    // The disabled placeholder can move as the first quote arrives.
+    if (!last.current && button.disabled) return;
+    let top = 0, left = 0;
+    for (let at: HTMLElement | null = button; at; at = at.offsetParent as HTMLElement | null) {
+      top += at.offsetTop;
+      left += at.offsetLeft;
+    }
+    const place = `${top} ${left}`;
+    if (last.current && place !== last.current) moved.current = performance.now();
+    last.current = place;
+  }, [row, watching]);
+  useLayoutEffect(measure);
+  // Details can open or close without a React render.
+  useLayoutEffect(() => {
+    if (!watching || !row.current) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row.current);
+    const page = row.current.closest(".market-workspace");
+    if (page) observer.observe(page);
+    return () => observer.disconnect();
+  }, [row, watching, measure]);
+  return { moved, measure };
+}
+
+/** How long a decided card stays at its size after its last line came. */
+const SPACE_REST_MS = 400;
+
+/** The height a card would have without the space that is kept free under it. */
+function ownHeight(card: HTMLElement): number {
+  const last = card.lastElementChild;
+  if (!last) return 0;
+  const style = getComputedStyle(card);
+  return Math.ceil(last.getBoundingClientRect().bottom - card.getBoundingClientRect().top
+    + (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0)
+    + (parseFloat(getComputedStyle(last).marginBottom) || 0));
+}
+
 function JobRow({ scope, job, stale, features, agentName, focused, onFocused, onReview, refresh, recheckJobs, walletNames, payers = [], workAsks, movedAt }: {
   readonly scope?: string;
   readonly stale?: boolean;
@@ -719,7 +766,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   /** The main balance and each agent's own money, so a short payer is named before the press. */
   readonly payers?: readonly ReviewPayer[];
   /** When the list last moved. */
-  readonly movedAt: { readonly current: number };
+  readonly movedAt: { current: number };
 }) {
   const now = useNow();
   useSubmissions();
@@ -784,7 +831,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   };
   // The confirmed row arrives before the full answer. Give that answer the first chance to supply the receipt.
   const readDetails = open && onScreen && !confirming && (!decidingFrom || decidingFrom === job.status);
-  const { record, changed, retry, showGaps, paused, reading: termsReading, validUntil } = useReviewRecord(job, readDetails);
+  const { record, history, changed, retry, showGaps, paused, reading: termsReading, validUntil } = useReviewRecord(job, readDetails);
   const hasDisputeReceipt = record?.publication?.action === "dispute" && (record.publication.confirmed || !!record.publication.signature);
   const paymentSent = record?.publication?.action === "approve" && (record.publication.confirmed || !!record.publication.signature);
   const paymentBlocked = job.canApprove && (paymentSent || changed || (record?.termsAvailable && !record.quote) || record?.quote?.canPay === false);
@@ -1099,8 +1146,6 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const checkReview = () => {
     if (!currentReview() || Date.now() >= validUntil) throw new Error("The delivery or costs changed. Review them again.");
   };
-  // Several deliveries wait open below each other. When one is paid the next one moves up, and the pointer still rests there.
-  const guard = useCardGuard(movedAt);
   /**
    * The delivery that the last press pays: until the job says it is paid, the payment failed, or the wallet offers it again
    * with new costs. That it cannot be paid for in between ("Payment is unavailable.") is no news.
@@ -1108,6 +1153,8 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const paying = paid !== null && paid.hash === job.result?.hash && job.canApprove && (action.busy || quote?.canPay !== true || quote.id === paid.quote);
   const payOffered = job.canApprove && plain && shown?.verified && !unverified && (paying || (!paymentBlocked &&
     (!record?.termsAvailable || record.quote?.canPay === true || checkingFiles)));
+  const payPlace = usePayMovement(row, open && !!payOffered);
+  const guard = useCardGuard(movedAt, payPlace.moved);
   useEffect(() => {
     if (sent?.failure) { setPaid(null); setReservedHeight(undefined); return; }
     if (!paying || action.busy || confirming) return;
@@ -1117,7 +1164,11 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   }, [paying, action.busy, confirming, sent?.failure]);
   const [result, setResult] = useState("");
   const pay = (): void => {
-    if (inFlight.current || paymentSent || !guard.take()) return;
+    // The press can come before the page has said that something above has grown.
+    payPlace.measure();
+    if (inFlight.current || paymentSent) return;
+    // A press that cannot pay yet is always answered: it asks for the costs again and says so.
+    if (blocked === null && !guard.take()) return;
     setResult("");
     setPaid(job.result?.hash ? { hash: job.result.hash, quote: quote?.id } : null);
     decided.current = shown?.verified ? shown : null;
@@ -1184,32 +1235,58 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const status = seen.status === "delivered" && !seen.requiredFileNotice && quote?.fileChangeAt !== undefined && quote.deliveryHash === hash
     ? `Without an answer, Market asks for changes from ${whenWords(quote.fileChangeAt)}.`
     : refundIsBack(whole) ? jobStatusText(seen).replace("Check USDC credits on Home.", () => `The money came back to ${own}.`) : jobStatusText(seen);
-  // Keep the next job in place through submission and confirmation. The space goes with the next scroll, which moves the list
-  // anyway, or when the person goes on in this card.
+  // Keep the next job in place through submission and confirmation. Once this card says all it has to say, the space
+  // closes in one short glide. A scroll, which moves the list anyway, or a click in this card ends it at once.
   const reserved = open && reservedHeight;
+  const answered = job.status !== "delivered" && (whole.receiptUrl !== null || job.status !== "paid");
   useEffect(() => {
     if (!reservedHeight || decidingFrom || confirming) return;
     const free = (): void => setReservedHeight(undefined);
     if (!onScreen) return free();
     const card = row.current;
+    // What lies below moves up by itself: a press that was meant for its old place is not taken.
+    const moved = (): void => { movedAt.current = performance.now(); };
+    const finish = (): void => { moved(); free(); };
+    let glide: Animation | undefined;
+    // The last line stands for a moment before the card shrinks around it.
+    const rest = answered ? setTimeout(() => {
+      if (!card?.animate || reducedMotion()) return finish();
+      const own = ownHeight(card);
+      if (!own || own >= reservedHeight) return finish();
+      moved();
+      // At the end of the list the shrinking itself scrolls. That must not cut the glide short.
+      document.removeEventListener("scroll", free, { capture: true });
+      glide = card.animate([{ minHeight: `${reservedHeight}px` }, { minHeight: `${own}px` }],
+        { duration: MOTION.medium, easing: MOTION.easeInOut, fill: "forwards" });
+      glide.onfinish = finish;
+    }, SPACE_REST_MS) : undefined;
     document.addEventListener("scroll", free, { capture: true, passive: true });
     card?.addEventListener("click", free);
     return () => {
+      clearTimeout(rest);
+      glide?.cancel();
       document.removeEventListener("scroll", free, { capture: true });
       card?.removeEventListener("click", free);
     };
-  }, [reservedHeight, decidingFrom, confirming, onScreen]);
+  }, [reservedHeight, decidingFrom, confirming, onScreen, answered, movedAt]);
   const answer = !result ? "" : job.status === "paid" ? "Paid." : job.status === "refunded" ? "Refunded."
     : job.status === "changes_requested" ? "Changes requested." : job.status === "in_review" ? "In review." : result;
+
+  /** Why the last press here did not go through. The row says it in full, once. */
+  const failure = sent?.failure;
+  // The job itself says that it failed: opening it is the check, and its red label says enough. A job without a
+  // confirmation keeps its warning until somebody asked for the check, so that nobody orders it twice.
+  const failedForGood = statusTone(seen, now) === "bad";
+  const check = (): void => { forgetSubmission(job.id); setOpen(true); show(); read.retry(); refresh(); };
 
   return (
     <li className={`market-job${open ? " open" : ""}`} ref={row}
       style={reserved ? { boxSizing: "border-box", minHeight: reserved } : undefined}>
-      <button ref={heading} type="button" className={reviewRowWarning(seen, now) ? "market-job-row market-warn" : "market-job-row"} aria-expanded={open} aria-controls={panelId} onClick={() => { if (reserved) { setPaid(null); setReservedHeight(undefined); } setOpen(!open); show(); }}>
+      <button ref={heading} type="button" className={reviewRowWarning(seen, now) ? "market-job-row market-warn" : "market-job-row"} aria-expanded={open} aria-controls={panelId} onClick={() => { if (reserved) { setPaid(null); setReservedHeight(undefined); } if (failure && failedForGood && !open) return check(); setOpen(!open); show(); }}>
         <span className={`market-status market-status-${statusTone(seen, now)}`}>{confirming ? "Sent" : statusLabel(seen, now)}</span>
         <span className="market-job-main">
           <strong>{jobTitle(job.title)}</strong>
-          <span className="market-muted">{confirming ? SENT : sent?.failure ?? workingJobText(seen, workAsks, status, now)}</span>
+          <span className={!failure ? "market-muted" : failedForGood ? "market-muted market-job-failure" : "market-warn market-job-failure"}>{confirming ? SENT : failure ?? workingJobText(seen, workAsks, status, now)}</span>
           <ReviewTimeLeft job={seen} now={now} />
           {sellerRowStars(job) !== null && <span className="market-muted market-row-stars">{sellerRowStars(job)}</span>}
         </span>
@@ -1221,12 +1298,8 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
           <path d="m3 4.5 3 3 3-3" />
         </svg>
       </button>
-      <MarketStatus text={confirming ? SENT : sent?.failure ?? answer} />
-      {sent?.failure && <div role="alert" className="market-warn">{sent.failure}{" "}
-        <button type="button" className="market-link" onClick={() => {
-          forgetSubmission(job.id); setOpen(true); show(); read.retry(); refresh();
-        }}>Check job</button>
-      </div>}
+      <MarketStatus text={confirming ? SENT : failure ?? answer} />
+      {failure && !failedForGood && <button type="button" className="market-link market-job-check" onClick={check}>Check job</button>}
       {open && (
         <fieldset className="market-job-panel" id={panelId} disabled={held}>
           {features.includes("child-hires") && <SupplierTimeline job={job}/>}
@@ -1234,7 +1307,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
             usage={whole.modelUsage as import("react").ComponentProps<typeof JobMargin>["usage"]}
             credit={(whole as JobView & {settledSellerCredit?: JobView["price"] | null}).settledSellerCredit ?? null}/>}
           <Steps job={seen} now={now} />
-          <WholeJobNote state={read.state === "reading" && (waitForReceipt || paidFor) ? "whole" : read.state} onRetry={read.retry} />
+          <WholeJobNote state={read.state === "reading" && (waitForReceipt || paidFor || whole.contestEntries?.length) ? "whole" : read.state} onRetry={read.retry} />
           <p className="market-muted market-job-when">
             {!buying ? "Taken" : !publicationKnown(whole) || ["starting", "needs_approval", "failed", "declined", "refunded", "problem"].includes(whole.status)
               ? "Created" : request ? "Posted" : "Hired"} {timeAgo(jobStartedAt(whole), now)}
@@ -1280,7 +1353,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
             !seen.turnDown.disputed && <AcceptTurnDown heading={heading} key={scope + job.id + seen.turnDown.disputeEndsAt}
               job={seen} now={now} busy={action.busy} run={action.run} />}
           {recordNote !== null && <p className="market-muted">{recordNote}</p>}
-          {record && <ReviewHistory jobId={job.id} record={record} retry={retry} showGaps={showGaps} again={tryAgain} />}
+          {history && <ReviewHistory jobId={job.id} record={history} retry={retry} showGaps={showGaps && !!record} again={tryAgain} />}
           {record === null && showGaps && <p role="status">Review details are unavailable. <button className="market-link" onClick={retry}>Try again</button></p>}
           {job.canApprove && plain && !record?.quote && (termsReading || record === undefined) &&
             <p className="market-muted"><MarketTicker text="reading the costs" /></p>}
@@ -1353,7 +1426,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
             {/* Nothing is paid for a delivery the person cannot read here (`DeliveryUnread` says why). */}
             {payOffered && (
               <button key={review} ref={focusOnLoss(heading)} type="button" className={declined ? "market-button" : "market-button market-button-primary"} disabled={paying || action.busy || !complete || record === undefined || checkingFiles || holdText || (!!file && !checkedFile)}
-                onClick={pay} {...(paying || action.busy ? { children: "Paying…" } : payButton)} />
+                data-market-pay="" onClick={pay} {...(paying || action.busy ? { children: "Paying…" } : payButton)} />
             )}
             {guard.held && <CardReadyNote guard={guard} />}
             {job.canAskChanges && plain && !paymentSent && offered("change") && (

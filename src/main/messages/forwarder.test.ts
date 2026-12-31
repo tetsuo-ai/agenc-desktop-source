@@ -351,3 +351,281 @@ it("closes a late listener after a bind error and absorbs further server errors"
   server.emit("error",Error("late"));
   expect(server.close).toHaveBeenCalledOnce();
 });
+
+// One listener survives both kinds of reconnect. Only the clock and the two
+// ends of each pipe are under test control.
+async function privateLine() {
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","performance"]});
+  net.createServer.mockReturnValue(Object.assign(new EventEmitter(), {
+    listen: (_port:number,_host:string,ready:()=>void)=>ready(), address:()=>({port:4321}), close:vi.fn(),
+  }));
+  const ways: ReturnType<typeof wire>[] = [];
+  net.createConnection.mockImplementation(()=>{
+    const next = wire();
+    ways.push(next);
+    next.receive.write(Buffer.from([5,2,1,0]));
+    return next.socket;
+  });
+  const allowed = vi.fn(()=>true);
+  const gate = await listen(target,"/private/test",allowed);
+  const accept = net.createServer.mock.calls.at(-1)![0];
+  const advance = async (ms = 0) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+  const arc = async () => {
+    const next = wire();
+    accept(next.socket);
+    next.receive.write(Buffer.concat([login,connect]));
+    await advance();
+    return next;
+  };
+  let client = await arc();
+  const reply = async (bytes = success) => { ways.at(-1)!.receive.write(bytes); await advance(); };
+  await reply();
+  const out = async (text: string) => { client.receive.write(text); await advance(); };
+  const back = async () => { ways.at(-1)!.receive.write("answer"); await advance(); };
+  const sample = async (ms: number) => {
+    await out("ask");
+    await advance(ms);
+    await back();
+    await advance(5000);
+  };
+  const slow = async (ms = 800) => { for (let i=0;i<3;i++) await sample(ms); };
+  const exchange = async () => {
+    expect(gate.improve(true)).toBe(false);
+    await advance();
+    await reply();
+    expect(gate.improve(true)).toBe(true);
+    expect(client.socket.destroyed).toBe(true);
+    client = await arc();
+    expect(client.sent().subarray(4)).toEqual(success);
+  };
+  const reconnect = async () => {
+    client.socket.destroy();
+    await advance();
+    client = await arc();
+    await reply();
+  };
+  return {gate,ways,client,arc,reply,out,back,advance,sample,slow,exchange,reconnect,allowed};
+}
+
+it("counts the TLS start, skips overlap and keeps the smallest of the last five clean round trips",async()=>{
+  const f = await privateLine();
+  try {
+    await f.sample(550);
+    await f.out("first");
+    await f.advance(3000);
+    await f.out("second");
+    await f.advance(800);
+    await f.back();
+    await f.out("pong");
+    await f.advance(800);
+    await f.back();
+    await f.advance(5000);
+    for (let i=0;i<4;i++) {
+      await f.sample(800);
+      f.gate.improve(true);
+      await f.advance();
+      expect(f.ways).toHaveLength(1);
+    }
+    await f.sample(551);
+    await f.exchange();
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it("never opens a second stream for a fast line or for only two slow samples",async()=>{
+  const f = await privateLine();
+  try {
+    await f.sample(800);
+    await f.sample(800);
+    for (let i=0;i<8;i++) {
+      f.gate.improve(true);
+      await f.advance(600_000);
+      expect(f.ways).toHaveLength(1);
+      await f.sample(400);
+    }
+    await f.reconnect();
+    await f.slow();
+    await f.exchange();
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it("waits for the whole new reply, the last line's answer, five seconds of quiet and an idle inbox",async()=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    expect(f.gate.improve(false)).toBe(false);
+    await f.advance(30_000);
+    expect(f.ways).toHaveLength(1);
+    f.gate.improve(true);
+    await f.advance();
+    expect(f.ways).toHaveLength(2);
+    const [old, spare] = f.ways;
+    expect(spare.sent().subarray(-connect.length)).toEqual(connect);
+    for (const i of [5,38]) expect(spare.sent().subarray(i,i+32)).not.toEqual(old.sent().subarray(i,i+32));
+    await f.reply(success.subarray(0,9));
+    expect(f.gate.improve(true)).toBe(false);
+    await f.out("last line");
+    await f.reply(success.subarray(9));
+    await f.advance(5000);
+    expect(f.gate.improve(true)).toBe(false);
+    old.receive.write("receipt");
+    await f.advance();
+    await f.advance(4999);
+    expect(f.gate.improve(true)).toBe(false);
+    await f.advance(1);
+    expect(f.gate.improve(false)).toBe(false);
+    expect(f.client.socket.destroyed).toBe(false);
+    expect(f.gate.improve(true)).toBe(true);
+    await f.advance();
+    expect(old.socket.destroyed).toBe(true);
+    expect(old.sent().subarray(70+connect.length).toString()).toBe("askaskasklast line");
+    expect(spare.sent().length).toBe(70+connect.length);
+    const next = await f.arc(), other = await f.arc();
+    expect(next.sent().subarray(4)).toEqual(success);
+    expect(other.sent().length).toBe(4);
+    expect(f.ways).toHaveLength(3);
+    next.receive.write("new TLS");
+    await f.advance();
+    expect(spare.sent().subarray(70+connect.length).toString()).toBe("new TLS");
+    expect(f.ways[2].sent().length).toBe(70+connect.length);
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it.each(["timeout","end","old ends","disconnect","close","fast again","busy","early data"])("leaves no spare before the change on %s",async why=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    f.gate.improve(true);
+    await f.advance();
+    const [old, spare] = f.ways;
+    expect(f.ways).toHaveLength(2);
+    if (why === "timeout") {
+      await f.reply(success.subarray(0,9));
+      await f.advance(19_999);
+      expect(spare.socket.destroyed).toBe(false);
+      await f.advance(1);
+    } else {
+      await f.reply();
+      if (why === "busy") {
+        expect(f.gate.improve(false)).toBe(false);
+        await f.advance(15_000);
+      }
+      if (why === "early data") spare.receive.write("unexpected");
+      if (why === "end") spare.receive.end();
+      if (why === "old ends") old.socket.destroy();
+      if (why === "disconnect") f.gate.disconnect();
+      if (why === "close") f.gate.close();
+      if (why === "fast again") {
+        await f.out("quick");
+        await f.advance(400);
+        old.receive.write("in");
+      }
+      await f.advance();
+    }
+    expect(f.gate.improve(true)).toBe(false);
+    await f.advance();
+    expect(spare.socket.destroyed).toBe(true);
+    expect(f.client.socket.destroyed).toBe(["old ends","disconnect","close"].includes(why));
+    expect(f.ways).toHaveLength(2);
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it.each(["late","ended","stopped","no session"])("uses firstReply when ARC returns and the waiting stream is %s",async why=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    f.gate.improve(true);
+    await f.advance();
+    await f.reply();
+    expect(f.gate.improve(true)).toBe(true);
+    const spare = f.ways[1];
+    if (why === "late") {
+      await f.advance(2999);
+      expect(spare.socket.destroyed).toBe(false);
+      await f.advance(1);
+    }
+    if (why === "ended") spare.receive.end();
+    if (why === "stopped") f.gate.disconnect();
+    if (why === "no session") f.allowed.mockReturnValue(false);
+    await f.advance();
+    const next = await f.arc();
+    expect(spare.socket.destroyed).toBe(true);
+    expect(next.sent().length).toBe(4);
+    await f.advance(7000);
+    expect(f.ways).toHaveLength(4);
+    await f.reply();
+    expect(next.sent().subarray(4)).toEqual(success);
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it("leaves a replacement that did not improve alone even when the rolling minimum changes",async()=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    await f.exchange();
+    await f.slow(810);
+    f.gate.improve(true);
+    await f.slow(710);
+    await f.advance(3_600_000);
+    f.gate.improve(true);
+    await f.advance();
+    expect(f.ways).toHaveLength(2);
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it("keeps the first ten minutes and the hourly limit across ordinary reconnects",async()=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    await f.exchange();
+    await f.slow(700);
+    const second = performance.now();
+    await f.exchange();
+    await f.reconnect();
+    await f.slow();
+    for (const time of [599_999,600_000,second+3_599_999]) {
+      await f.advance(time-performance.now());
+      expect(f.gate.improve(true)).toBe(false);
+      await f.advance();
+      expect(f.ways).toHaveLength(4);
+    }
+    await f.advance(1);
+    await f.exchange();
+    await f.reconnect();
+    await f.slow();
+    expect(f.gate.improve(true)).toBe(false);
+    await f.advance();
+    expect(f.ways).toHaveLength(6);
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it("does not cut the old line if the spare cannot even open",async()=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    net.createConnection.mockImplementationOnce(()=>{throw Error("unavailable");});
+    expect(f.gate.improve(true)).toBe(false);
+    await f.out("still here");
+    expect(f.ways[0].sent().subarray(-10).toString()).toBe("still here");
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});
+
+it("checks the hourly allowance again when the spare crosses the ten-minute mark",async()=>{
+  const f = await privateLine();
+  try {
+    await f.slow();
+    await f.exchange();
+    await f.slow(700);
+    await f.advance(599_000-performance.now());
+    f.gate.improve(true);
+    await f.advance();
+    expect(f.ways).toHaveLength(3);
+    await f.advance(1000);
+    await f.reply();
+    expect(f.gate.improve(true)).toBe(false);
+    expect(f.ways[2].socket.destroyed).toBe(true);
+    expect(f.ways[1].socket.destroyed).toBe(false);
+  } finally { f.gate.close(); vi.useRealTimers(); }
+});

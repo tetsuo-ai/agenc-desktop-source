@@ -9,6 +9,13 @@ export const PRIVATE_CONNECT_MS = 120_000;
 const ATTEMPT_MS = 60_000, WAYS = 4, NEXT_WAY_MS = 7000, AFTER_REFUSAL_MS = 1000;
 // Whatever ARC sends gets an answer. Only its own answer to a question of the server gets none, and that leaves at once.
 const OWN_ANSWER_MS = 2000;
+const SLOW_MS = 550, QUIET_MS = 5000, PREPARE_MS = 20_000, RETURN_MS = 3000;
+
+type Stream = { tor: Duplex; reply: Buffer; previous?: number };
+type Handoff = {
+  take(): Stream | undefined;
+  connected(stream: Stream, request: Buffer): void;
+};
 
 // Read exactly one bounded field. A socket may split a field or deliver
 // several at once. No part of the untrusted handshake is piped into Tor.
@@ -54,8 +61,8 @@ async function connect(tor: Duplex, request: Buffer) {
 // close then, so TLS starts once and no byte goes out twice.
 function firstReply(ways: Set<Duplex>, open: () => Duplex, request: Buffer, ended: () => boolean) {
   let left = WAYS, next: NodeJS.Timeout | undefined;
-  return new Promise<{ tor: Duplex; reply: Buffer } | undefined>(resolve => {
-    const finish = (won?: { tor: Duplex; reply: Buffer }) => {
+  return new Promise<Stream | undefined>(resolve => {
+    const finish = (won?: Stream) => {
       left = 0;
       clearTimeout(next);
       for (const tor of ways) if (tor !== won?.tor) { ways.delete(tor); tor.destroy(); }
@@ -81,7 +88,7 @@ function firstReply(ways: Set<Duplex>, open: () => Duplex, request: Buffer, ende
   });
 }
 
-export async function forward(client: Duplex, target: Onion, open: () => Duplex, heard = () => {}, said = () => {}) {
+export async function forward(client: Duplex, target: Onion, open: () => Duplex, handoff?: Handoff) {
   const ways = new Set<Duplex>();
   const close = () => { clearTimeout(timer); client.destroy(); for (const tor of ways) tor.destroy(); };
   let timer = setTimeout(close,10_000);
@@ -117,27 +124,126 @@ export async function forward(client: Duplex, target: Onion, open: () => Duplex,
     // ARC waits for CONNECT before starting TLS. While waiting, detect a
     // disconnect and reject another request even if it arrives separately.
     client.once("data", close).resume();
-    const won = await firstReply(ways, open, Buffer.concat([head, destination]), () => client.destroyed);
+    const request = Buffer.concat([head, destination]);
+    // Only a new, checked CONNECT can take the spare. From here on this
+    // pair owns the stream, including its first-byte deadline and cleanup.
+    const won = handoff?.take() ?? await firstReply(ways, open, request, () => client.destroyed);
     if (!won || client.destroyed || won.tor.destroyed) return close();
     const { tor, reply } = won;
+    ways.add(tor);
     tor.on("error", close).once("close", close);
     clearTimeout(timer);
     timer = setTimeout(close, 15_000);
     client.pause().off("data",close);
     client.write(reply);
     tor.once("data", () => clearTimeout(timer));
-    tor.on("data", heard);
-    client.on("data", said);
+    handoff?.connected(won,request);
     tor.pipe(client);
     client.pipe(tor);
   } catch { close(); }
 }
 
-export function listen(target: Onion, socket: string) {
+// A second write before any reply makes the timing ambiguous. Even a
+// possible pong counts as traffic for the decision to close the line.
+function measure(client: Duplex, {tor, previous}: Stream, request: Buffer) {
+  const samples: number[] = [];
+  let last = -Infinity, outgoing = false, start: number | undefined;
+  let keep = false;
+  client.on("data",()=>{
+    const now = performance.now();
+    start = !outgoing && now-last > OWN_ANSWER_MS ? now : undefined;
+    outgoing = true;
+    last = now;
+  });
+  tor.on("data",()=>{
+    last = performance.now();
+    if (start !== undefined) {
+      samples.push(last-start);
+      if (samples.length > 5) samples.shift();
+      if (samples.length === 3 && previous !== undefined && Math.min(...samples) >= previous) keep = true;
+    }
+    start = undefined;
+    outgoing = false;
+  });
+  return {
+    client, tor, request, tried:false,
+    speed: () => !keep && samples.length >= 3 ? Math.min(...samples) : 0,
+    quiet: () => !outgoing && performance.now()-last >= QUIET_MS &&
+      !client.readableLength && !client.writableLength && !tor.readableLength && !tor.writableLength,
+  };
+}
+
+export function listen(target: Onion, socket: string, allowed = () => true) {
   // A native maxConnections limit would drop ARC before this callback.
   // Never evict a checked CONNECT. Give up the oldest incomplete greeting.
   const clients = new Set<Socket>(), greeting = new Set<Socket>();
   let closed = false, heard = performance.now(), asked: number | undefined;
+  let line: ReturnType<typeof measure> | undefined;
+  let first: number | undefined, changes = 0, lastChange = -Infinity;
+  let spare: { tor: Duplex; reply?: Buffer; previous?: number; timer: NodeJS.Timeout } | undefined;
+  const cancel = () => {
+    if (!spare) return;
+    const {tor,timer} = spare;
+    spare = undefined;
+    clearTimeout(timer);
+    tor.destroy();
+  };
+  const prepare = (request: Buffer) => {
+    let tor: Socket;
+    try { tor = createConnection(socket); } catch { return; }
+    const lost = () => { if (spare?.tor === tor) cancel(); };
+    spare = { tor, timer:setTimeout(lost,PREPARE_MS) };
+    tor.on("error",lost).once("close",lost).once("end",lost);
+    connect(tor,request).then(reply=>{
+      if (!reply || spare?.tor !== tor || tor.destroyed || tor.readableLength) return lost();
+      clearTimeout(spare.timer);
+      spare.reply = reply;
+      // Do not keep a waiting server indefinitely. Before TLS it has
+      // nothing to say, and a FIN must be noticed even with no reader.
+      spare.timer = setTimeout(lost,15_000);
+      tor.once("data",lost).resume();
+    },lost);
+  };
+  const gone = (tor: Duplex) => tor.destroyed || tor.readableEnded || tor.writableEnded;
+  const take = () => {
+    if (spare?.previous === undefined || !spare.reply) return;
+    const {tor,reply,previous,timer} = spare;
+    if (!allowed() || gone(tor) || tor.readableLength) {
+      cancel();
+      return;
+    }
+    clearTimeout(timer);
+    spare = undefined;
+    return {tor,reply,previous};
+  };
+  // Called on the existing network check. A normal reconnect replaces
+  // the samples but does not start a new ten-minute allowance.
+  const improve = (idle: boolean) => {
+    if (!line || first === undefined || closed) return false;
+    const now = performance.now(), speed = line.speed();
+    const limited = now-first < 600_000 ? changes >= 2 : now-lastChange < 3_600_000;
+    if (limited || speed <= SLOW_MS || clients.size !== 1 || gone(line.client) || gone(line.tor) || !allowed()) {
+      cancel();
+      return false;
+    }
+    if (!spare) {
+      // A call or agent turn can outlast the spare. Save the one attempt.
+      if (line.tried || !idle) return false;
+      line.tried = true;
+      prepare(line.request);
+      return false;
+    }
+    if (!spare.reply || !idle || asked !== undefined || !line.quiet()) return false;
+    if (gone(spare.tor) || spare.tor.readableLength) { cancel(); return false; }
+    clearTimeout(spare.timer);
+    spare.previous = speed;
+    spare.timer = setTimeout(cancel,RETURN_MS);
+    changes++;
+    lastChange = now;
+    line.client.destroy();
+    line = undefined;
+    return true;
+  };
   const server = createServer(client => {
     if (closed || clients.size >= 32) {
       const oldest = greeting.values().next().value;
@@ -152,16 +258,28 @@ export function listen(target: Onion, socket: string) {
     }
     greeting.add(client);
     clients.add(client);
-    client.once("close", () => { clients.delete(client); greeting.delete(client); });
-    void forward(client,target,() => {
+    client.once("close", () => {
+      clients.delete(client);
       greeting.delete(client);
-      return createConnection(socket);
-    }, () => { heard = performance.now(); asked = undefined; }, () => {
-      const now = performance.now();
-      if (now-heard > OWN_ANSWER_MS) asked ??= now;
+      if (line?.client === client) { line = undefined; cancel(); }
+    });
+    void forward(client,target,()=>createConnection(socket),{
+      take() { greeting.delete(client); return take(); },
+      connected(stream,request) {
+        first ??= performance.now();
+        if (line) cancel();
+        line = measure(client,stream,request);
+        stream.tor.on("data", () => { heard = performance.now(); asked = undefined; });
+        client.on("data", () => {
+          const now = performance.now();
+          if (now-heard > OWN_ANSWER_MS) asked ??= now;
+        });
+      },
     });
   });
   const disconnect = () => {
+    line = undefined;
+    cancel();
     asked = undefined;
     for (const client of clients) client.destroy();
     clients.clear();
@@ -173,14 +291,15 @@ export function listen(target: Onion, socket: string) {
     server.close();
     disconnect();
   };
-  return new Promise<{port:number; close():void; disconnect():void; heard():number; asked():number | undefined}>((resolve,reject) => {
+  const gate = { improve, cancel, close, disconnect, heard: () => heard, asked: () => asked };
+  return new Promise<typeof gate & { port:number }>((resolve,reject) => {
     let failed = false;
     server.on("error",error=>{ failed = true; reject(error); });
     server.listen(0,"127.0.0.1",() => {
       if (failed) return close();
       const bound = server.address();
       if (!bound || typeof bound === "string") { close(); return reject(); }
-      resolve({ port:bound.port, close, disconnect, heard: () => heard, asked: () => asked });
+      resolve({ port:bound.port, ...gate });
     });
   });
 }

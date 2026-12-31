@@ -379,6 +379,10 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-job-row.market-warn:hover { background: color-mix(in srgb, var(--warn) 14%, var(--hover)); }
 .market-job-main .market-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-job-row[aria-expanded="true"] .market-job-main .market-muted { white-space: normal; }
+/* Why a press did not go through is read without opening the job. The way to check it stands under the words: past the
+   row's edge, the label and the gap. */
+.market-job-main .market-job-failure { white-space: normal; overflow-wrap: anywhere; }
+.market-job-check { display: block; margin: -7px 14px 11px 134px; }
 .market-job-price { flex: 0 0 auto; font-weight: 500; font-variant-numeric: tabular-nums; }
 .market-job-price .market-muted { display: block; max-width: 18ch; overflow-wrap: anywhere; }
 .market-chevron { flex: 0 0 auto; color: var(--text-secondary); transition: transform 160ms ease; }
@@ -491,6 +495,7 @@ html.theme-dark .side-primary-badge { color: #000; }
   .market-status { flex: 0 0 auto; width: auto; }
   .market-job-row, .market-open-job { flex-wrap: wrap; }
   .market-job-row .market-job-main { flex: 1 1 100%; order: 3; }
+  .market-job-check { margin-left: 14px; }
   .market-open-job .market-job-main { flex: 1 1 100%; }
   .market-job-price { margin-left: auto; }
   .market-agent-row { flex-wrap: wrap; }

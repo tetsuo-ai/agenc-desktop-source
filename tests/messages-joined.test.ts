@@ -33,6 +33,7 @@ vi.mock("electron", async () => {
   return {
     app: Object.assign(new EventEmitter(), { isPackaged: false, getPath: () => "unused" }),
     BrowserWindow: { getFocusedWindow: stub.focus }, dialog: { showMessageBox: stub.show },
+    systemPreferences: { canPromptTouchID: () => false },
     ipcMain: { handle: vi.fn() }, powerMonitor: new EventEmitter(), Notification: { isSupported: () => false },
   };
 });
@@ -89,7 +90,7 @@ async function fixture(options: { newProfile?: boolean; power?: boolean; agentsO
   const values: Record<string, unknown> = {
     settings: { route, relay: "fixture" }, account: mine, chats, chat, nicknames: { [peer]: name },
     status: { status: "online", has_chats: true }, retention: { retention: "forever" },
-    identity: { code }, find_person: person, look_up: person, open_chat: { chat: 1 }, account_settings: { contacts: [] },
+    identity: { code }, find_person: { account: peer }, look_up: person, open_chat: { chat: 1 }, account_settings: { contacts: [] },
   };
   const call = vi.fn<Session["call"]>(async (method, args) => {
     const id = Number(args?.chat ?? 1);
@@ -111,7 +112,7 @@ async function fixture(options: { newProfile?: boolean; power?: boolean; agentsO
     isVisible: () => true, webContents: { isDestroyed: () => false, mainFrame: { url: "" } } } as BrowserWindow;
   stub.focus.mockReturnValue(shell);
   stub.show.mockResolvedValue({ response: 1 });
-  stub.start.mockResolvedValue({ call, stop: vi.fn() });
+  stub.start.mockResolvedValue({ call, stop: vi.fn(), idle: true });
   const caller = { canShare: () => true, sessionId: "chat", agent: "claude-code", signal: new AbortController().signal, valid: () => true };
   const reply = vi.fn(async (_prompt: string, _signal: AbortSignal) => "NO_REPLY");
   const display = vi.fn(), paused = vi.fn(), stopped = vi.fn();
@@ -177,6 +178,7 @@ it("lets the private connection start Tor anew only under an open inbox, and has
   const f = await fixture({ power: true });
   const session = bundled.mock.calls[0][4]!;
   expect(session.waits()).toBe(true);
+  expect(session.idle()).toBe(true);
   f.call.mockClear();
   f.call.mockResolvedValueOnce({ status: "waiting" });
   session.dial();
@@ -184,6 +186,7 @@ it("lets the private connection start Tor anew only under an open inbox, and has
   expect(f.call.mock.calls.map(([method]) => method)).toEqual(["status", "connect"]);
   await f.action("lock");
   expect(session.waits()).toBe(false);
+  expect(session.idle()).toBe(false);
   f.call.mockClear();
   session.dial();
   await tick();
@@ -1183,4 +1186,34 @@ it.each(["seller", "read"])("drops a late %s result across an off and on change 
     expect(title).toContain("@Original");
     expect(await f.action("show")).toMatchObject({ inbox: { current: { unread: 1, lines: [{ text: "Still private" }] } } });
   }
+});
+
+it("waits for a Messages turn, a foreground action and a draft before changing the private line",async()=>{
+  const f = await fixture({privateRoute:true});
+  expect(f.host.idle).toBe(true);
+  await f.action("show");
+  const hold = Promise.withResolvers<unknown>();
+  f.call.mockReturnValueOnce(hold.promise);
+  const sent = f.action("send",{text:"once"});
+  await tick();
+  expect(f.host.idle).toBe(false);
+  hold.resolve(f.mine);
+  expect(await sent).toMatchObject({ok:true});
+  expect(f.calls("send")).toHaveLength(1);
+  await f.allow();
+  Object.assign(f.policy,{turn:()=>"active"});
+  expect(f.host.idle).toBe(false);
+  Object.assign(f.policy,{turn:()=>undefined});
+  expect(f.host.idle).toBe(true);
+  const draft = Promise.withResolvers<string>();
+  f.reply.mockReturnValueOnce(draft.promise);
+  f.add("A question");
+  await f.wake();
+  expect(f.reply).toHaveBeenCalledOnce();
+  expect(f.host.idle).toBe(false);
+  draft.resolve("NO_REPLY");
+  await tick();
+  expect(f.host.idle).toBe(true);
+  await f.action("lock");
+  expect(f.host.idle).toBe(false);
 });

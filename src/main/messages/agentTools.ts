@@ -1,3 +1,4 @@
+import { signedOutError } from "../../shared/messages.js";
 import { agentsOff } from "../messageToolNames.js";
 import { walletText } from "./walletText.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -25,6 +26,7 @@ export type MessageCaller = {
 };
 
 export type MessageResult = MessageOutcome & {
+  unsent?: true;
   continuing?: boolean;
   marketNotice?: string;
   readNotice?: string;
@@ -37,6 +39,10 @@ type MessageOutcome =
   // paused: nothing was sent, the permission stands and the same call works again soon.
   | { status: "submitted" | "unconfirmed" | "declined" | "empty" | "paused" }
   | { status: "shared"; untrustedText: string };
+
+export function signedOutResult(proposal: MessageProposal): MessageResult {
+  return { status:"declined", reason:signedOutError, ...(proposal.kind === "send" && {unsent:true as const}) };
+}
 
 export { agentsOff };
 export type MessageToolHost = ((caller: MessageCaller, proposal: MessageProposal) => Promise<MessageResult>) & {
@@ -282,7 +288,9 @@ export function registerMessageTools(server: McpServer, host: MessageToolHost, o
     if (!valid()) {
       // Stop can retire the bearer before Core has the receipt. Keep
       // only the outcome, never words or a continuation.
-      if (owner.agent === "core" && proposal.kind === "send" && result.status === "submitted")
+      if (result.status === "declined" && result.reason === signedOutError)
+        result = signedOutResult(proposal);
+      else if (owner.agent === "core" && proposal.kind === "send" && result.status === "submitted")
         result = { status: "submitted" };
       else if (owner.agent === "core" && proposal.kind === "receive" && result.status === "paused")
         result = { status: "paused", reason: "Sharing stopped." };

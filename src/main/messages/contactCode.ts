@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import type { Peer } from "./vault.js";
 import type { PeerStore } from "./inbox.js";
 import { IdentityDiffers, SafeError, type Session } from "./process.js";
 import { isReservedName, sameName } from "./reserved.js";
 
 export const cannotCheck = "This version of Messages cannot check contacts. Update AgenC and try again.";
 export const stillConnecting = "Messages is still connecting. Try again in a moment.";
+export const sellerChanged = "This Messages name now belongs to another account.";
+const changedContact = "This contact has a new identity. Check it in Contact details.";
 export const staleSeller = "This seller's public contact has changed.";
 export type Comparison = { account: string; name: string; code: string; market?: boolean };
 export const sellerMismatch = "This account does not match the seller's public entry. Nothing was sent.";
@@ -30,7 +34,14 @@ export async function ownCode(session: Session): Promise<string> {
 }
 
 type Call = Session["call"];
-type Person = { account?: unknown; is_removed?: unknown; nickname?: unknown; code?: unknown; has_new_identity?: unknown; safety_number?: unknown };
+type Person = { account?: unknown; is_removed?: unknown; nickname?: unknown; code?: unknown; has_new_identity?: unknown; is_verified?: unknown; safety_number?: unknown };
+function sameReport(a: Person | null | undefined, b: Person | null | undefined) {
+  if (!a || !b) return a === b;
+  return a.account === b.account && a.nickname === b.nickname && a.code === b.code &&
+    a.has_new_identity === b.has_new_identity && a.is_verified === b.is_verified &&
+    a.safety_number === b.safety_number && a.is_removed === b.is_removed;
+}
+
 export const differs = (error: unknown) => (error as { code?: unknown })?.code === "IDENTITY_DIFFERS";
 
 export class ContactMismatch extends IdentityDiffers {
@@ -105,7 +116,7 @@ export class ContactCodes {
     return async (method, params) => {
       try { return await call(method, params); }
       catch (e) {
-        if (differs(e)) throw this.mismatch(account, market);
+        if (method !== "expect_identity" && differs(e)) throw this.mismatch(account, market);
         throw e;
       }
     };
@@ -121,18 +132,51 @@ export class ContactCodes {
     if (saved?.contactCode && this.active.get(account) !== saved.contactCode) throw new SafeError(cannotCheck);
   }
 
-  // ARC keeps the first code it is told, also a wrong one, and gives up the running conversation for it. The right text
-  // cannot bring that back. So compare here first, with the key ARC holds and else with the one the relay shows now.
-  // Without an answer from either, ARC is told nothing.
-  private async conflicts(call: Call, account: string, code: string) {
-    const known = await call("person", { account }).catch(() => undefined) as Person | undefined;
-    if (known?.code === code) return false;
-    let latest: Person | undefined;
-    try { latest = await call("look_up", { account }) as Person; }
-    catch (e) {
-      if (!differs(e) && known?.code == null) throw e;
+  private async direct(call: Call, account: string) {
+    const chats = await call("chats");
+    if (!Array.isArray(chats)) throw new SafeError(cannotCheck);
+    return chats.find(c => c?.with?.person === account) as { id: number; hold: unknown } | undefined;
+  }
+
+  // A first expectation can break an existing conversation even when the
+  // pasted code is right. Only the person in Contact details can choose that.
+  async guardChat(call: Call, account: string, market: boolean, changed?: boolean) {
+    const chat = await this.direct(call, account);
+    if (!chat) return;
+    const moved = changed ?? ((await call("person", { account }) as Person)?.has_new_identity === true);
+    if (chat.hold === "identity-differs" || moved || this.peers.get(account)?.replacing) {
+      if (market) throw new SafeError(sellerChanged);
+      throw new ContactMismatch(account, changedContact);
     }
-    return (latest?.code ?? known?.code ?? code) !== code;
+  }
+
+  private async conflicts(call: Call, account: string, code: string, market: boolean) {
+    const first = !this.peers.get(account)?.contactCode;
+    const known = await call("person", { account }).catch(() => undefined) as Person | undefined;
+    let latest: Person | undefined;
+    if (first && known?.code !== code) {
+      try { latest = await call("look_up", { account }) as Person; }
+      catch (e) {
+        if (!differs(e) && known?.code == null) throw e;
+      }
+    }
+    const moved = known?.has_new_identity === true || latest?.has_new_identity === true ||
+      (validCode(known?.code) && validCode(latest?.code) && known.code !== latest.code);
+    await this.guardChat(call, account, market, moved);
+    return first && (latest?.code ?? known?.code ?? code) !== code;
+  }
+
+  // A refusal just after accept_identity can leave the right key on a
+  // working chat. A second expectation alone would also succeed on a broken one.
+  private async canRetry(call: Call, account: string, code: string) {
+    const person = await call("person", { account }) as Person;
+    if (person?.account !== account || person.is_removed || person.code !== code || person.has_new_identity !== false)
+      return false;
+    const chat = await this.direct(call, account);
+    if (!chat) return true;
+    if (chat.hold === "identity-differs") return false;
+    const fresh = await call("chat", { chat: chat.id }) as { id?: number; with?: { person?: string }; hold?: unknown };
+    return fresh?.id === chat.id && fresh.with?.person === account && fresh.hold !== "identity-differs";
   }
 
   async expect(call: Call, account: string, code: string, { market = false } = {}) {
@@ -143,8 +187,8 @@ export class ContactCodes {
 
   private async pin(call: Call, account: string, code: string, market: boolean, replaces?: string) {
     if (!validCode(code)) throw new SafeError(cannotCheck);
-    if (!replaces && !this.peers.get(account)?.contactCode && await this.conflicts(call, account, code))
-      throw this.mismatch(account, market);
+    if (replaces) await this.guardChat(call, account, market);
+    else if (await this.conflicts(call, account, code, market)) throw this.mismatch(account, market);
     let saved = this.peers.get(account);
     if (replaces ? saved?.contactCode !== replaces : saved?.contactCode && saved.contactCode !== code)
       throw this.mismatch(account, market);
@@ -162,21 +206,100 @@ export class ContactCodes {
       saved = { ...saved, contactCode: code, ...(market && { pendingMarket: true as const }) };
       this.peers.set(account, saved);
     }
+    if (!await this.tryCode(call, account, code, replaces)) {
+      if (replaces || !await this.canRetry(call, account, code).catch(() => false) ||
+          !await this.tryCode(call, account, code).catch(() => false))
+        throw this.mismatch(account, market);
+    }
+    this.record(account, code, saved);
+  }
+
+  private async tryCode(call: Call, account: string, code: string, replaces?: string) {
     try {
       if (await call("expect_identity", { account, code, ...(replaces && { replaces }) }) !== null)
         throw new SafeError(cannotCheck);
+      return true;
     } catch (e) {
       this.signal.throwIfAborted();
-      if (differs(e)) throw this.mismatch(account, market);
+      if (differs(e)) return false;
       throw new SafeError(cannotCheck);
     }
+  }
+
+  // Only an explicit refusal means the held expectation hides the key.
+  // Use the unbound call so this read cannot itself change the sealed decision.
+  private async lookup(raw: Call, account: string): Promise<Person | null> {
+    try {
+      const result = await raw("look_up", { account });
+      if (!result || typeof result !== "object") throw new SafeError(cannotCheck);
+      return result as Person;
+    } catch (e) {
+      this.signal.throwIfAborted();
+      if (differs(e)) return null;
+      throw new SafeError(cannotCheck);
+    }
+  }
+
+  private async replace(raw: Call, account: string, code: string, before: Peer | undefined, reopen: () => Promise<void>) {
+    this.signal.throwIfAborted();
+    const saved = before?.contactCode;
+    const tried = before?.replacing;
+    const latest = this.peers.get(account);
+    if (latest?.blocked || latest?.contactCode !== saved || latest?.replacing !== tried)
+      throw new SafeError("The contact changed. Check again.");
+    const third = createHash("sha256").update("AgenC Messages replacement:" + account).digest("base64url");
+    if (third === code || third === saved || third === tried) throw new SafeError(cannotCheck);
+
+    // Write the attempt down before the first call. An earlier attempt stays
+    // on record until ARC cannot still hold it.
+    const paused = { ...latest, codeMismatch: true };
+    const pending = { ...paused, replacing: code };
+    // A code that replaces itself is accepted, but a chat it closed stays closed. It takes the long way too.
+    const direct = saved && saved !== code && !tried;
+    this.peers.set(account, tried ? paused : pending);
+    this.active.delete(account);
+    if (!direct || !await this.tryCode(raw, account, code, saved)) {
+      await this.tryCode(raw, account, third);
+      for (const held of new Set([saved, tried, code])) {
+        if (held) await this.tryCode(raw, account, third, held);
+      }
+      this.signal.throwIfAborted();
+      this.peers.set(account, pending);
+      if (!await this.tryCode(raw, account, code, third)) throw this.mismatch(account);
+    }
+
+    // A replacement always returns null, even for an obsolete key. Prove
+    // the new expectation against the relay before opening or recording it.
+    const proof = await this.lookup(raw, account);
+    if (!proof || (validCode(proof.code) && proof.code !== code)) {
+      if (!await this.tryCode(raw, account, saved ?? third, code)) throw new SafeError(cannotCheck);
+      if (saved) {
+        // This lookup normally refuses. It restores the rejected person's
+        // flags and makes the old incoming lines visible under the saved key.
+        const restored = await this.lookup(raw, account);
+        if (restored && (restored.account !== account || restored.code !== saved)) throw new SafeError(cannotCheck);
+        this.signal.throwIfAborted();
+        delete paused.replacing;
+        this.peers.set(account, paused);
+      }
+      throw this.mismatch(account);
+    }
+    if (proof.account !== account || proof.code !== code || proof.is_removed === true || proof.has_new_identity !== false)
+      throw new SafeError(cannotCheck);
+    await reopen();
+    this.record(account, code, pending);
+  }
+
+  private record(account: string, code: string, saved: Peer) {
     this.signal.throwIfAborted();
     const latest = this.peers.get(account);
-    if (latest?.blocked || latest?.contactCode !== saved?.contactCode || latest?.codeMismatch !== saved?.codeMismatch)
+    if (latest?.blocked || latest?.contactCode !== saved.contactCode || latest?.codeMismatch !== saved.codeMismatch ||
+        latest?.replacing !== saved.replacing)
       throw new SafeError("The contact changed. Check again.");
     if (latest?.contactCode !== code || latest?.codeMismatch) {
       const updated = { ...latest, contactCode: code };
       delete updated.codeMismatch;
+      delete updated.replacing;
       delete updated.contactName;
       delete updated.marketName;
       delete updated.pendingMarket;
@@ -228,71 +351,66 @@ export class ContactCodes {
     }
   }
 
-  // Only an explicit native decision can replace a pin. Outside Contact
-  // details, require a matching current key and no conversation on both reads.
-  async decide(call: Call, account: string, displayed: { safety: string; changed: boolean; closedForIdentity?: boolean } | undefined,
-      pasted: string | undefined, current: () => boolean, stillNew?: () => Promise<void>) {
-    const contact = pasted === undefined ? undefined : readContactText(pasted);
-    const saved = this.peers.get(account)?.contactCode;
-    const resolve = async () => {
-      if (stillNew) await stillNew();
-      if (contact) {
-        const found = await call("find_person", { nickname: contact.name }) as Person;
-        if (found?.account !== account || found.is_removed === true ||
-            (found.nickname !== undefined && !sameName(found.nickname, contact.name)))
-          throw this.mismatch(account, false, wrongAccount);
-        // The helper may still have the old key, but never accept a third one.
-        if (stillNew || !saved || found.code !== saved) this.observe(account, found, false, contact.code);
-      }
+  // Only Contact details can supply a displayed chat and reopen it.
+  async decide(raw: Call, account: string, displayed: {
+      safety: string; changed: boolean; closedForIdentity?: boolean; reopen(): Promise<void>;
+    } | undefined, pasted: string | undefined, current: () => boolean, stillNew?: () => Promise<void>) {
+    const call = this.bound(raw, account);
+    const before = this.peers.get(account);
+    const saved = before?.contactCode;
+    if (pasted === undefined) {
       const person = await call("person", { account }) as Person;
       if (!current() || person?.account !== account || person.is_removed === true ||
-          (displayed && !(displayed.closedForIdentity && saved && contact?.code === saved) &&
-           (person.has_new_identity !== displayed.changed || (person.safety_number ?? "") !== displayed.safety)))
+          person.has_new_identity !== displayed?.changed || (person.safety_number ?? "") !== displayed?.safety)
         throw new SafeError("The contact changed. Check again.");
-      if (contact) {
-        if (!sameName(person.nickname, contact.name)) throw this.mismatch(account, false, wrongAccount);
-        if (person.code !== null && !validCode(person.code)) throw new SafeError(cannotCheck);
-        // After a refused code the helper knows no key. It compares the new one itself before anything is sent.
+      if (displayed?.closedForIdentity) throw new SafeError(contactMismatch);
+      if (!displayed?.changed || !displayed.safety || saved || this.held(account))
+        throw new SafeError("Paste their new contact text first.");
+      await call("accept_identity", { account });
+      return;
+    }
+
+    const contact = readContactText(pasted);
+    const resolve = async () => {
+      if (stillNew) await stillNew();
+      const found = await call("find_person", { nickname: contact.name }) as Person;
+      if (found?.account !== account) throw this.mismatch(account, false, wrongAccount);
+      // The lookup itself can change the local key, flags and safety number.
+      const lookup = displayed ? await this.lookup(raw, account) : undefined;
+      const person = await call("person", { account }) as Person;
+      if (!current() || person?.account !== account || person.is_removed === true)
+        throw new SafeError("The contact changed. Check again.");
+      if (!sameName(person.nickname, contact.name)) throw this.mismatch(account, false, wrongAccount);
+      if (person.code !== null && !validCode(person.code)) throw new SafeError(cannotCheck);
+      if (lookup) {
+        if (lookup.account !== account || lookup.is_removed === true ||
+            (lookup.nickname !== undefined && !sameName(lookup.nickname, contact.name)))
+          throw this.mismatch(account, false, wrongAccount);
+        if (lookup.code !== contact.code) throw this.mismatch(account);
+      } else if (lookup === null) {
+        if (!before?.replacing && contact.code === saved) throw this.mismatch(account);
+      } else {
+        // Preserve the single correction of a failed first meeting.
         if (stillNew && person.code !== null && (person.code !== contact.code || person.has_new_identity !== false))
           throw this.mismatch(account);
         if (!saved || person.code !== saved) this.observe(account, person, false, contact.code);
       }
-      return person;
+      return { lookup, person };
     };
-    const person = await resolve();
-    if (contact) {
-      // The directory can reject a first paste before ARC has a pin.
-      // Require the same consent without inventing a key to replace.
-      if (saved ? saved !== contact.code : stillNew && this.held(account)) {
-        // A new code needs a new key. While the relay still shows the saved one, the pasted text is wrong. ARC would
-        // give up the running conversation for it, and the right text could not bring it back.
-        if (saved && await this.unchanged(call, account, saved)) throw this.mismatch(account);
-        if (!await this.peers.confirmReplacement?.(account, contact.name, this.signal) || !current())
-          throw new SafeError("Contact unchanged.");
-        await resolve();
-        // Only this decision can supply the old code.
-        // Never release the old chat's waiting lines with accept_identity.
-        await this.pin(call, account, contact.code, false, saved);
-        return true;
-      }
-      if (person.code === null && displayed?.changed && !displayed.closedForIdentity)
-        throw new SafeError(waitingForKey);
-      await this.pin(call, account, contact.code, false);
-      if (displayed?.closedForIdentity) return true;
-    } else {
-      if (displayed?.closedForIdentity) throw new SafeError(contactMismatch);
-      if (!displayed?.changed || !displayed.safety || saved || this.held(account))
-        throw new SafeError("Paste their new contact text first.");
+
+    const first = await resolve();
+    const replacing = displayed && (first.lookup === null || first.lookup?.has_new_identity === true ||
+      first.person.has_new_identity === true || displayed.changed || displayed.closedForIdentity || before?.replacing);
+    const correcting = !displayed && (saved ? saved !== contact.code : stillNew && this.held(account));
+    if (correcting && saved && await this.unchanged(raw, account, saved)) throw this.mismatch(account);
+    if (replacing || correcting) {
+      if (!await this.peers.confirmReplacement?.(account, contact.name, this.signal) || !current())
+        throw new SafeError("Contact unchanged.");
+      const second = await resolve();
+      if (!current() || (displayed && (!sameReport(first.lookup, second.lookup) || !sameReport(first.person, second.person))))
+        throw new SafeError("The contact changed. Check again.");
     }
-    if (displayed?.changed && !displayed.closedForIdentity && current()) {
-      if (contact) {
-        const after = await call("person", { account }) as Person;
-        if (after?.account !== account || after.code !== contact.code) throw this.mismatch(account);
-        if (!after.has_new_identity) return false;
-        if (!current() || after.safety_number !== displayed.safety || !displayed.safety) throw new SafeError(waitingForKey);
-      }
-      await call("accept_identity", { account });
-    }
-    return false;
+    if (replacing) await this.replace(raw, account, contact.code, before, displayed.reopen);
+    else await this.pin(call, account, contact.code, false, correcting ? saved : undefined);
   }
 }

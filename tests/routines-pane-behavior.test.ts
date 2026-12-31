@@ -217,7 +217,7 @@ async function runHarness(): Promise<HarnessResult> {
                 emit(); releaseFirst(sample("race-run", "starting"));
                 await until(() => notices.length === 1, "coalesced terminal notification");
                 assert(getCalls === 2, "terminal invalidation during a pending starting read is fetched again");
-                assert(notices[0].title === "AgenC · Routines" && notices[0].options.body === "Review project: finished.", "completion notification uses concise routine status");
+                assert(notices[0].title === "AgenC · Routines" && notices[0].options.body === "Routine finished.", "completion notification keeps the routine name private");
                 emit(); await settle(); assert(notices.length === 1, "duplicate terminal event is deduplicated");
                 await renderHook(true, 2); notices[0].onclick(); await settle();
                 assert(clicks[0]?.callbackVersion === 2 && clicks[0]?.sessionId === "notification-session" && focusCalls === 1 && notices[0].closed, "notification click focuses and opens session through latest callback");

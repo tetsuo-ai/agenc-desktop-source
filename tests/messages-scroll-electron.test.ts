@@ -416,7 +416,7 @@ it("puts the first keystroke into the composer after finding, answering and sele
           if (req.action === "open" && req.account === "River") current = first;
           if (req.action === "show") current = req.chat === 2 ? second : first;
           if (req.action === "answer" && req.chat === 2) {
-            steady = before === q(".request button.accent").getBoundingClientRect().top;
+            steady = before === q(".request-answers button:last-child").getBoundingClientRect().top;
             second.request = false;
           }
           return structuredClone({ok:true,inbox:{state:"open",account:"me",online:true,
@@ -440,8 +440,8 @@ it("puts the first keystroke into the composer after finding, answering and sele
       const found = type();
       await click(q('[data-account="second"]'));
       const gated = !q("textarea");
-      before = q(".request button.accent").getBoundingClientRect().top;
-      await click(q(".request button.accent"));
+      before = q(".request-answers button:last-child").getBoundingClientRect().top;
+      await click(q(".request-answers button:last-child"));
       const answered = type();
       await click(q('[data-account="first"]'));
       return {found,gated,steady,answered,selected:type()};

@@ -59,10 +59,7 @@ it("explains when the connected service lacks the picker", () => {
 it("names the open jobs list and options and lets the keyboard change agents or cancel", async () => {
   const { window, document } = installMiniDom();
   window.agenc = { timeline: true, platform: "darwin" };
-  vi.stubGlobal("getComputedStyle", (node: Element) => {
-    Object.assign(node, { offsetTop: 0, offsetLeft: 0 });
-    return { width: "200px", height: "64px" };
-  });
+  vi.stubGlobal("getComputedStyle", () => ({ width: "200px", height: "64px" }));
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.body.appendChild(document.createElement("div")) as unknown as Element);
   const agent = (name: string, enabled: boolean) => ({
@@ -116,10 +113,7 @@ it("names the open jobs list and options and lets the keyboard change agents or 
 it("keeps the agent chosen for open jobs on the way through other lists and chats, and falls back when it is gone", async () => {
   const { window, document } = installMiniDom();
   window.agenc = { timeline: true, platform: "darwin" };
-  vi.stubGlobal("getComputedStyle", (node: Element) => {
-    Object.assign(node, { offsetTop: 0, offsetLeft: 0 });
-    return { width: "200px", height: "64px" };
-  });
+  vi.stubGlobal("getComputedStyle", () => ({ width: "200px", height: "64px" }));
   const { createRoot } = await import("react-dom/client");
   const agent = (name: string, retired = false) => ({ id: name, name, address: name, balance: small, earn: { enabled: false, retired } } as AgentView);
   const all = [agent("Writer"), agent("Editor"), agent("Reader")];

@@ -13,7 +13,7 @@ import { dialog, type BrowserWindow } from "electron";
 import type { DesktopControl } from "../desktopControl.js";
 import type { ManagedInbox } from "./managed.js";
 import { Conversations, contactTitle, idlePaused, remaining, type CoreConfirmation, type MessageGrantPolicy } from "./conversations.js";
-import { agentsOff, validContact, receiveResult, whileAwayPage, agentText, peerLines, shared, personalData, sameIdentity, untilStopped, type MessageAccess, type MessageResult,
+import { agentsOff, signedOutResult, validContact, receiveResult, whileAwayPage, agentText, peerLines, shared, personalData, sameIdentity, untilStopped, type MessageAccess, type MessageResult,
   type MessageReview, type MessageToolHost } from "./agentTools.js";
 
 export type { MessageGrantPolicy } from "./conversations.js";
@@ -57,7 +57,7 @@ const connecting = "Nothing was sent or read. The two accounts are still connect
 // foreground decision can create a grant. A binding is still needed on every
 // tool call, even when the owner leaves the chat or opens Messages to watch.
 export function messageReviewHost(getShell: () => BrowserWindow | null, control: Pick<DesktopControl, "ui">,
-    host: Pick<ManagedInbox, "collaborate"> & Partial<Pick<ManagedInbox, "bindConversations" | "deletingAccount" | "privateConnection">>,
+    host: Pick<ManagedInbox, "collaborate"> & Partial<Pick<ManagedInbox, "bindConversations" | "deletingAccount" | "privateConnection" | "signedOut">>,
     available: (granted?: boolean) => boolean, policy?: MessageGrantPolicy, notice?: () => void, enabled = () => true): MessageReviewHost {
   const conversations = new Conversations(policy, getShell);
   conversations.changed = host.bindConversations?.(conversations);
@@ -73,6 +73,7 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
     const { sessionId: id, agent } = caller;
     const core = agent === "core";
     if (caller.routineRun || caller.subagent || !caller.valid() || caller.signal.aborted) return declined;
+    if (host.signedOut) return signedOutResult(proposal);
     if (core && policy?.handingOver?.(id)) return handingOver;
     // A one-time approval for another peer must not bypass an active
     // conversation, including one paused at its turn or byte limit.
@@ -472,6 +473,7 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
     };
     try {
       const result = await run().catch(() => declined);
+      if (host.signedOut && result.status === "declined") return signedOutResult(proposal);
       return timeout ?? result;
     } finally {
       if (!grant && attempted && !accepted && original && (!signal.aborted || timeout === unanswered) && sameTurn()) {

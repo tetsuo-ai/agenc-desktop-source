@@ -3,7 +3,7 @@ import { heldBack, longMessage, readNotice, receivePage, tooLongForPreview } fro
 import { advance, delayMs, reserve, through, type UsageStore } from "./agentUsage.js";
 import { agentText, sameIdentity, shared, untilStopped, type MessageAccess, type MessageIdentity, type MessageProposal, type MessageResult, type MessageReview } from "./agentTools.js";
 import { checkRoute, type InboxSetup } from "./route.js";
-import { mostLines, type Answer, type Contact, type Inbox, type Keep, type Line, type Request as PaneRequest, type Thread } from "../../shared/messages.js";
+import { mostLines, signedOutError, type Answer, type Contact, type Inbox, type Keep, type Line, type Request as PaneRequest, type Thread } from "../../shared/messages.js";
 import { SafeError, SendRefused, start, type Session, type Route } from "./process.js";
 import type { Peer } from "./vault.js";
 import { RequestList } from "./requestList.js";
@@ -32,6 +32,7 @@ export interface PeerStore {
   contactsOnly?(): boolean;
   owner?(): string | undefined;
   accountChanged?(): void;
+  signedOut?(): boolean;
   compared?(peer: string): boolean;
 }
 
@@ -425,6 +426,7 @@ export class InboxHost {
       const mine = row(await s.call("account"));
       ensure(mine.id === this.owner && mine.is_removed === false);
       this.checkName(seller.name, account);
+      await s.codes.guardChat(s.call, account, true);
       if (!await sellerMatches(s.call, seller, s.codes)) return sellerChanged;
       if (this.peers.get(account)?.blocked) return sellerBlocked;
       await checkSellerCode(s.codes.bound(s.call, account, true), s.codes, seller);
@@ -493,12 +495,14 @@ export class InboxHost {
         if (!await sellerMatches(call, seller, s.codes)) throw new SellerUnavailable();
         this.checkName(target, seller.account);
         const chats = directChats(await call("chats"));
-        const known = chats.find(c => c.account === seller.account && !c.closedForIdentity);
+        const known = chats.find(c => c.account === seller.account);
+        ensure(!known?.closedForIdentity);
         const names = chats.length ? row(await call("nicknames")) : {};
         ensure(!chats.some(c => c.account !== seller.account && sameName(names[c.account], target)));
         // A thread alone can be an unanswered request. Treat it as a new contact
         // and leave all of its earlier messages behind the send grant's cursor.
         const info = known && row(await call("person", { account: seller.account }));
+        ensure(!info || info.has_new_identity === false);
         const checked = !!info && await s.codes.check(call, seller.account, info, { market: true, comparing: seller.code });
         if (!known || !this.accepted(seller.account, info?.is_verified === true)) {
           const outgoing = access.agent + " for " + senderName() + ": " + proposal.text;
@@ -1142,6 +1146,8 @@ export class InboxHost {
             codes: new ContactCodes(this.peers, guard.signal),
             call: async (method, params) => {
               guard.signal.throwIfAborted();
+              if (method === "open_chat" || method === "accept_identity" || method === "find_person" || method === "look_up")
+                ensure(!this.peers.signedOut?.(), signedOutError);
               const value = await untilStopped(guard.signal, session.call(method, params));
               guard.signal.throwIfAborted();
               if (method === "account") {
@@ -1274,7 +1280,7 @@ export class InboxHost {
         } else if (!pasted && ACCOUNT.test(target)) peer = target;
         else {
           ensure(nickname(target), "Use a Messages name, a full account ID or complete contact text.");
-          ensure(this.usage?.publicName()?.toLowerCase() !== target.toLowerCase(), "Use another person's account ID.");
+          ensure(this.usage?.publicName()?.toLowerCase() !== target.toLowerCase(), "This is your own contact. Paste the other person's.");
           const found = row(await s.call("find_person", { nickname: target }));
           peer = account(found.account);
           ensure(found.is_removed !== true);
@@ -1285,6 +1291,7 @@ export class InboxHost {
           if (peer !== me && !repair) {
             if (!pasted && !this.peers.get(peer)?.blocked && s.codes.held(peer))
               throw new ContactMismatch(peer, "You pasted a contact for this account that does not match. Ask for their contact text and paste it here.");
+            if (pasted && !this.peers.get(peer)?.blocked) await s.codes.guardChat(s.call, peer, false);
             // Compare before anything is saved. A wrong paste for a stranger leaves nothing behind.
             if (pasted && await this.stranger(s, peer)) {
               const known = [found.code, row(await s.codes.bound(s.call, peer)("look_up", { account: peer })).code];
@@ -1293,10 +1300,10 @@ export class InboxHost {
             s.codes.observe(peer, found, false, pasted?.code);
           }
         }
-        ensure(peer !== me, "Use another person's account ID.");
+        ensure(peer !== me, "This is your own contact. Paste the other person's.");
         if (this.peers.get(peer)?.blocked) throw new BlockedContact(peer);
         if (repair) {
-          ensure(peer === account(r.account) && (s.codes.held(peer) || s.codes.incomplete(peer)), "Check the account in Contact details.");
+          ensure(peer === account(r.account), "Check the account in Contact details.");
           const empty = new Set<number>();
           const chats = directChats(await s.call("chats"), empty);
           ensure(!chats.some(c => c.account === peer && (!empty.has(c.chat) || this.accepted(peer))),
@@ -1305,11 +1312,12 @@ export class InboxHost {
           // A pending change needs the explicit decision in Contact details.
           // An empty chat is otherwise hidden from the conversation list.
           const existing = chats.find(c => c.account === peer);
-          if (existing && row(await s.call("person", { account: peer })).has_new_identity === true) {
+          if (existing && (existing.closedForIdentity || row(await s.call("person", { account: peer })).has_new_identity === true)) {
             active = existing.chat;
             opened = peer;
             break;
           }
+          ensure(s.codes.held(peer) || s.codes.incomplete(peer), "Check the account in Contact details.");
         }
         const call = s.codes.bound(s.call, peer, !!seller);
         if (pasted) {
@@ -1323,7 +1331,7 @@ export class InboxHost {
               if (chats.some(c => c.account === peer && (!empty.has(c.chat) || this.accepted(peer))))
                 throw s.codes.mismatch(peer, false, "This chat is paused. Paste their contact text in Contact details.");
             };
-            await s.codes.decide(call, peer, undefined, repair ? r.text : r.account, () => this.session === s && this.focused() &&
+            await s.codes.decide(s.call, peer, undefined, repair ? r.text : r.account, () => this.session === s && this.focused() &&
               !this.peers.get(peer)?.blocked && (s.codes.held(peer) || s.codes.incomplete(peer)), repair ? undefined : stillNew);
           } else await s.codes.expect(call, peer, pasted.code);
           comparison = { account: peer, ...pasted };
@@ -1488,10 +1496,9 @@ export class InboxHost {
         }
         if (r.action === "checkContact" || r.action === "acceptIdentity") {
           const fresh = await s.call("chat", { chat });
-          // A replacement may have closed this chat before open_chat failed.
-          // Only a fresh paste can retry that transition from the old details.
-          const retry = r.action === "checkContact" && contact(fresh).closedForIdentity && !current.closedForIdentity;
-          this.checkChat(s, current, fresh, this.focused, retry);
+          const checking = r.action === "checkContact";
+          const closedForIdentity = contact(fresh).closedForIdentity;
+          this.checkChat(s, current, fresh, this.focused, checking);
           if (r.action === "checkContact") {
             ensure(typeof r.text === "string");
             comparison = { account: peer, ...readContactText(r.text) };
@@ -1500,16 +1507,19 @@ export class InboxHost {
           if (this.agent?.peer === peer) this.agent.controller.abort();
           const call = s.codes.bound(s.call, peer);
           const valid = () => this.session === s && this.displayed === current && this.focused() && !this.peers.get(peer)?.blocked;
-          const replaced = await s.codes.decide(call, peer, retry ? { ...current, closedForIdentity: true } : current,
-            r.action === "checkContact" ? r.text : undefined, valid);
-          if (replaced) {
+          const reopen = async () => {
             this.composing = undefined;
+            this.loaded = undefined;
             this.compared.delete(peer);
             ensure(valid());
             active = item(row(await call("open_chat", { person: peer })).chat);
-            ensure(active !== chat, contactMismatch);
+            const reopened = contact(await call("chat", { chat: active }));
+            ensure(reopened.chat === active && reopened.account === peer && !reopened.closedForIdentity, contactMismatch);
+            ensure(valid());
             opened = peer;
-          }
+          };
+          await s.codes.decide(s.call, peer, { ...current, closedForIdentity: closedForIdentity || current.closedForIdentity, reopen },
+            r.action === "checkContact" ? r.text : undefined, valid);
           break;
         }
         ensure(!current.closedForIdentity, contactMismatch);
@@ -1522,6 +1532,7 @@ export class InboxHost {
           "The contact changed. Check the safety number again.",
         );
         if (r.action === "verify") {
+          ensure(!this.peers.signedOut?.(), signedOutError);
           ensure(safety(r.number) === current.safety && this.focused());
           // Comparing a number is not an answer to a request. Keep the
           // decision explicit so legacy verification cannot give an agent access.
@@ -1531,6 +1542,7 @@ export class InboxHost {
         } else if (r.action === "answer") {
           ensure(current.request);
           this.checkChat(s, current, await s.call("chat", { chat }));
+          ensure(!this.peers.signedOut?.(), signedOutError);
           this.accept(peer);
         } else if (r.action === "send") {
           ensure(typeof r.text === "string" && Buffer.byteLength(r.text) <= 16384,
@@ -1556,6 +1568,7 @@ export class InboxHost {
           if (fresh.state !== "frozen" && beingChecked(fresh)) throw new DeviceCheck(stopped);
           ensure(!stopped, stopped);
           s.codes.allowed(peer, !!selected);
+          ensure(!this.peers.signedOut?.(), signedOutError);
           attempting();
           await s.codes.bound(s.call, peer, !!selected)("send", { chat, text: message });
           ensure(this.session === s);
@@ -1648,6 +1661,7 @@ export class InboxHost {
           (openingCode == null || observed?.code === openingCode), "The contact changed. Check again.");
         ensure(this.focused(), "Return to Messages and try again.");
         if (comparison && !current.codeMismatch && !current.cannotCheck) s.codes.finish(comparison);
+        if (opened && action === "checkContact") current.reopened = true;
         if (opened && (!current.unread || seller)) this.composing = { peer: opened, chat: current.chat, seller };
       }
       if (this.composing?.chat === current.chat && this.composing.seller)
@@ -1719,8 +1733,6 @@ export class InboxHost {
     const fresh = row(await s.call("chat", { chat }));
     ensure(fresh.id === chat && contact(fresh).account === c.account);
     const changed = info.has_new_identity !== false;
-    // ARC can keep a closed chat alongside a new one for the same account.
-    // Its hold belongs to that chat alone.
     const closedForIdentity = fresh.hold === "identity-differs";
     // A refresh must not rebind the same open editor to a new key even
     // when ARC supplied neither a new safety number nor a change flag.

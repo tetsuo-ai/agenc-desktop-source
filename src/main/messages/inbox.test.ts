@@ -698,10 +698,10 @@ describe("Contact choices", () => {
 });
 
 
-it.each(["find_person", "look_up", "person"])("rejects a nickname mismatch at %s before opening", async method => {
+it.each(["look_up", "person"])("rejects a nickname mismatch at %s before opening", async method => {
   const peers = new Map(), p = pilot(peers);
   await p.h.handle(unlock);
-  p.values.find_person = { account: person, nickname: "Alex" };
+  p.values.find_person = { account: person };
   p.values.person = { ...unverified, nickname: "Alex" };
   p.values[method] = { ...unverified, nickname: "Alex_" };
   expect((await p.h.handle({ action: "open", account: "Alex" })).ok).toBe(false);
@@ -713,7 +713,7 @@ it.each(["find_person", "look_up", "person"])("rejects a nickname mismatch at %s
 it.each(["alex_2", "Alex_2", "ALEX_2"])("finds a person who is asked for as %s", async typed => {
   const p = pilot(new Map());
   await p.h.handle(unlock);
-  p.values.find_person = { account: person, nickname: "alex_2" };
+  p.values.find_person = { account: person };
   p.values.look_up = { account: person, nickname: "alex_2" };
   p.values.person = { ...unverified, nickname: "alex_2" };
   expect(await p.h.handle({ action: "open", account: typed })).toMatchObject({ ok: true, inbox: { current: { account: person, name: "alex_2" } } });

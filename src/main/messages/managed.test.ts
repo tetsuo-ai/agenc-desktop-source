@@ -1,3 +1,4 @@
+import { identityDouble } from "./identityDouble.js";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { MessageConnection } from "./connection.js";
@@ -96,8 +97,8 @@ function fixture() {
     return {call,stop:stopped,get exited() { return exit.promise; }};
   });
   let active = true;
-  const start = () => {
-    const host = new ManagedInbox(setup,vi.fn(),()=>active,launched,new Vault(setup),async()=>{});
+  const start = (platform = process.platform) => {
+    const host = new ManagedInbox(setup,vi.fn(),()=>active,launched,new Vault(setup),async()=>{},platform);
     cleanups.push(()=>host.dispose());
     return host;
   };
@@ -203,8 +204,8 @@ it("keeps the ID usable without promising a nickname the relay hasn't confirmed"
   expect(result).not.toHaveProperty("inbox.ownName");
 });
 // The first connection after signing up can fail, as through a slow Tor relay.
-async function unnamed(restored = false) {
-  const f=fixture(),h=f.start();
+async function unnamed(restored = false, platform = process.platform) {
+  const f=fixture(),h=f.start(platform);
   f.values.account_settings={nicknames:[]};
   f.values.status={status:"waiting",has_chats:false};
   f.problem.set("connect",new Error("no way yet"));
@@ -317,6 +318,91 @@ it("does not resend an unknown signup outcome on restart or status",async()=>{
   expect(await next.handle({action:"resume"})).toMatchObject({inbox:{mode:"retry"}});
   expect(f.names().filter(m=>m==="create_account")).toHaveLength(1);
 });
+it("keeps the form of an unconfirmed sign-up, checks on the next press and asks again only if there is no account",async()=>{
+  const asked = (f: ReturnType<typeof fixture>) => f.names().filter(m=>m==="create_account").length;
+  const request = {...signup,history:"7"};
+  const view = {ok:true,inbox:{state:"locked",mode:"retry",pendingName:signup.name,
+    notice:"The chat server didn’t confirm your account in time. Choose Finish setup to check and try again."}};
+  for (const created of [true,false]) {
+    const f = fixture(), h = f.start();
+    f.problem.set("create_account",new Error("private diagnostic"));
+    expect(await h.handle(request)).toMatchObject(view);
+    // Back from another page, and the background start of the app.
+    await h.resume();
+    expect(await h.handle({action:"start"})).toMatchObject(view);
+    expect(asked(f)).toBe(1);
+    f.problem.clear();
+    if (created) f.values.account = {id,login_name:signup.name,is_removed:false};
+    expect(await h.handle(request)).toMatchObject({ok:true,inbox:{state:"open",account:id}});
+    expect(asked(f)).toBe(created ? 1 : 2);
+  }
+});
+it("finishes an unconfirmed restore with the code that was entered, and asks the server again only if the account is not here",async()=>{
+  const asked = (f: ReturnType<typeof fixture>) => f.names().filter(m=>m==="recover_with_password").length;
+  const view = {ok:true,inbox:{state:"locked",mode:"recover",pendingName:signup.name}};
+  const notice = "The chat server didn’t confirm this in time. Choose Finish setup to check and try again.";
+  for (const restored of [true,false]) for (const restarted of [true,false]) {
+    const f = fixture();
+    let h = f.start();
+    f.problem.set("recover_with_password",new Error("private diagnostic"));
+    const first = await h.handle(restore);
+    expect(first).toMatchObject({...view,inbox:{...view.inbox,notice}});
+    expect(JSON.stringify(first)).not.toMatch(/private diagnostic|zzzz/);
+    if (restarted) { h.dispose(); h = f.start(); }
+    // The background start asks nobody by itself.
+    await h.resume();
+    expect(await h.handle({action:"start"})).toMatchObject(view);
+    expect(asked(f)).toBe(1);
+    f.problem.clear();
+    if (restored) f.values.account = {id,login_name:signup.name,is_removed:false};
+    expect(await h.handle({action:"resume"})).toMatchObject({ok:true,inbox:{state:"open",account:id}});
+    expect(asked(f)).toBe(restored ? 1 : 2);
+    expect(f.call.mock.calls.filter(([m]) => m === "recover_with_password").at(-1)![1]).toMatchObject({credentials:{name:restore.name,password:restore.password}});
+    expect(f.names()).not.toContain("create_account");
+  }
+});
+it("lets a person correct a mistyped code after an answer that never came",async()=>{
+  const f = fixture(), h = f.start();
+  f.problem.set("recover_with_password",new Error("private diagnostic"));
+  expect(await h.handle({...restore,password:"a".repeat(43)})).toMatchObject({inbox:{mode:"recover",pendingName:signup.name}});
+  f.problem.set("recover_with_password",new LoginRefused());
+  const refused = await h.handle({action:"resume"});
+  expect(refused).toMatchObject({ok:true,inbox:{state:"locked",mode:"recover",notice:new LoginRefused().message}});
+  expect(refused).not.toMatchObject({inbox:{pendingName:expect.anything()}});
+  f.problem.clear();
+  expect(await h.handle(restore)).toMatchObject({ok:true,inbox:{state:"open",account:id}});
+});
+it("keeps the history chosen at Finish setup when the account was there already",async()=>{
+  const f = fixture(), h = f.start();
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m,params) => {
+    if (m === "set_retention") f.values.retention = params;
+    return call(m,params);
+  });
+  f.problem.set("create_account",new Error("lost reply"));
+  expect(await h.handle({...signup,history:"forever"})).toMatchObject({inbox:{mode:"retry"}});
+  f.problem.clear();
+  f.values.account = {id,login_name:signup.name,is_removed:false};
+  expect(await h.handle({...signup,history:"7"})).toMatchObject({inbox:{state:"open",history:"7"}});
+  expect(f.names().filter(m=>m==="create_account")).toHaveLength(1);
+});
+it.each(["sleep", "end of the helper", "lock"])("takes the sheet with the sign-in code away on %s", async why => {
+  const f = fixture(), h = f.start("darwin");
+  touchID();
+  await h.handle(signup);
+  let showing = false;
+  doubles.show.mockImplementationOnce((_parent, box: Electron.MessageBoxOptions) => new Promise(resolve => {
+    showing = box.detail!.includes(signup.name);
+    box.signal?.addEventListener("abort", () => { showing = false; resolve({ response: 0 }); });
+  }));
+  const reply = h.handle({action:"reveal"}, () => true);
+  await vi.waitFor(() => expect(showing).toBe(true));
+  if (why === "sleep") h.pause();
+  else if (why === "lock") void h.handle({action:"lock"});
+  else f.launched.mock.calls.at(-1)![4]("closed");
+  await vi.waitFor(() => expect(showing).toBe(false));
+  expect(JSON.stringify(await reply)).not.toContain('"open"');
+});
 it("allows a different login after a definitive conflict",async()=>{
   const f=fixture(),h=f.start();
   f.problem.set("create_account",new NameTaken());
@@ -337,9 +423,12 @@ it("allows correcting a refused recovery without registering or reserving any na
   expect(f.names()).not.toContain("create_account");
 });
 it("never displays the sign-in code without OS authentication",async()=>{
-  const f=fixture(),h=f.start();
+  const f=fixture(),h=f.start("darwin");
+  touchID();
+  doubles.canPrompt.mockReturnValue(false);
   await h.handle(signup);
-  expect(await h.handle({action:"reveal"})).toMatchObject({ok:false});
+  expect(await h.handle({action:"reveal"})).toMatchObject({ok:false,error:expect.stringContaining("requires Touch ID")});
+  expect(doubles.prompt).not.toHaveBeenCalled();
   expect(doubles.show).not.toHaveBeenCalled();
 });
 it("deletes only the selected account after native confirmation and relay acknowledgement",async()=>{
@@ -401,8 +490,28 @@ it.each(["pause","lock","other window","destroyed","timeout"])("cancels the conf
   expect(new Vault(f.setup).exists()).toBe(true);
 });
 
-it.runIf(process.platform==="darwin")("reveals only to the same parent after Touch ID yields focus",async()=>{
-  const f=fixture(),h=f.start();
+it.each(["continue", "wrong account", "left page"])("checks the account again after a deletion sheet returns to the shell (%s)", async why => {
+  const f = fixture(), h = f.start();
+  await h.handle(signup);
+  vi.useFakeTimers();
+  touchID();
+  f.call.mockClear();
+  let visible = true;
+  doubles.show.mockImplementationOnce(async () => {
+    if (why !== "left page") f.focus(false);
+    if (why === "wrong account") f.values.account = { id: peer, login_name: signup.name, is_removed: false };
+    if (why === "left page") visible = false;
+    return { response: 1 };
+  });
+  const pending = h.handle({ action: "delete", account: id }, () => visible);
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(f.names()).toEqual(why === "continue" ? ["status", "account", "status", "delete_account"] :
+    why === "wrong account" ? ["status", "account"] : ["status"]);
+  expect((await pending).ok).toBe(why === "continue");
+});
+
+it("reveals only to the same parent after Touch ID yields focus",async()=>{
+  const f=fixture(),h=f.start("darwin");
   await h.handle(signup);
   const win={isDestroyed:()=>false};
   doubles.focused.mockReturnValue(win);
@@ -421,9 +530,392 @@ it.runIf(process.platform==="darwin")("reveals only to the same parent after Tou
   expect(doubles.show).toHaveBeenCalledTimes(1);
   expect(doubles.show.mock.calls[0]?.[0]).toBe(win);
   expect(JSON.stringify(answer)).not.toContain(new Vault(f.setup).read()!.password);
+  doubles.prompt.mockRejectedValueOnce(Error("cancelled"));
+  expect(await h.handle({action:"reveal"})).toEqual(hiddenCode);
   doubles.prompt.mockImplementationOnce(async()=>h.pause());
-  expect((await h.handle({action:"reveal"})).ok).toBe(false);
+  expect(await h.handle({action:"reveal"})).toEqual(hiddenCode);
   expect(doubles.show).toHaveBeenCalledTimes(1);
+});
+
+function touchID() {
+  const parent = { isDestroyed: vi.fn(() => false), isFocused: vi.fn(() => true) };
+  doubles.focused.mockReturnValue(parent);
+  doubles.canPrompt.mockReturnValue(true);
+  doubles.prompt.mockResolvedValue(undefined);
+  return parent;
+}
+
+const hiddenCode = { ok: false, error: "Sign-in code stayed hidden." };
+
+it("keeps a proof for the same sign-in when the server confirms the public name", async () => {
+  const f = await unnamed(false, "darwin");
+  touchID();
+  doubles.prompt.mockImplementationOnce(async () => {
+    f.online();
+    await f.settled();
+    expect(f.saved().discoverable).toBe(true);
+  });
+  expect((await f.h.handle({ action: "reveal" }, () => true)).ok).toBe(true);
+  expect(doubles.show).toHaveBeenCalledOnce();
+});
+
+it("expires the proof even if the last account check is slow", async () => {
+  const f = fixture(), h = f.start("darwin"), parent = touchID();
+  await h.handle(signup);
+  vi.useFakeTimers();
+  const pending = deferred();
+  f.call.mockImplementationOnce(async () => { await pending.promise; return f.values.account; });
+  doubles.prompt.mockImplementationOnce(async () => {
+    parent.isFocused.mockReturnValue(false);
+    setTimeout(() => parent.isFocused.mockReturnValue(true), 59_800);
+  });
+  const finished = vi.fn();
+  const answer = h.handle({ action: "reveal" }, () => true).then(finished);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(finished).toHaveBeenCalledExactlyOnceWith(hiddenCode);
+  pending.resolve();
+  await answer;
+  expect(doubles.show).not.toHaveBeenCalled();
+});
+
+it("releases the sign-in button on leaving Messages during the last account check", async () => {
+  const f = fixture(), h = f.start("darwin");
+  touchID();
+  await h.handle(signup);
+  vi.useFakeTimers();
+  let here = true;
+  const pending = deferred(), finished = vi.fn();
+  f.call.mockClear().mockImplementationOnce(async () => { await pending.promise; return f.values.account; });
+  const answer = h.handle({ action: "reveal" }, () => here).then(finished);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.names()).toEqual(["account"]);
+  here = false;
+  await vi.advanceTimersByTimeAsync(50);
+  expect(finished).toHaveBeenCalledExactlyOnceWith(hiddenCode);
+  pending.resolve();
+  await answer;
+  expect(doubles.show).not.toHaveBeenCalled();
+});
+
+it("shows the sign-in code after a late return with the keyboard still in the shell", async () => {
+  const f = fixture(), h = f.start("darwin"), parent = touchID();
+  await h.handle(signup);
+  vi.useFakeTimers();
+  doubles.prompt.mockImplementationOnce(async () => {
+    f.focus(false);
+    parent.isFocused.mockReturnValue(false);
+    doubles.focused.mockReturnValue(null);
+  });
+  const pending = h.handle({ action: "reveal" }, () => true);
+  await vi.advanceTimersByTimeAsync(59_800);
+  expect(doubles.prompt).toHaveBeenCalledExactlyOnceWith("show your Messages sign-in code");
+  expect(doubles.show).not.toHaveBeenCalled();
+  parent.isFocused.mockReturnValue(true);
+  doubles.focused.mockReturnValue(parent);
+  await vi.advanceTimersByTimeAsync(50);
+  const answer = await pending;
+  const code = new Vault(f.setup).read()!.password;
+  expect(doubles.show).toHaveBeenCalledExactlyOnceWith(parent, expect.objectContaining({ detail: expect.stringContaining(code) }));
+  expect(JSON.stringify(answer)).not.toContain(code);
+  expect(answer.ok).toBe(true);
+  expect(await h.handle({ action: "reveal" }, () => true)).toMatchObject({ ok: false });
+  expect(doubles.prompt).toHaveBeenCalledOnce();
+});
+
+it.each(["timeout", "another window", "lock", "pause", "closed", "page", "account", "session", "dialog"])(
+  "reports a hidden sign-in code and drops the proof on %s", async why => {
+    const f = fixture(), h = f.start("darwin"), parent = touchID();
+    await h.handle(signup);
+    vi.useFakeTimers();
+    let visible = true;
+    doubles.prompt.mockImplementationOnce(async () => {
+      if (why === "timeout") parent.isFocused.mockReturnValue(false);
+      if (why === "another window") doubles.focused.mockReturnValue({ ...parent });
+      if (why === "lock") await h.handle({ action: "lock" });
+      if (why === "pause") h.pause();
+      if (why === "closed") parent.isDestroyed.mockReturnValue(true);
+      if (why === "page") visible = false;
+      if (why === "account") f.values.account = { id: peer, login_name: signup.name, is_removed: false };
+      if (why === "session") Object.assign(h, { session: { call: f.call, stop: f.stopped } });
+      if (why === "dialog") doubles.show.mockRejectedValueOnce(Error("private detail"));
+    });
+    const done = vi.fn();
+    const pending = h.handle({ action: "reveal" }, () => visible).then(answer => { done(answer); return answer; });
+    const waits = why === "timeout" || why === "another window";
+    await vi.advanceTimersByTimeAsync(waits ? 59_999 : 50);
+    if (waits) expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toHaveBeenCalledExactlyOnceWith(hiddenCode);
+    expect(await pending).toEqual(hiddenCode);
+    if (why !== "dialog") expect(doubles.show).not.toHaveBeenCalled();
+    if (why === "timeout") {
+      parent.isFocused.mockReturnValue(true);
+      expect((await h.handle({ action: "reveal" }, () => true)).ok).toBe(true);
+      expect(doubles.prompt).toHaveBeenCalledTimes(2);
+      expect(doubles.show).toHaveBeenCalledOnce();
+    }
+  });
+
+it.each(["lock", "restart", "early press", "unsaved lock"])("requires one proof before reopening after %s", async how => {
+  const f = fixture(), h = f.start("darwin"), parent = touchID();
+  await h.handle(signup);
+  if (how === "unsaved lock") doubles.available = false;
+  await h.handle({ action: "lock" });
+  doubles.available = true;
+  const next = how === "restart" || how === "early press" ? f.start("darwin") : h;
+  if (how !== "early press") await next.resume();
+  expect(doubles.prompt).not.toHaveBeenCalled();
+  f.launched.mockClear();
+  f.call.mockClear();
+  const route = vi.spyOn(f.setup, "route");
+  const read = vi.spyOn(Vault.prototype, "read");
+  const write = vi.spyOn(Vault.prototype, "write");
+  const proof = deferred();
+  doubles.prompt.mockReturnValueOnce(proof.promise);
+  vi.useFakeTimers();
+  const unlock = () => next.handle({ action: "resume" }, () => true);
+  const pending = unlock();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(doubles.prompt).toHaveBeenCalledExactlyOnceWith("open your private messages");
+  expect((await unlock()).ok).toBe(false);
+  expect(doubles.prompt).toHaveBeenCalledOnce();
+  f.focus(false);
+  parent.isFocused.mockReturnValue(false);
+  proof.resolve();
+  await vi.advanceTimersByTimeAsync(5000);
+  if (how !== "early press") expect(read).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+  expect(route).not.toHaveBeenCalled();
+  expect(f.launched).not.toHaveBeenCalled();
+  expect(f.call).not.toHaveBeenCalled();
+  parent.isFocused.mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(await pending).toMatchObject({ ok: true, inbox: { state: "open", account: id } });
+  expect(f.launched).toHaveBeenCalledOnce();
+  expect(f.names()).toContain("stay_connected");
+  expect(new Vault(f.setup).read()?.locked).toBe(false);
+});
+
+it.each(["cancel", "refusal", "pause", "dispose", "lock", "closed", "timeout"])(
+  "keeps the saved lock if Touch ID ends in %s", async why => {
+    const f = fixture(), h = f.start("darwin"), parent = touchID();
+    await h.handle(signup);
+    await h.handle({ action: "lock" });
+    vi.useFakeTimers();
+    f.launched.mockClear();
+    const route = vi.spyOn(f.setup, "route");
+    doubles.prompt.mockImplementationOnce(async () => {
+      if (why === "cancel" || why === "refusal") throw Error(why);
+      if (why === "pause") { h.pause(); await h.resume(); }
+      if (why === "dispose") h.dispose();
+      if (why === "lock") await h.handle({ action: "lock" });
+      if (why === "closed") parent.isDestroyed.mockReturnValue(true);
+      if (why === "timeout") parent.isFocused.mockReturnValue(false);
+    });
+    const pending = h.handle({ action: "resume" }, () => true);
+    await vi.advanceTimersByTimeAsync(60_050);
+    expect(await pending).toMatchObject({ ok: false, error: "Messages stayed locked." });
+    expect(new Vault(f.setup).read()?.locked).toBe(true);
+    await h.resume();
+    expect(route).not.toHaveBeenCalled();
+    expect(f.launched).not.toHaveBeenCalled();
+    expect(doubles.prompt).toHaveBeenCalledOnce();
+  });
+
+it("checks Mac support on opening and Lock without probing on a refresh", async () => {
+  const f = fixture(), h = f.start("darwin");
+  touchID();
+  expect(await h.handle(signup)).toMatchObject({ inbox: { state: "open", touchID: true } });
+  for (const action of ["start", "show", "show"])
+    expect(await h.handle({ action, chat: null })).toMatchObject({ inbox: { touchID: true } });
+  expect(doubles.canPrompt).toHaveBeenCalledOnce();
+  doubles.canPrompt.mockReturnValue(false);
+  await h.handle({ action: "lock" });
+  expect(doubles.canPrompt).toHaveBeenCalledTimes(2);
+  for (let i = 0; i < 3; i++)
+    expect(await h.handle({ action: "start" })).toMatchObject({ inbox: { state: "locked", touchID: true } });
+  expect(doubles.canPrompt).toHaveBeenCalledTimes(2);
+  expect(new Vault(f.setup).read()).toMatchObject({ locked: true, requireTouchID: true });
+});
+
+it.each(["lockout", "restart", "early press", "sleep", "failed write", "pending deletion", "direct resume"])(
+  "requires proof after Mac availability changes on %s", async how => {
+    const f = fixture(), h = f.start("darwin"), vault = new Vault(f.setup);
+    touchID();
+    await h.handle(signup);
+    if (how === "failed write") doubles.available = false;
+    const lock = await h.handle({ action: "lock" });
+    doubles.available = true;
+    if (how === "failed write") expect(lock).toMatchObject({ inbox: { notice: expect.stringContaining("Locked for this session") } });
+    if (how === "lockout") {
+      doubles.prompt.mockImplementationOnce(async () => { doubles.canPrompt.mockReturnValue(false); throw Error("cancel"); });
+      expect(await h.handle({ action: "resume" })).toMatchObject({ error: "Messages stayed locked." });
+    }
+    doubles.canPrompt.mockReturnValue(false);
+    doubles.prompt.mockClear().mockRejectedValueOnce(Error("cancel"));
+    if (how === "pending deletion") vault.beginDeletion();
+    if (how === "sleep" || how === "failed write") h.pause();
+    const restart = ["restart", "early press", "pending deletion"].includes(how);
+    if (restart) h.dispose();
+    const next = restart ? f.start("darwin") : h;
+    const route = vi.spyOn(f.setup, "route");
+    f.call.mockClear();
+    f.launched.mockClear();
+    if (how !== "early press") {
+      await next.resume();
+      expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { state: "locked" } });
+    }
+    for (const action of [signup, restore, { action: "unlock", passphrase: "sample" }, { action: "enroll" }])
+      expect((await next.handle(action)).ok).toBe(false);
+    const answer = await next.handle({ action: "resume", touchID: false }, how === "direct resume" ? undefined : () => true);
+    expect(answer).toMatchObject({ ok: false, error: "Messages stayed locked." });
+    expect(doubles.prompt).toHaveBeenCalledExactlyOnceWith("open your private messages");
+    expect(route).not.toHaveBeenCalled();
+    expect(f.launched).not.toHaveBeenCalled();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { state: "locked", touchID: true } });
+    if (how !== "failed write") expect(vault.read()).toMatchObject({ locked: true, requireTouchID: true });
+    if (how === "pending deletion") expect(vault.deletion()).toBe("pending");
+    if (how === "failed write") {
+      expect(await next.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open", touchID: true } });
+      await next.handle({ action: "lock" });
+      expect(vault.read()).toMatchObject({ locked: true, requireTouchID: true });
+    }
+  });
+
+it("keeps a lock issued before the profile opens across a restart", async () => {
+  const f = fixture(), first = f.start("darwin");
+  touchID();
+  await first.handle(signup);
+  first.dispose();
+  const loading = f.start("darwin");
+  const opening = loading.resume();
+  await loading.handle({ action: "lock" });
+  await opening;
+  loading.dispose();
+  f.launched.mockClear();
+  doubles.canPrompt.mockReturnValue(false);
+  const next = f.start("darwin");
+  await next.resume();
+  expect(f.launched).not.toHaveBeenCalled();
+  expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { state: "locked", touchID: true } });
+});
+
+it("remembers a Mac first able to ask at Lock through successful unlocks and later locks", async () => {
+  const f = fixture(), h = f.start("darwin"), vault = new Vault(f.setup);
+  touchID();
+  doubles.canPrompt.mockReturnValue(false);
+  await h.handle(signup);
+  doubles.canPrompt.mockReturnValue(true);
+  expect(await h.handle({ action: "lock" })).toMatchObject({ inbox: { touchID: true } });
+  doubles.canPrompt.mockReturnValue(false);
+  expect(await h.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open", touchID: true } });
+  expect(doubles.prompt).toHaveBeenCalledOnce();
+  expect(vault.read()).toMatchObject({ locked: false, requireTouchID: true });
+  h.dispose();
+  const next = f.start("darwin");
+  await next.resume();
+  expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { state: "open", touchID: true } });
+  expect(doubles.prompt).toHaveBeenCalledOnce();
+  await next.handle({ action: "lock" });
+  doubles.prompt.mockRejectedValueOnce(Error("cancel"));
+  expect(await next.handle({ action: "resume" })).toMatchObject({ error: "Messages stayed locked." });
+  expect(doubles.prompt).toHaveBeenCalledTimes(2);
+  expect(vault.read()).toMatchObject({ locked: true, requireTouchID: true });
+});
+
+it.each(["startup", "first view", "first press", "later press"])("protects a 0.1.49 saved lock when the Mac can first ask at %s", async when => {
+  const f = fixture(), old = f.start("linux"), vault = new Vault(f.setup);
+  await old.handle(signup);
+  await old.handle({ action: "lock" });
+  old.dispose();
+  expect(vault.read()).not.toHaveProperty("requireTouchID");
+  const next = f.start("darwin");
+  touchID();
+  if (when === "later press") doubles.canPrompt.mockReturnValue(false);
+  if (when === "first view")
+    expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { state: "locked", touchID: true } });
+  else if (when !== "first press") await next.resume();
+  expect(doubles.prompt).not.toHaveBeenCalled();
+  doubles.canPrompt.mockReturnValue(when !== "startup");
+  doubles.prompt.mockRejectedValueOnce(Error("cancel"));
+  expect(await next.handle({ action: "resume" })).toMatchObject({ error: "Messages stayed locked." });
+  expect(vault.read()).toMatchObject({ locked: true, requireTouchID: true });
+  next.dispose();
+  doubles.canPrompt.mockReturnValue(false);
+  const again = f.start("darwin");
+  await again.resume();
+  expect(await again.handle({ action: "start" })).toMatchObject({ inbox: { touchID: true } });
+  expect(await again.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open" } });
+  expect(doubles.prompt).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a person's Lock while the helper exits after a pending deletion check", async () => {
+  const f = await interrupted();
+  f.arc({ status: "online" });
+  touchID();
+  const next = f.start("darwin"), exiting = deferred();
+  f.exit.promise = exiting.promise;
+  const checking = next.resume();
+  await vi.waitFor(() => expect(f.files()).not.toContain(".deleting"));
+  doubles.available = false;
+  await next.handle({ action: "lock" });
+  doubles.available = true;
+  doubles.canPrompt.mockReturnValue(false);
+  exiting.resolve();
+  await checking;
+  f.launched.mockClear();
+  doubles.prompt.mockRejectedValueOnce(Error("cancel"));
+  expect(await next.handle({ action: "resume" })).toMatchObject({ error: "Messages stayed locked." });
+  expect(f.launched).not.toHaveBeenCalled();
+});
+
+it.each(["linux", "darwin"] as const)("keeps one-click Unlock when Touch ID is unavailable on %s", async platform => {
+  const f = fixture(), h = f.start(platform);
+  touchID();
+  doubles.canPrompt.mockReturnValue(platform === "linux");
+  await h.handle(signup);
+  expect(await h.handle({ action: "lock" })).toMatchObject({ inbox: { mode: "saved", touchID: false } });
+  expect(new Vault(f.setup).read()).not.toHaveProperty("requireTouchID");
+  expect(await h.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open" } });
+  if (platform === "linux") expect(doubles.canPrompt).not.toHaveBeenCalled();
+  expect(doubles.prompt).not.toHaveBeenCalled();
+});
+
+it("distinguishes Lock from a first start or a connection failure on a Touch ID Mac", async () => {
+  const f = fixture(), h = f.start("darwin");
+  touchID();
+  expect(await h.handle({ action: "start" })).toMatchObject({ inbox: { mode: "new" } });
+  await h.handle(signup);
+  h.dispose();
+  const next = f.start("darwin");
+  f.launched.mockRejectedValueOnce(Error("offline"));
+  await next.resume();
+  expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { mode: "saved", touchID: false } });
+  expect(await next.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open" } });
+  expect(doubles.prompt).not.toHaveBeenCalled();
+  expect(await next.handle({ action: "lock" })).toMatchObject({ inbox: { mode: "saved", touchID: true } });
+  const restarted = f.start("darwin");
+  await restarted.resume();
+  expect(await restarted.handle({ action: "start" })).toMatchObject({ inbox: { mode: "saved", touchID: true } });
+  f.launched.mockRejectedValueOnce(Error("offline"));
+  expect(await restarted.handle({ action: "resume" }, () => true)).toMatchObject({
+    inbox: { state: "locked", mode: "saved", touchID: false, notice: expect.any(String) },
+  });
+  expect(await restarted.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open" } });
+  expect(doubles.prompt).toHaveBeenCalledOnce();
+});
+
+it.each(["online", "offline"])("does not mistake deletion recovery for Lock when %s", async status => {
+  const f = await interrupted();
+  touchID();
+  f.arc({ status });
+  const next = f.start("darwin");
+  await next.resume();
+  expect(await next.handle({ action: "start" })).toMatchObject({ inbox: { mode: "saved", touchID: false } });
+  f.arc(begun);
+  expect(await next.handle({ action: "resume" })).toMatchObject({ inbox: { state: status === "online" ? "open" : "locked" } });
+  expect(doubles.prompt).not.toHaveBeenCalled();
 });
 
 it("restores local blocks without exposing reserved names or letting the pane forget a chat",async()=>{
@@ -1430,10 +1922,9 @@ it("does not take a missing lookup for a deleted account", async () => {
 
 it("repeats a begun deletion once without waiting for another press", async () => {
   const f = await removing();
-  f.values.status = begun;
   let attempts = 0;
   f.call.mockImplementation(async method => {
-    if (method === "delete_account" && ++attempts === 1) throw Error("no answer");
+    if (method === "delete_account" && ++attempts === 1) { f.values.status = begun; throw Error("no answer"); }
     return f.values[method];
   });
   expect(await f.host.handle(remove)).toMatchObject(deleted);
@@ -1445,7 +1936,11 @@ it("finishes on the second press when the answer gets lost in an open window", a
   const f = await removing();
   f.problem.set("delete_account",new Error("no answer"));
   f.problem.set("connect",new Error("off"));
-  f.values.status = begun;
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m,args) => {
+    if (m === "delete_account") f.values.status = begun;
+    return call(m,args);
+  });
   expect(await f.host.handle(remove)).toMatchObject({ok:false,error:unfinished});
   expect(f.names().filter(m => m === "delete_account")).toHaveLength(2);
   expect(f.files()).toContain(".deleting");
@@ -2925,9 +3420,16 @@ it("checks public names when opening and deleting with the private route",async(
   await f.h.resume();
   await f.h.count();
   expect(call).toHaveBeenCalledOnce();
-  doubles.focused.mockReturnValue({isDestroyed:()=>false});
-  doubles.show.mockResolvedValue({response:1});
-  await f.h.handle({action:"delete",account:id});
+  vi.useFakeTimers();
+  touchID();
+  doubles.show.mockResolvedValueOnce({response:1}).mockImplementationOnce(async () => {
+    f.focus(false);
+    return { response: 1 };
+  });
+  const pending = f.h.handle({action:"delete",account:id}, () => true);
+  await vi.advanceTimersByTimeAsync(2100);
+  await pending;
+  expect(doubles.show.mock.calls.at(-1)?.[1].buttons).toEqual(["Cancel","Delete anyway"]);
   expect(fetch).toHaveBeenCalledOnce();
   expect(call).toHaveBeenCalledTimes(2);
   expect(f.names()).toContain("delete_account");
@@ -3013,14 +3515,32 @@ it.each(["resume", "show"])("reopens after a quick sleep while the previous %s i
   expect(f.names().filter(m => m === "create_account")).toHaveLength(1);
 });
 
+function contactHelper(f: Awaited<ReturnType<typeof conversation>>) {
+  const arc = identityDouble(f.person, f.chat);
+  f.values.find_person = { account: peer };
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (method, args) => {
+    if (method === "look_up") return arc.lookup();
+    if (method === "expect_identity") {
+      const result = arc.expect(String(args?.code), args?.replaces);
+      if (args?.replaces) f.values.messages = [];
+      return result;
+    }
+    if (method === "open_chat") return arc.open();
+    return call(method, args);
+  });
+  return arc;
+}
+
 it("asks a native question before changing the contact stored for this peer", async () => {
   const f = await conversation();
   const first = "A".repeat(43), second = "s".repeat(43);
+  const arc = contactHelper(f);
   const check = (code: string) => f.h.handle({ action: "checkContact", account: peer, chat: 1, text: "agenc:friend:" + code });
-  f.values.find_person = { account: peer };
   Object.assign(f.person, { code: first });
   await f.h.handle({ action: "show", chat: 1 });
   expect((await check(first)).ok).toBe(true);
+  arc.relay = second;
   Object.assign(f.person, { code: second, has_new_identity: true });
   await f.h.handle({ action: "show", chat: 1 });
   doubles.focused.mockReturnValue({ isDestroyed: () => false });
@@ -3028,10 +3548,28 @@ it("asks a native question before changing the contact stored for this peer", as
   expect((await check(second)).ok).toBe(false);
   expect(doubles.show.mock.calls.at(-1)?.[1]).toMatchObject({
     message: "Use a new contact for friend?",
-    detail: "Only continue if friend gave you this contact. The old chat stays closed.",
+    detail: "Only continue if friend gave you this contact. Their earlier messages will no longer be shown.",
     buttons: ["Cancel", "Use new contact"], defaultId: 0, cancelId: 0,
   });
   expect(f.call.mock.calls.some(([m, args]) => m === "accept_identity" || args?.replaces)).toBe(false);
+  vi.useFakeTimers();
+  touchID();
+  doubles.show.mockImplementationOnce(async () => { f.focus(false); return { response: 1 }; });
+  const pending = f.h.handle({ action: "checkContact", account: peer, chat: 1, text: "agenc:friend:" + second }, () => true);
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(await pending).toMatchObject({ ok: true, inbox: { current: { chat: 1, checked: true } } });
+  expect(f.call).toHaveBeenCalledWith("expect_identity", { account: peer, code: second, replaces: first });
+});
+
+it("finishes a confirmed Block with the keyboard in the shell", async () => {
+  const f = await conversation();
+  await f.h.handle({ action: "show", chat: 1 });
+  vi.useFakeTimers();
+  nativeBlock();
+  doubles.show.mockImplementationOnce(async () => { f.focus(false); return { response: 1 }; });
+  const pending = f.h.handle({ action: "block", account: peer, chat: 1 }, () => true);
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(await pending).toMatchObject({ inbox: { blocked: [{ account: peer }] } });
 });
 
 it.each(["crash","unlock failed","deletion","lock"] as const)("releases the private route when ARC ends (%s)",async reason=>{
@@ -3073,7 +3611,7 @@ it.each(["signup","recover","upgrade"] as const)("zero direct attempts across %s
         return Object.assign(child,{stdout:new PassThrough(),kill:()=>child.emit("close")}) as unknown as
           ReturnType<typeof import("./tor.js").launchTor>;
       },
-      listen:async()=>{ gates++; return {port:++port,close:()=>{gates--;},disconnect:vi.fn(),heard:()=>performance.now(),asked:()=>undefined}; },
+      listen:async()=>{ gates++; return {port:++port,improve:()=>false,cancel:vi.fn(),close:()=>{gates--;},disconnect:vi.fn(),heard:()=>performance.now(),asked:()=>undefined}; },
     });
     cleanups.push(()=>c.stop());
     return c;
@@ -3193,7 +3731,8 @@ it.each(["extra", "invalid", "changed"])("never confirms Only my contacts agains
 it("does not let an alias of our own name turn into a contact for a different account", async () => {
   const f = await conversation();
   f.person.nickname = signup.name.toUpperCase();
-  f.values.find_person = f.values.look_up = f.person;
+  f.values.find_person = { account: peer };
+  f.values.look_up = f.person;
   f.values.open_chat = { chat: 1 };
   expect((await f.h.handle({ action: "open", account: signup.name })).ok).toBe(false);
   expect(f.names()).not.toContain("open_chat");
@@ -3219,12 +3758,13 @@ it.each(["check", "replace", "answer"] as const)("reopens on the private route w
   const f = await conversation();
   const first = "A".repeat(43), second = "s".repeat(43);
   const check = (code: string) => f.h.handle({ action: "checkContact", account: peer, chat: 1, text: "agenc:friend:" + code });
-  f.values.find_person = { account: peer };
+  const arc = contactHelper(f);
   Object.assign(f.person, { code: first, is_verified: false });
   await f.h.handle({ action: "show", chat: 1 });
   const entered = deferred(), late = deferred();
   if (step === "replace") {
     expect((await check(first)).ok).toBe(true);
+    arc.relay = second;
     Object.assign(f.person, { code: second, has_new_identity: true });
     await f.h.handle({ action: "show", chat: 1 });
     doubles.focused.mockReturnValue({ isDestroyed: () => false });
@@ -3242,7 +3782,7 @@ it.each(["check", "replace", "answer"] as const)("reopens on the private route w
   f.call.mockClear();
   const prior = step === "answer" ? f.h.handle({ action: "answer", account: peer, chat: 1 }) :
     check(step === "replace" ? second : first);
-  await entered.promise;
+  expect(await Promise.race([entered.promise, prior])).toBeUndefined();
   f.h.pause();
   const route = "onion:127.0.0.1:4141";
   f.setup.route = () => route;
@@ -3286,4 +3826,179 @@ it.each(["identity", "account_settings"])("ends Copy my contact on lock during %
   expect(await f.h.handle({ action: "resume" })).toMatchObject({ inbox: { state: "open" } });
   f.values.account_settings = { nicknames: [] };
   expect(await f.h.copyContact(() => true)).toBe("Your name is not confirmed yet. Try again once Messages is connected.");
+});
+
+const signedOutError = "This computer is signed out of Messages.";
+const localRemoval = { action:"removeLocal", account:id };
+const removedHere = { ok:true, inbox:{ state:"locked", mode:"new", notice:"Messages was removed from this computer." } };
+function signOut(f: ReturnType<typeof fixture>) {
+  f.values.status = gone;
+  const [setup,,,,event] = f.launched.mock.calls.at(-1)!;
+  setup.report?.("signedOut");
+  event("status");
+}
+
+it("keeps a refusal in the open session only, with local history, reading and Lock", async () => {
+  const f = await conversation();
+  const file = join(f.setup.home,"desktop.sealed");
+  const saved = readFileSync(file);
+  signOut(f);
+  const [setup] = f.launched.mock.calls.at(-1)!;
+  setup.report?.("waiting");
+  expect(await f.h.handle({action:"show",chat:1})).toMatchObject({
+    inbox:{signedOut:true,current:{lines:[{text:"Old private message"}]}} });
+  expect(await f.h.handle({action:"history",history:"7"})).toMatchObject({inbox:{signedOut:true}});
+  expect(f.names()).toContain("set_retention");
+  expect(readFileSync(file)).toEqual(saved);
+  f.values.status = {status:"online",has_chats:true};
+  setup.report?.("online");
+  expect(await f.h.handle({action:"start"})).not.toHaveProperty("inbox.signedOut");
+  signOut(f);
+  expect(await f.h.handle({action:"lock"})).toMatchObject({inbox:{mode:"saved"}});
+  f.values.status = away;
+  expect(await f.h.handle({action:"resume"})).toMatchObject({inbox:{state:"open",online:false}});
+  setup.report?.("signedOut");
+  expect(await f.h.handle({action:"start"})).not.toHaveProperty("inbox.signedOut");
+});
+
+it("opens signed out on a status answer at startup without rewriting the profile", async () => {
+  const f = await removing();
+  f.host.dispose();
+  const file = join(f.setup.home,"desktop.sealed"), saved = readFileSync(file);
+  f.values.status = gone;
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m,args) => {
+    if (m === "status") f.launched.mock.calls.at(-1)![0].report?.("signedOut");
+    return call(m,args);
+  });
+  const next = f.start();
+  await next.resume();
+  expect(await next.handle({action:"start"})).toMatchObject({inbox:{state:"open",signedOut:true,account:id}});
+  expect(readFileSync(file)).toEqual(saved);
+});
+
+it("refuses account actions and stops an allowed agent conversation on sign-out", async () => {
+  const f = await conversation();
+  await f.allow();
+  f.call.mockClear();
+  doubles.show.mockClear();
+  signOut(f);
+  const error = {ok:false,error:signedOutError};
+  for (const action of ["send","checkContact","checkFirstContact"])
+    expect(await f.h.handle({action,chat:1,account:peer,text:"hello"})).toEqual({...error,unsent:true});
+  for (const action of ["open","copy","reveal","verify","privacy","answer","acceptIdentity","delete"])
+    expect(await f.h.handle({action,chat:1,account:action === "delete" ? id : peer})).toEqual(error);
+  expect(await f.h.copyContact(()=>true)).toBe(signedOutError);
+  expect(f.active()).toBe(false);
+  expect(f.policy.stopped).toHaveBeenCalledWith(f.caller.sessionId,f.caller.agent);
+  expect(await f.review(f.caller,receive)).toEqual({status:"declined",reason:signedOutError});
+  expect(await f.review(f.caller,send("Next line"))).toMatchObject({status:"declined",reason:signedOutError,unsent:true});
+  expect(doubles.show).not.toHaveBeenCalled();
+  expect(f.call).not.toHaveBeenCalled();
+});
+
+it("does not queue a line when the refusal arrives during the final chat check", async () => {
+  const f = await conversation();
+  await f.h.handle({action:"show",chat:1});
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m,args) => {
+    if (m === "chat") signOut(f);
+    return call(m,args);
+  });
+  expect(await f.h.handle({action:"send",chat:1,account:peer,text:"hello"}))
+    .toEqual({ok:false,unsent:true,error:signedOutError});
+  expect(f.names()).not.toContain("send");
+});
+
+it.each(["Cancel","Remove","other window","left page","online","lock"])("removes Messages only here after sign-out (%s)", async why => {
+  const f = await removing();
+  const market = vi.fn();
+  f.host.bindListing({state:{status:"ready",network:"mainnet"},walletInstance:()=>({}),call:market} as never,vi.fn());
+  expect(await f.host.handle(localRemoval)).toMatchObject({ok:false});
+  signOut(f);
+  f.call.mockClear();
+  vi.useFakeTimers();
+  let visible = true;
+  const win = {isDestroyed:()=>false,isFocused:()=>true};
+  doubles.focused.mockReturnValue(win);
+  doubles.show.mockImplementationOnce(async () => {
+    if (why === "other window") doubles.focused.mockReturnValue({...win});
+    if (why === "left page") visible = false;
+    if (why === "online") f.launched.mock.calls.at(-1)![0].report?.("online");
+    if (why === "lock") await f.host.handle({action:"lock"});
+    return {response:why === "Cancel" ? 0 : 1};
+  });
+  const result = f.host.handle(localRemoval,()=>visible);
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(doubles.show).toHaveBeenCalledExactlyOnceWith(win,expect.objectContaining({
+    message:"Remove Messages from this computer?", buttons:["Cancel","Remove"], defaultId:0, cancelId:0,
+    detail:"This deletes your messages here. Your account on your other computer stays as it is.",
+  }));
+  expect(await result).toMatchObject(why === "Remove" ? removedHere :
+    why === "Cancel" ? {ok:false,error:""} : {ok:false});
+  if (why === "Remove") expect(f.files()).toEqual([]);
+  else expect(f.files()).toContain("desktop.sealed");
+  expect(f.call).not.toHaveBeenCalled();
+  expect(market).not.toHaveBeenCalled();
+});
+
+it("never retries local removal as server deletion after an interrupted confirmation", async () => {
+  const f = await removing();
+  signOut(f);
+  vi.spyOn(Vault.prototype,"confirmDeletion").mockImplementationOnce(()=>{throw Error("interrupted");});
+  expect(await f.host.handle(localRemoval)).toMatchObject({ok:false});
+  f.host.dispose();
+  f.call.mockClear();
+  const next = f.start();
+  await next.resume();
+  expect(await next.handle({action:"start"})).toMatchObject(removedHere);
+  expect(f.call).not.toHaveBeenCalled();
+  expect(f.files()).toEqual([]);
+});
+
+it.each(["offline","before","after","reconnect"])("requires a live login on both sides of the deletion question (%s)", async why => {
+  const f = await removing();
+  const before = f.files();
+  f.call.mockClear();
+  if (why === "before") f.values.status = gone;
+  if (why === "offline" || why === "reconnect") f.values.status = away;
+  if (why === "offline") f.problem.set("connect",Error("offline"));
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m,args) => {
+    if (m === "connect" && why === "reconnect") f.values.status = {status:"online",has_chats:true};
+    if (m === "status" && f.values.status === gone) f.launched.mock.calls.at(-1)![0].report?.("signedOut");
+    return call(m,args);
+  });
+  doubles.show.mockImplementationOnce(async () => {
+    if (why === "after") f.values.status = gone;
+    if (why === "reconnect") f.values.status = away;
+    return {response:1};
+  });
+  const result = await f.host.handle(remove);
+  if (why === "reconnect") {
+    expect(result).toMatchObject(deleted);
+    expect(f.names().filter(m=>m==="connect")).toHaveLength(2);
+    expect(f.names().slice(-2)).toEqual(["status","delete_account"]);
+    return;
+  }
+  expect(result).toEqual({ok:false,error:why === "offline" ?
+    "Messages has to be connected to delete your account. Try again in a moment." : signedOutError});
+  expect(doubles.show).toHaveBeenCalledTimes(why === "after" ? 1 : 0);
+  expect(f.names()).not.toContain("delete_account");
+  expect(f.files()).toEqual(before);
+  if (why === "offline") expect(f.names()).toContain("connect");
+  else expect(await f.host.handle({action:"start"})).toMatchObject({inbox:{signedOut:true}});
+});
+
+it("leaves an allowed agent conversation alone when deletion cannot even be offered", async () => {
+  const f = await conversation();
+  await f.allow();
+  f.values.status = away;
+  f.problem.set("connect",Error("offline"));
+  doubles.focused.mockReturnValue({isDestroyed:()=>false});
+  doubles.show.mockClear();
+  expect(await f.h.handle(remove)).toEqual({ok:false,error:"Messages has to be connected to delete your account. Try again in a moment."});
+  expect(f.active()).toBe(true);
+  expect(doubles.show).not.toHaveBeenCalled();
+  expect(f.names()).not.toContain("delete_account");
 });

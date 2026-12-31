@@ -6,11 +6,11 @@
   "ship": true,
   "source": {
     "repository": "tetsuo-ai/agenc-protocol",
-    "commit": "012073c80ec1d2c6a6218b1ab05cb4f91dcefa18"
+    "commit": "2ad5f595faf0578ed2ce8b6c383f91befb19e358"
   },
   "bundle": {
-    "sha256": "55e67dba4e70d42c00798336d6af074cff874b9c186055a0fd4db8370911c0d5",
-    "bytes": 7572121
+    "sha256": "7936086709489950d7e7b968ee7adb855e997e537c837f20fdca4ffc412bfa09",
+    "bytes": 7583993
   },
   "client": {
     "business-manifest.ts": "73121e99854e841c5d593e2f18048f360ae0e2df2e7eac4632bb8979293c8117",

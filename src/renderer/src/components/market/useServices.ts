@@ -174,10 +174,13 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     try {
       const answer = await readServiceWindow({ ...filters, query: query.trim() || undefined }, rows, current, reader);
       if (!current()) return;
-      const listing = underRow ? openListing.current : null;
+      // A person can open Hire while this read is out. Keep that row in
+      // place even when it has just dropped out of the list.
+      const listing = openListing.current;
       setResult((previous) => {
-        if (mode === "initial" || mode === "reload" || !previous) return answer;
-        if (listing !== null) return { ...previous, services: fillServiceRow(previous.services, answer.services, listing) };
+        if (!previous) return answer;
+        if (listing !== null) return { ...previous, services: fillServiceRow(previous.services, answer.services, listing, underRow) };
+        if (mode === "initial" || mode === "reload") return answer;
         return { ...answer, services: refreshServiceRows(previous.services, answer.services) };
       });
       // Rows that could not be checked against the chain are as the site's list had them: the list is no fresher.

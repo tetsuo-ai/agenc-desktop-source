@@ -149,11 +149,12 @@ describe("one table", () => {
   const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
   it("is the only place that reads a tool id for a card", () => {
-    // The cards, the approval titles and the notification all ask toolNames.
+    // The cards and the approval titles all ask toolNames.
     expect(read("../src/renderer/src/components/PermissionDialog.tsx")).toContain("toolDisplayName(permission.toolName)");
     expect(read("../src/renderer/src/components/EffectReviewCard.tsx")).toContain("toolDisplayName(review.toolName)");
     expect(read("../src/shared/subAgentApproval.ts")).toContain("toolRequestPhrase(permission.toolName)");
-    expect(read("../src/renderer/src/App.tsx")).toContain("toolDisplayName(event.permission.toolName)");
+    // The notice names no tool.
+    expect(read("../src/renderer/src/App.tsx")).toContain('{ body: "Approval needed" }');
     // No second MCP-prefix rule or command list of its own.
     for (const path of [
       "../src/renderer/src/effectReviewCommand.ts",

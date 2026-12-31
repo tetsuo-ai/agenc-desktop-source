@@ -79,6 +79,22 @@ export interface ShortLine {
 export interface DetailRow {
   readonly label: string;
   readonly value: string;
+  readonly address?: true;
+}
+
+/** The seller's agent ID and the signer of listing terms can be different addresses. */
+export function hireAddresses({ service, terms }: Pick<ApprovalView, "service" | "terms">): DetailRow[] {
+  if (!service) return [];
+  const rows: DetailRow[] = [];
+  const add = (label: string, value?: string) => {
+    if (value && !rows.some(row => row.value === value)) rows.push({ label, value, address: true });
+  };
+  add("Seller address", service.provider);
+  add("Listing address", service.listing);
+  add("Listing signer", service.availability?.identity.provider);
+  add("Seller in agreed terms", terms?.inquiry?.provider);
+  add("Listing in agreed terms", terms?.inquiry?.listing);
+  return rows;
 }
 
 export interface ShortCard {
@@ -308,6 +324,7 @@ export function shortApprovalCard(given: ApprovalView, movesNow?: Money): ShortC
     return `${centsText(cents)} (${exactSol(approval.deposits)})`;
   })();
   const details: DetailRow[] = [
+    ...hireAddresses(approval),
     { label: request ? "Reward" : "Price", value: detailMoneyText(approval.price) },
     { label: "Deposits and fees", value: depositsText },
     { label: "Of that, not returned", value: shownText(approval.fees, "Fees, not returned") },
@@ -357,6 +374,7 @@ function splitApprovalCard(approval: ApprovalView, split: readonly SplitLine[], 
     lines = lines.filter((entry) => entry.label !== drop);
   }
   const details: DetailRow[] = [
+    ...hireAddresses(approval),
     { label: at.request ? "Reward" : "Price", value: detailMoneyText(approval.price) },
     ...(approval.marketFee ? [{ label: `Marketplace share, up to ${approval.marketFee.bps / 100}% of the ${at.request ? "reward" : "price"}`, value: detailMoneyText(approval.marketFee.amount) }] : []),
     ...split.map((entry) => ({ label: entry.label, value: detailMoneyText(entry.amount) })),

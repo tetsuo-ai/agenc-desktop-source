@@ -1,11 +1,11 @@
 import type { WebContents, Session } from "electron";
 import { afterEach, expect, it, vi } from "vitest";
-import { installVoicePermission } from "./voicePermission.js";
+import { installVoicePermission, voicePermissionGate } from "./voicePermission.js";
 
 afterEach(() => vi.useRealTimers());
 
-it.each(["file:///app/index.html", "http://localhost:5173/"])("limits recording to one shell audio request at %s", url => {
-  vi.useFakeTimers();
+const pages = ["file:///app/index.html", "http://localhost:5173/"];
+function permissions(url: string, messages = false) {
   type Check = NonNullable<Parameters<Session["setPermissionCheckHandler"]>[0]>;
   type Request = NonNullable<Parameters<Session["setPermissionRequestHandler"]>[0]>;
   let check!: Check;
@@ -19,9 +19,44 @@ it.each(["file:///app/index.html", "http://localhost:5173/"])("limits recording 
       setPermissionRequestHandler: (handler: Request) => { request = handler; },
     },
   } as unknown as WebContents;
-  installVoicePermission(shell, url);
+  if (messages) voicePermissionGate(shell, url, () => true).arm();
+  else installVoicePermission(shell, url);
   const origin = url.startsWith("file:") ? "file://" : new URL(url).origin;
   const frame = { isMainFrame: true, requestingUrl: url };
+  return { shell, mainFrame, check, request, arm, frame, origin };
+}
+
+it.each(pages)("allows notices only from the main shell document at %s", url => {
+  const { shell, mainFrame, check, request, arm, frame, origin } = permissions(url);
+  const notices = (sender: WebContents, details = frame) => {
+    const answer = vi.fn();
+    request(sender, "notifications", answer, details);
+    return [check(sender, "notifications", origin, details), answer.mock.calls[0]![0]];
+  };
+  expect(notices(shell)).toEqual([true, true]);
+  expect(notices({ ...shell } as WebContents)).toEqual([false, false]);
+  expect(notices(shell, { ...frame, isMainFrame: false })).toEqual([false, false]);
+  expect(notices(shell, { ...frame, requestingUrl: url + "other" })).toEqual([false, false]);
+  expect(check(null, "notifications", origin, frame)).toBe(false);
+  expect(check(shell, "notifications", "https://example.test", frame)).toBe(false);
+  expect(check(shell, "notifications", origin, { isMainFrame: true })).toBe(false);
+  expect(check(shell, "geolocation", origin, frame)).toBe(false);
+  arm({ senderFrame: mainFrame });
+  expect(notices(shell)).toEqual([true, true]);
+  expect(check(shell, "media", origin, { ...frame, mediaType: "audio" })).toBe(true);
+  mainFrame.url = url + "other";
+  expect(notices(shell)).toEqual([false, false]);
+
+  const messages = permissions(url + "messages", true);
+  const answer = vi.fn();
+  messages.request(messages.shell, "notifications", answer, messages.frame);
+  expect(answer).toHaveBeenCalledWith(false);
+  expect(messages.check(messages.shell, "notifications", origin, messages.frame)).toBe(false);
+});
+
+it.each(pages)("limits recording to one shell audio request at %s", url => {
+  vi.useFakeTimers();
+  const { shell, mainFrame, check, request, arm, frame, origin } = permissions(url);
   const audio = { ...frame, mediaType: "audio" as const };
   const ask = (mediaTypes: ("audio" | "video")[], securityOrigin = origin) => {
     const answer = vi.fn();

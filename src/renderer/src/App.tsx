@@ -154,7 +154,6 @@ import { useRoutineNotifications } from "./components/routines/useRoutineNotific
 import { asksForFolderTrust, mayAutoTrustSession } from "./components/routines/routineSessionPolicy.js";
 import { projectTrustNotice } from "./projectTrustNotice.js";
 import { activeSessionPermission } from "../../shared/sessionPermission.js";
-import { toolDisplayName } from "../../shared/toolNames.js";
 import type { Routine, RoutineRun } from "../../shared/routines.js";
 import {
   catalogContextWindow,
@@ -2181,16 +2180,9 @@ export function App({
       }
       if (!settings.notifications || document.hasFocus()) return;
       if (event.kind === "turn-result") {
-        new Notification("AgenC", {
-          body:
-            event.result.stopReason === "completed"
-              ? "Turn finished"
-              : `Turn ${event.result.stopReason}`,
-        });
+        new Notification("AgenC", { body: event.result.stopReason === "completed" ? "Turn finished" : "Turn ended" });
       } else if (event.kind === "permission-request") {
-        new Notification("AgenC", {
-          body: `Approval needed: ${event.permission.toolName === undefined ? "a tool" : toolDisplayName(event.permission.toolName)}`,
-        });
+        new Notification("AgenC", { body: "Approval needed" });
       }
     });
   }, [settings.notifications, changeSessionMeta]);

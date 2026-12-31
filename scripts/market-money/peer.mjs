@@ -41,12 +41,15 @@ const job = await w.wallet.decideApproval(request.approval.id, true);
 await w.sandbox.workOnce();
 await w.wallet.getJob(job.id, true);
 await confirmPayout(w.wallet, job.id);
+// The marketplace wants a second between two purchases, and this chain's clock stands still by itself.
+w.sandbox.advanceClock(2);
 const reviewer = await w.wallet.createAgent("Reviewer");
 const hiring = await w.wallet.hire({ agentId: reviewer.id, listing: w.listing, request: "A haiku about the sea." });
 await w.wallet.decideApproval(hiring.approval.id, true);
 await w.sandbox.workOnce();
 await w.wallet.getJob(hiring.job.id, true);
 await confirmPayout(w.wallet, hiring.job.id);
+w.sandbox.advanceClock(2);
 const contest = await w.wallet.quotePost({ request: "A second poem.", reward: { lamports: "90000001" }, contestEntries: 2,
   reviewWindowSecs: 60, deadline: await w.sandbox.chain.clusterTime() + 900 });
 const entry = await w.wallet.decideApproval(contest.approval.id, true);

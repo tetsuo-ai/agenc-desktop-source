@@ -14,6 +14,7 @@ import type { Session } from "../src/main/messages/process.js";
 const native = vi.hoisted(() => ({ question: vi.fn(), focused: vi.fn(), copy: vi.fn() }));
 vi.mock("electron", () => ({
   clipboard: { writeText: native.copy }, BrowserWindow: { getFocusedWindow: native.focused }, dialog: { showMessageBox: native.question },
+  systemPreferences: { canPromptTouchID: () => false },
 }));
 vi.mock("../src/main/secureStorage.js", () => ({ secureStorage: {
   isEncryptionAvailable: () => true, encryptString: (value: string) => Buffer.from(value),

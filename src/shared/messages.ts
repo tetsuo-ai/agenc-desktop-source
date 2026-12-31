@@ -1,5 +1,8 @@
 export type ConnectionState = "direct" | "hidden" | "connecting" | "ready" | "blocked" | "away" | "offline" | "clock" | "damaged" | "unavailable";
 export const privateOffline = "Messages cannot connect privately. Your internet address stays hidden.";
+export const signedOutError = "This computer is signed out of Messages.";
+export const removedHere = "Messages was removed from this computer.";
+export const signInHidden = "Sign-in code stayed hidden.";
 /** The shell only opens the isolated inbox and receives a count. Only the inbox uses these types. */
 export type Keep = "until-read" | "7" | "30" | "forever";
 export type DirectMessages = "everybody" | "contacts" | "nobody";
@@ -8,7 +11,7 @@ export type Request =
   | { action: "start" | "resume" | "copy" | "reveal" }
   | { action: "signup"; name: string; history?: Keep }
   | { action: "recover"; name: string; password: string }
-  | { action: "delete" | "unblock"; account: string }
+  | { action: "delete" | "removeLocal" | "unblock"; account: string }
   | { action: "answer" | "block" | "older"; chat: number; account: string }
   | { action: "label"; chat: number; account: string; label: string }
   | { action: "unlock"; passphrase: string; create: boolean }
@@ -47,6 +50,8 @@ export const marketNotice = (name: string) =>
 // The window holds this many messages of one conversation: the last page and the older ones the person asked for.
 export const mostLines = 400;
 export type Thread = Contact & {
+  /** Only on the reply that reopened the chat for a new identity. */
+  reopened?: true;
   trimmed?: boolean;
   lines: Line[];
   /** Stands before lines and is only shown. Nothing else may use it. */
@@ -70,13 +75,15 @@ export type Thread = Contact & {
   readThrough: number | null;
 };
 export type Inbox =
-  | { state: "locked"; mode?: "new" | "saved" | "manual" | "retry" | "recover"; pendingName?: string; notice?: string }
+  | { state: "locked"; mode?: "new" | "saved" | "manual" | "retry" | "recover"; pendingName?: string; notice?: string; touchID?: boolean }
   | { state: "enroll" }
   | {
       state: "open";
       ownName?: string;
       managed?: boolean;
+      signedOut?: true;
       canReveal?: boolean;
+      touchID?: boolean;
       discoverable?: boolean;
       directMessages?: DirectMessages | null;
       listed?: boolean;

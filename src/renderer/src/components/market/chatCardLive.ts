@@ -15,6 +15,11 @@ function moneyKey(money: { readonly lamports: string; readonly usdCents: number 
 export function approvalCardKey(approvals: readonly ApprovalView[]): string {
   return approvals.map((approval) => [
     approval.id,
+    approval.service?.listing,
+    approval.service?.provider,
+    approval.service?.availability?.identity.provider,
+    approval.terms?.inquiry?.provider,
+    approval.terms?.inquiry?.listing,
     moneyKey(approval.price),
     moneyKey(approval.deposits),
     moneyKey(approval.fees),

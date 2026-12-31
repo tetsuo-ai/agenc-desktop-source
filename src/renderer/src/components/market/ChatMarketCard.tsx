@@ -369,7 +369,9 @@ function Details({ card, children }: { readonly card: ShortCard; readonly childr
       <summary>Details</summary>
       {children}
       <dl className="market-costs">
-        {card.details.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+        {card.details.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>
+          {row.address ? <bdi dir="ltr" className="market-id market-delivery-address">{row.value}</bdi> : row.value}
+        </dd></div>)}
       </dl>
     </details>
   );
@@ -680,7 +682,11 @@ export function ChatApprovalCard({ approval, waiting, job, onDecide, onOpenMarke
       {reviewNote && <p className="market-warn">{reviewNote}</p>}
       {approval.contestOverBudget && <p className="market-warn">This is more than the agent may still spend today. Your yes allows it once.</p>}
       {waiting && approval.spendLimitExceeded && <p className="market-warn">{POST_LIMIT_WORDS}</p>}
-      <Details card={card}>{checks.length > 0 ? <ul className="market-acceptance">{checks.map((line, i) => <li key={i}>{line}</li>)}</ul> : null}</Details>
+      <Details card={card}>
+        {service && job?.provider && job.provider !== service.provider &&
+          <p>Seller on the job <bdi dir="ltr" className="market-id market-delivery-address">{job.provider}</bdi></p>}
+        {checks.length > 0 && <ul className="market-acceptance">{checks.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+      </Details>
       {phase.kind === "working" && <Steps steps={steps} current={0} since={phase.since} />}
       <ChatOutcome text={phase.kind === "done" ? later ?? phase.words : undefined}>
         <button type="button" className="market-link" onClick={follow}>Follow it in Market</button>

@@ -13,12 +13,13 @@ export function knownRoute(value: unknown): value is Route {
   return !!port && +port[1] <= 65535;
 }
 
+export type ConnectionReport = "online" | "waiting" | "clock" | "signedOut";
 export type Setup = {
   path: string; home: string; pins: Pins;
   previous?: string; relay?: string;
   directAllowed?: () => boolean;
   transport?: () => number;
-  report?: (state: "online" | "waiting" | "clock") => void;
+  report?: (state: ConnectionReport) => void;
   /** A call or a sent line waits for the relay. Says in how many milliseconds a waiting call has to ask again. */
   unanswered?: () => number | undefined;
 };
@@ -52,7 +53,11 @@ export type Method =
   | "retention"
   | "set_retention";
 export interface Session {
+  /** No outstanding call, no queued or sending text in any chat, and no line written or received for a while. */
+  readonly idle?: boolean;
   call(method: Method, params?: Record<string, unknown>): Promise<unknown>;
+  /** A new status read invalidates the last login check until a current answer or event arrives. */
+  readonly authenticated?: boolean;
   /** Has the server answer something small. Nobody waits for it, so a late answer ends nothing. */
   ask?(): void;
   stop(): void;
@@ -67,7 +72,7 @@ export class IdentityDiffers extends SafeError {
   constructor(message = "This account does not match the contact code. Nothing was sent.") { super(message); }
 }
 export class SignupBusy extends SafeError {
-  constructor() { super("Too many new accounts right now. Check this profile again in a few minutes. Signup wasn’t confirmed."); }
+  constructor() { super("Too many new accounts right now. Choose Finish setup again in a few minutes."); }
 }
 export class LoginRefused extends SafeError {
   constructor() { super("Sign-in was refused. Check the name and code from your other computer."); }
@@ -78,6 +83,8 @@ export class NameTaken extends SafeError {
 const lost = () => new SafeError("No confirmation. Check the conversation before trying again.");
 const bad = () => new SafeError("The installed messaging files could not be verified.");
 const MAX = 4 * 1024 * 1024;
+// A line written while the connection changes would wait for the new one. Nobody writes for this long before that.
+const PAUSE_MS = 20_000;
 const NAME = "inbox";
 
 export async function check(path: string, hash: string, executable = false): Promise<void> {
@@ -228,7 +235,8 @@ export async function start(
       started = false,
       asking = false,
       line = "";
-    let statusRevision = 0;
+    let authenticated = false;
+    let statusRevision = 0, afterSend = 0, waiting = true, lastLine = -Infinity;
     const pending = new Map<number, (ok: boolean, value?: unknown) => void>();
     const timer = setTimeout(stop, 25000);
     function stop(): void {
@@ -244,14 +252,18 @@ export async function start(
       else fail(new SafeError("Could not unlock this profile. Check your passphrase and the installed client."));
     }
     const session: Session = {
+      get authenticated() { return !closed && authenticated; },
+      get idle() { return !closed && !pending.size && !waiting && performance.now()-lastLine >= PAUSE_MS; },
       stop,
       exited: new Promise<void>(resolve => child.once("close", () => resolve())),
       call(method, params = {}) {
         if (!closed && !allowed()) stop();
         // stop() ends earlier writes as uncertain. This one never left.
         if (closed || pending.size >= 8) return Promise.reject(method === "send" ? new SendRefused() : lost());
+        if (method === "send") lastLine = performance.now();
         return new Promise((resolve, reject) => {
           const id = ++next;
+          if (method === "status") authenticated = false;
           const revision = method === "status" ? ++statusRevision : undefined;
           const transport = method === "status" ? setup.transport?.() : undefined;
           // Terminate on an uncertain reply. Never issue the operation again.
@@ -276,6 +288,11 @@ export async function start(
             // send only queues a line. Its receipt comes from the relay. A refused one was never queued.
             if (method !== "send" || !ok) clearTimeout(silent);
             if (ok) {
+              // send only queues locally. Only a chat list requested after
+              // that answer can establish that all receipts have arrived.
+              if (method === "send") { afterSend = next; waiting = true; }
+              if (method === "chats" && id > afterSend)
+                waiting = !Array.isArray(value) || value.some(chat => chat?.waiting !== 0);
               if (revision === statusRevision && transport === setup.transport?.()) reportStatus(value);
               resolve(value);
             }
@@ -318,8 +335,11 @@ export async function start(
       },
     };
     function reportStatus(value: unknown) {
-      const state = value as { status?: string; has_chats?: boolean } | null;
-      if (state?.status === "online" && state.has_chats === true) setup.report?.("online");
+      const state = value as { status?: string; has_chats?: boolean; error?: {code?: unknown; retry?: unknown} } | null;
+      authenticated = state?.status === "online";
+      if (authenticated && state?.has_chats === true) setup.report?.("online");
+      else if (state?.status === "off" && state.error?.code === "LOGIN_REFUSED" && state.error.retry === "never")
+        setup.report?.("signedOut");
       else setup.report?.("waiting");
     }
     function receive(raw: string): void {
@@ -329,6 +349,7 @@ export async function start(
         const error = row.error;
         if (route !== "direct" && error?.code === "TLS_FAILED" && typeof error.detail === "string" && error.detail.includes("clock")) {
           statusRevision++;
+          authenticated = false;
           setup.report?.("clock");
         } else if (row.event === "status") {
           statusRevision++;
@@ -344,6 +365,7 @@ export async function start(
       } else if (typeof row.event === "string") {
         if (row.event === "ready" || row.event === "closed" || (row.event === "status" && row.status === "closed"))
           return stop();
+        if (row.event === "message") lastLine = performance.now();
         if (row.event === "message" && typeof row.chat === "number") onEvent(row.event, row.chat);
         else onEvent(row.event);
       } else {

@@ -91,7 +91,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
   const { services, total, fee, loading, loadingMore, error, query, hold, readAt } = search;
   const sellers = useSellers(shown && !offline && !walletScope?.startsWith("sandbox:") ? services : null);
   // An open row is not read again underneath the person: its hire form stays where it is (0.1.23).
-  useEffect(() => {
+  useLayoutEffect(() => {
     hold(openListing);
     return () => hold(null);
   }, [hold, openListing]);

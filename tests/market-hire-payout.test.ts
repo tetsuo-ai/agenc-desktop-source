@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { outputAgreementCriterion } from "../src/vendor/agenc-wallet/job-exchange.js";
 import { ApprovalCard } from "../src/renderer/src/components/market/parts.js";
+import { ChatApprovalCard } from "../src/renderer/src/components/market/ChatMarketCard.js";
+import { approvalCardKey } from "../src/renderer/src/components/market/chatCardLive.js";
 import { matchesDisplayedHire } from "../src/renderer/src/components/market/displayedHire.js";
-import type { ApprovalView, ServiceView } from "../src/vendor/agenc-wallet/types.js";
+import type { ApprovalView, JobView, ServiceView } from "../src/vendor/agenc-wallet/types.js";
 
 const money = (lamports: string) => ({ lamports, usdCents: Number(lamports) / 100000 });
 const price = money("3000999");
@@ -49,6 +51,35 @@ it("compares the selected catalog row with the quote before confirmation", () =>
     { proceeds: { operatorFee: money("0"), sellerNet: money("3000000") } }]) {
     expect(matchesDisplayedHire({ ...service, ...changed }, approval)).toBe(false);
   }
+});
+
+it("shows the full seller and listing addresses in Details, including a different listing signer", () => {
+  const provider = "Seller" + "1".repeat(36), listing = "Listing" + "2".repeat(36), signer = "Signer" + "3".repeat(36);
+  const selected = { ...service, listing, provider, availability: { identity: { listing, provider: signer, version: "14" }, heartbeat: null } };
+  const order = { ...approval, service: selected };
+  const changed = { ...order, service: { ...selected, provider: "Other" + "1".repeat(36) } };
+  const cards = (a: ApprovalView) => [
+    renderToStaticMarkup(createElement(ChatApprovalCard, { approval: a, waiting: true, onOpenMarket() {}, onDecide: async () => {} })),
+    renderToStaticMarkup(createElement(ApprovalCard, { approval: a, compact: true, onDecide: async () => {} })),
+  ];
+  for (const a of [order, { ...order, networkFees: money("5000"), retainedRent: money("12000") }]) {
+    for (const html of cards(a)) {
+      const details = html.match(/<details[\s\S]*?<\/details>/g) ?? [];
+      expect(details).toHaveLength(1);
+      for (const address of [provider, listing, signer]) expect(details[0]).toContain(address);
+      expect(html.replace(details[0]!, "")).not.toContain(provider);
+    }
+  }
+  for (const html of cards({ ...approval, service: null, kind: "request" })) expect(html).not.toContain("Seller address");
+  const inquiry = { listing, version: "14", buyer: "Buyer", provider: "Agreed" + "4".repeat(36), terms: [], agreementHash: "hash" };
+  const pinned = { ...order, terms: { ...order.terms!, inquiry } };
+  for (const html of cards(pinned)) expect(html).toContain(inquiry.provider);
+  const job = { provider: changed.service.provider } as JobView;
+  const chat = renderToStaticMarkup(createElement(ChatApprovalCard, { approval: order, waiting: true, job, onOpenMarket() {}, onDecide: async () => {} }));
+  expect(chat).toContain(provider);
+  expect(chat).toContain(job.provider);
+  expect(approvalCardKey([changed])).not.toBe(approvalCardKey([order]));
+  expect(matchesDisplayedHire(selected, changed)).toBe(false);
 });
 
 it("checks exact USDC units and decimals even if the old price field did not change", async () => {

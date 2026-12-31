@@ -145,7 +145,9 @@ export class MiniElement extends MiniNode {
   // No layout: every box is empty, as every rect is.
   readonly offsetWidth = 0;
   readonly offsetHeight = 0;
-  readonly offsetTop = 0;
+  // A test that models a layout says it through the rects.
+  get offsetTop(): number { return this.getBoundingClientRect().top; }
+  get offsetLeft(): number { return this.getBoundingClientRect().left; }
   readonly clientTop = 0;
   readonly clientHeight = 0;
   selectionStart = 0;

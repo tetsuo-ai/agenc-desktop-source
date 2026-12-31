@@ -13,7 +13,8 @@ import { Vault } from "../src/main/messages/vault.js";
 
 vi.mock("electron", () => {
   const parent = {isDestroyed:()=>false};
-  return { BrowserWindow:{getFocusedWindow:()=>parent}, dialog:{showMessageBox:async()=>({response:1})} };
+  return { BrowserWindow:{getFocusedWindow:()=>parent}, dialog:{showMessageBox:async()=>({response:1})},
+    systemPreferences:{canPromptTouchID:()=>false} };
 });
 vi.mock("../src/main/secureStorage.js", () => ({secureStorage:{
   isEncryptionAvailable:()=>true, encryptString:(s:string)=>Buffer.from(s), decryptString:(b:Buffer)=>b.toString(),
@@ -167,7 +168,7 @@ it.each(["signup","recover","upgrade"])("keeps the direct count zero through %s,
       }
       return null;
     };
-    return {call,stop:()=>{}};
+    return {call,stop:()=>{},idle:true};
   };
   const open = ()=>{
     const h = new ManagedInbox(setup,vi.fn(),()=>true,launch,vault,async()=>{});
@@ -175,8 +176,10 @@ it.each(["signup","recover","upgrade"])("keeps the direct count zero through %s,
     return h;
   };
   const host = open();
+  expect(host.idle).toBe(false);
   if (mine) await host.resume();
   else expect(await host.handle({action,name:"river27",password:"z".repeat(43)})).toMatchObject({ok:true,inbox:{state:"open"}});
+  await vi.waitFor(()=>expect(host.idle).toBe(true));
   n.check();
   offline=true;
   const enter = {action:"show",chat:1};
@@ -187,6 +190,7 @@ it.each(["signup","recover","upgrade"])("keeps the direct count zero through %s,
   for (const interrupt of [()=>host.pause(),()=>crash()]) {
     const before = n.requests.length;
     interrupt();
+    expect(host.idle).toBe(false);
     await n.rotate();
     await host.resume();
     expect(n.requests.length).toBeGreaterThan(before);
@@ -199,7 +203,12 @@ it.each(["signup","recover","upgrade"])("keeps the direct count zero through %s,
   const next = open();
   if (action === "upgrade") { vault.beginDeletion(); deleting = true; }
   await next.resume();
-  if (!deleting) expect(await next.handle({action:"delete",account:id})).toMatchObject({ok:true,inbox:{mode:"new"}});
+  if (!deleting) {
+    const removing = next.handle({action:"delete",account:id});
+    expect(next.idle).toBe(false);
+    expect(await removing).toMatchObject({ok:true,inbox:{mode:"new"}});
+  }
+  expect(next.idle).toBe(false);
   expect(n.requests.length).toBeGreaterThanOrEqual(before+2);
   expect(vault.exists()).toBe(false);
   n.check();

@@ -57,6 +57,19 @@ it("opens a v1 profile without usage and persists independent counters without a
   expect(validUsage(store.read())).toBe(true);
 });
 
+it("keeps the Mac proof requirement in version 1 and rejects any value except true", () => {
+  const { vault, save } = fixture();
+  save({});
+  expect(vault.read()).not.toHaveProperty("requireTouchID");
+  vault.write({ ...vault.read()!, requireTouchID: true });
+  expect(vault.read()).toMatchObject({ version: 1, locked: true, requireTouchID: true });
+  for (const requireTouchID of [false, null, 1, "true"]) {
+    save({ requireTouchID });
+    expect(() => vault.read()).toThrow(/unlock/);
+    expect(() => vault.write({ ...profile, requireTouchID } as Identity)).toThrow(/unlock/);
+  }
+});
+
 it("keeps contact checks and pauses across a save and rejects damaged codes and decisions", () => {
   const { vault, save } = fixture();
   const saved = { accepted: true, contactCode: "A".repeat(43), codeMismatch: true };
@@ -158,6 +171,17 @@ it("rejects a damaged contact name or ambiguous source", () => {
   for (const bad of [{ contactName: "river" }, { contactCode, contactName: "AgenC" }, { contactCode, marketName: "r\niver" },
     { contactCode, contactName: "river", marketName: "river" }]) {
     save({ peers: { [peer]: bad } });
+    expect(() => vault.read()).toThrow(/unlock/);
+  }
+});
+
+it("keeps the attempted code only with a sealed pause", () => {
+  const { vault, save } = fixture();
+  const pending = { codeMismatch: true, replacing: "s".repeat(43) };
+  vault.write({ ...profile, peers: { [peer]: pending } }, true);
+  expect(vault.read()?.peers[peer]).toEqual(pending);
+  for (const bad of [{ replacing: true }, { replacing: "short" }, { codeMismatch: false }, { codeMismatch: undefined }]) {
+    save({ peers: { [peer]: { ...pending, ...bad } } });
     expect(() => vault.read()).toThrow(/unlock/);
   }
 });

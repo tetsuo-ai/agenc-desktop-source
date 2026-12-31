@@ -140,6 +140,24 @@ describe("the payments of a job", () => {
       expect(read(html)).toContain(kept);
   });
 
+  it("has every line with the payment, before the receipt of the hire is read, so that nothing moves later", () => {
+    const paid = [leg("reward", "4750000", "worker"), leg("marketplace fee", "250000", "treasury")];
+    const whole = "Payments Put aside for this job 5.00 USDC Paid to the provider 4.75 USDC To the marketplace 0.25 USDC";
+    const early = (rows: HistoryRow[], over: Partial<JobView> = {}) => open(draw(rows, { price: usdc("5000000"), usdcPayout: paid, ...over }));
+    expect(early([])).toBe(whole);
+    // The receipt of the payment came first.
+    expect(early([step("settlement", { usdcMovements: paid })])).toBe(whole);
+    // The receipt of the hire is there already, or everything has come: each line stands there once.
+    expect(early([funded])).toBe(whole);
+    expect(early([funded, step("settlement", { usdcMovements: paid })])).toBe(whole);
+    // A deposit is no part of the price. A payout that does not add up to it, or somebody else's price, says nothing about it.
+    expect(early([], { usdcPayout: [...paid, leg("deposit return", "500000", "worker")] })).toBe(`${whole} The provider's deposit, back to it 0.50 USDC`);
+    expect(early([], { price: usdc("6000000") })).toBe("Payments Paid to the provider 4.75 USDC To the marketplace 0.25 USDC");
+    expect(early([], { role: "working" })).not.toContain("Put aside");
+    // A step that failed moved nothing.
+    expect(early([step("settlement", { failed: true, usdcMovements: paid })], { usdcPayout: undefined })).toBe("Payments");
+  });
+
   it("says what came back after a cancel, and to whom", () => {
     const back = (deferred: boolean) => draw([funded, step("refund", { usdcMovements: [leg("refund", "5000000", "main", deferred)] })], { status: "refunded" });
     expect(open(back(false))).toBe("Payments Put aside for this job 5.00 USDC Came back to your main balance 5.00 USDC");

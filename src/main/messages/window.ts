@@ -62,7 +62,7 @@ export function paneBounds(value: unknown, parent: BrowserWindow): Area | null {
 // The view owns the private document, never the helper. Detaching preserves
 // both drafts and the document's outstanding requests.
 function openInbox(parent: BrowserWindow, available: () => boolean,
-    connection: MessageConnection, change: (choice: boolean | "retry", current: () => boolean) => Promise<boolean | "unsaved">,
+    connection: MessageConnection, change: (choice: boolean | "retry", current: (afterPause?: boolean) => boolean) => Promise<boolean | "unsaved">,
     cancelChoice: () => void, handle: (raw: unknown, sameSender?: () => boolean) => Promise<Answer>, closed: () => void, speech?: LocalSpeech) {
   const page = pathToFileURL(join(__dirname, "../renderer/messages.html")).href;
   const local = isolatedSession(page);
@@ -94,6 +94,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   let hidden = false;
   let minimized = false;
   let generation = 0;
+  let visit = 0;
   let palette = "dark";
   let loaded = false;
   let pendingSettings = false;
@@ -120,13 +121,36 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   const live = () => !closing && !wc.isDestroyed() && !parent.isDestroyed() && !shell.isDestroyed();
   const visible = () => live() && attached && !hidden && !minimized && available() &&
     parent.isVisible() && !parent.isMinimized();
-  const focused = () => visible() && parent.isFocused() && wc.isFocused();
+  const inFront = () => visible() && parent.isFocused();
+  const focused = () => inFront() && wc.isFocused();
   function showSeller() {
     if (!seller || !loaded || !focused()) return;
     wc.send("messages:update", { name: seller.name, account: seller.account });
     seller = undefined;
   }
-  wc.on("focus", showSeller);
+  // Electron gives the keyboard of a window that comes back in front to the shell. Messages takes it back
+  // when it had it before, or nothing here could be typed or confirmed until the next click.
+  let typing = false;
+  let left = false;
+  const typingElsewhere = () => { typing = false; };
+  function leave() {
+    left ||= typing;
+    interrupt();
+  }
+  function takeKeyboard() {
+    if (!left || !inFront()) return;
+    left = false;
+    wc.focus();
+  }
+  function comeBack() {
+    takeKeyboard();
+    wakeRequests();
+  }
+  shell.on("focus", typingElsewhere);
+  wc.on("focus", () => {
+    typing = true;
+    showSeller();
+  });
   function wakeRequests() {
     for (const wake of pending) wake();
   }
@@ -165,12 +189,21 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
       paintStrip();
       wc.send("messages:palette", palette);
       showSettings();
+      // A restored window can be in front before it counts as visible.
+      takeKeyboard();
       update("changed");
     }
   }
   const interrupt = () => microphone?.stop();
-  const hide = () => { hidden = true; cancelChoice(); interrupt(); };
-  const minimize = () => { minimized = true; cancelChoice(); interrupt(); };
+  // A native answer belongs to one uninterrupted visit, even if the
+  // window is hidden and shown again before the sheet closes.
+  function endVisit() {
+    visit++;
+    cancelChoice();
+    interrupt();
+  }
+  const hide = () => { hidden = true; endVisit(); };
+  const minimize = () => { minimized = true; endVisit(); };
   const show = () => { hidden = false; reveal(); };
   const restore = () => { minimized = false; reveal(); };
   // Native bounds are in window coordinates. Match the private document's
@@ -212,23 +245,25 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     pendingSettings = false;
     if (!attached) return;
     attached = false;
-    cancelChoice();
-    interrupt();
+    typing = left = false;
+    endVisit();
     if (!parent.isDestroyed()) parent.contentView.removeChildView(view);
   }
   function close() {
     if (closing) return;
     closing = true;
     microphone?.invalidate();
-    parent.removeListener("blur", interrupt);
+    parent.removeListener("blur", leave);
     wakeRequests();
     detach();
+    app.removeListener("before-quit", endVisit);
     parent.removeListener("closed", close);
     parent.removeListener("hide", hide);
     parent.removeListener("minimize", minimize);
     parent.removeListener("show", show);
     parent.removeListener("restore", restore);
-    parent.removeListener("focus", wakeRequests);
+    parent.removeListener("focus", comeBack);
+    shell.removeListener("focus", typingElsewhere);
     shell.removeListener("did-start-navigation", close);
     shell.removeListener("render-process-gone", close);
     local.removeListener("will-download", denyDownload);
@@ -249,15 +284,16 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   });
   wc.on("unresponsive", close);
   wc.on("did-fail-load", close);
+  app.on("before-quit", endVisit);
   parent.once("closed", close);
   parent.on("hide", hide);
-  parent.on("blur", interrupt);
+  parent.on("blur", leave);
   wc.on("blur", interrupt);
   parent.on("minimize", minimize);
   parent.on("show", show);
   parent.on("restore", restore);
   // Recheck if the native visibility flags lagged behind show or restore.
-  parent.on("focus", wakeRequests);
+  parent.on("focus", comeBack);
   shell.once("did-start-navigation", close);
   shell.once("render-process-gone", close);
   // Scoped to this WebContents only. The app-wide shell gate stays unchanged.
@@ -267,13 +303,15 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
       live() && event.sender === wc && frame && frame === event.senderFrame && frame === wc.mainFrame && frame.url === page;
     if (!trusted()) throw new Error("Messages is locked.");
     const locked: Answer = { ok: false, error: "Messages is locked." };
-    if (!visible()) return { ...locked, covered: true };
     const action = (request as { action?: unknown } | null)?.action;
+    // The page can lose the keyboard or be covered between the press and this call. Its Lock counts all the same.
+    // The answer still waits below until the page is seen again.
+    if (action !== "lock" && !visible()) return { ...locked, covered: true };
     // Asked before the page has loaded: its theme goes ahead of the answer, so nothing is drawn in another one.
     if (action === "start" && !loaded) wc.send("messages:palette", palette);
     if (action === "start" && !loaded && !connection.hidden)
       wc.send("messages:update",{connection:connection.state,online:connection.online});
-    if (action !== "start" && action !== "show" && !focused())
+    if (action !== "start" && action !== "show" && action !== "lock" && !focused())
       return { ok: false, error: "Return to Messages and try again.", unsent: true };
 
     // Dispatch once. Visibility changes only wake this invocation, never
@@ -290,7 +328,13 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     // A focused Send can finish across a pane switch. This capability belongs
     // to the original document and cannot be supplied in the renderer payload.
     const sameSender = () => generation === started && available() && !!trusted();
-    const reply = action === "send" || action === "copy" ? handle(request, sameSender) : handle(request);
+    const here = visit;
+    const samePage = () => here === visit && sameSender() && visible();
+    const removing = action === "delete" || action === "removeLocal";
+    const native = action === "resume" || action === "reveal" || removing || action === "block" ||
+      action === "checkContact" || action === "checkFirstContact" || action === "open";
+    const reply = native ? handle(request, samePage) :
+      action === "send" || action === "copy" ? handle(request, sameSender) : handle(request);
     void reply.catch(() => locked).then(answer => {
       if (started === generation && live() && answer.ok && fresh())
         microphone?.observe(answer.inbox);
@@ -301,9 +345,9 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     try {
       while (trusted() && available()) {
         if (generation !== started) {
-          // Both actions close the session themselves. Only their locked
+          // These actions close the session themselves. Only their locked
           // confirmation may cross that one lock, and only while visible.
-          if ((action !== "lock" && action !== "delete") || generation !== started + 1 || !visible()) return locked;
+          if ((action !== "lock" && !removing) || generation !== started + 1 || !visible()) return locked;
           if (result) return result.ok && result.inbox.state === "locked" ? result : locked;
         } else if (result && visible()) return result;
         await new Promise<void>(resolve => { resume = resolve; });
@@ -315,9 +359,10 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   });
   wc.ipc.handle("messages:connection", (event, choice: unknown) => {
     const frame = event.senderFrame, started = generation;
-    const current = () => focused() && generation === started && event.sender === wc && !!frame &&
+    const current = (afterPause = false) => inFront() && (generation === started || (afterPause && generation === started + 1)) &&
+      event.sender === wc && !!frame &&
       frame === event.senderFrame && frame === wc.mainFrame && frame.url === page;
-    if (!current() || (choice !== "retry" && typeof choice !== "boolean")) return false;
+    if (!current() || !wc.isFocused() || (choice !== "retry" && typeof choice !== "boolean")) return false;
     return change(choice,current);
   });
   // The isolated preload owns the physical controls. No arbitrary commands,
@@ -340,7 +385,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   void wc.loadURL(page).then(() => {
     if (visible() && parent.isFocused()) wc.focus();
   }).catch(close);
-  return { parent, attach, detach, showConnection, attached: () => attached, close, focused, update };
+  return { parent, attach, detach, showConnection, takeKeyboard, attached: () => attached, close, focused, update };
 }
 
 // Registration precedes creation of the shell. Keep only a number for it, and
@@ -484,7 +529,8 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   const connection = MessageConnection.bundled(userData,relay.onion,(state,online)=>pane?.showConnection(state,online),()=>{
     host.pause();
     queueMicrotask(()=>void resume());
-  }, { waits: ()=>host.privateConnection && !host.deletingAccount, dial: ()=>void host.dial(), ask: ()=>host.ask() });
+  }, { waits: ()=>host.privateConnection && !host.deletingAccount, idle: ()=>host.idle,
+    dial: ()=>void host.dial(), ask: ()=>host.ask() });
   const host = new ManagedInbox({
     home, path, pins, previous:relay.previous, relay:relay.text,
     directAllowed: ()=>connection.directAllowed(), ended: ()=>connection.stop(true),
@@ -496,8 +542,8 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   function cancelChoice() {
     addressQuestion?.abort();
   }
-  async function change(choice: boolean | "retry", current: () => boolean) {
-    if (!current()) return false;
+  async function change(choice: boolean | "retry", current: (afterPause?: boolean) => boolean) {
+    if (!current() || host.signedOut) return false;
     if (choice === true) cancelChoice();
     if (choice === connection.hidden) return true;
     if (changing || addressQuestion || retrying || (!choice && host.deletingAccount)) return false;
@@ -530,14 +576,14 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
         ]);
         if (decision?.response !== 1) return false;
         for (let i=0; i<40 && !signal.aborted && !current(); i++) await new Promise(resolve=>setTimeout(resolve,40));
-        if (signal.aborted || !current() || host.deletingAccount) return false;
+        if (signal.aborted || !current() || host.signedOut || host.deletingAccount) return false;
         changing = true;
         const timeout = setTimeout(cancelChoice,3000);
         try { await Promise.race([host.pause(true),cancelled]); }
         finally { clearTimeout(timeout); }
         // Pausing locks the view. Keep the decision tied to its window
         // through that lock, including the wait for the old helper to exit.
-        if (signal.aborted || !available() || parent !== getShell() || !focused()) return false;
+        if (signal.aborted || !available() || parent !== getShell() || !current(true)) return false;
       } else {
         changing = true;
         // Abort ARC and persist Hide in this turn, even during deletion.
@@ -606,6 +652,8 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   }
   async function resume(retrying = false) {
     if (!available() || changing) return;
+    // The window can be back in front before the computer says that it is awake.
+    pane?.takeKeyboard();
     if (manual) return host.stayLocked();
     const started = generation;
     try {
@@ -689,8 +737,9 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     const started = generation;
     const result = await (sameSender ? host.handle(request, sameSender) : host.handle(request));
     if (result.ok) form = result.inbox.state === "locked" && ["new","retry","recover"].includes(result.inbox.mode ?? "");
-    if (locking || (action === "delete" && form)) connection.stop();
-    if (action === "delete" && generation === started + 1 && result.ok &&
+    const removing = action === "delete" || action === "removeLocal";
+    if (locking || (removing && form)) connection.stop();
+    if (removing && generation === started + 1 && result.ok &&
         result.inbox.state === "locked" && result.inbox.mode === "new") {
       // The helper's lock scheduled a reconnect. The deleted account is gone.
       clearTimeout(reconnect);
@@ -738,7 +787,6 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     powerMonitor.removeListener("lock-screen", lockScreen);
     powerMonitor.removeListener("resume", wake);
     powerMonitor.removeListener("unlock-screen", unlockScreen);
-    app.removeListener("before-quit", cancelChoice);
     app.removeListener("will-quit", dispose);
     app.removeListener("quit", dispose);
     pane?.close();
@@ -746,7 +794,6 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     host.dispose();
     connection.stop();
   }
-  app.on("before-quit", cancelChoice);
   app.once("will-quit", dispose);
   app.once("quit", dispose); // app.exit skips will-quit.
   ipcMain.handle("agenc:messagesOpen", (event, box: unknown, create: boolean, theme: unknown, settings?: unknown) => {

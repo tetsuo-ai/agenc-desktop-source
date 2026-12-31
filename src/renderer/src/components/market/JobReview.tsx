@@ -17,8 +17,8 @@ const date = (ms: number) => whenWords(ms);
 export const reviewAmount = (value: Money | null) => value === null ? "Unavailable" : reviewMoneyText(value) ?? formatSol(value.lamports);
 const title = { approve: "Buyer’s payment", change: "Change request", reject: "Buyer’s reason", dispute: "Seller’s evidence" };
 
-/** A buyer's job nobody has taken yet has no review to read: the wallet answers "unavailable" for it (real test 4). */
-export const NO_REVIEW_YET: ReadonlySet<JobView["status"]> = new Set(["needs_approval", "declined", "starting", "waiting"]);
+/** A buyer's job cancelled before delivery has no review either. */
+export const NO_REVIEW_YET: ReadonlySet<JobView["status"] | "cancelled"> = new Set(["needs_approval", "declined", "starting", "waiting", "cancelled"]);
 /** A read that came back partial is tried again this many times, quietly, before the job says so. */
 export const QUIET_REVIEW_RETRIES = 3;
 export const QUIET_REVIEW_RETRY_MS = 10_000;
@@ -91,6 +91,10 @@ export const reviewRecordWhole = (record: ReviewRecord | null | undefined) =>
 
 export function useReviewRecord(job: JobView, open: boolean) {
   const limited = useContext(ReviewLimit);
+  // Market calls a refund without a delivery "cancelled". A returned delivery still has a history.
+  // So has one that cannot be fetched now, and a shortened row does not say whether there was one.
+  const status = job.status === "refunded" && job.result == null && !job.deliveryUnread && !job.previewTruncated ? "cancelled" : job.status;
+  const skipReview = job.role === "buying" && (NO_REVIEW_YET.has(status) || !!job.terms?.contest);
   const payment = job.role === "buying" && job.status === "delivered" && job.canApprove;
   const retryKey = JSON.stringify([job.id, job.task, job.status, job.result?.hash]);
   useEffect(() => open ? retainRound(retryKey) : undefined, [open, retryKey]);
@@ -171,7 +175,7 @@ export function useReviewRecord(job: JobView, open: boolean) {
   }, [open, limited, paused, current, stale, tries, retryKey, key, payment]);
   useEffect(() => {
     // The wallet has no such record for the buyer of a contest: its entries are judged on their own cards.
-    if (!open || !job.task || (job.role === "buying" && (NO_REVIEW_YET.has(job.status) || job.terms?.contest))) return;
+    if (!open || !job.task || skipReview) return;
     let current = true;
     let snapshot = latest.current;
     let receivedTerms = false;
@@ -185,7 +189,17 @@ export function useReviewRecord(job: JobView, open: boolean) {
         .finally(() => setTermsReading(now => now === reading ? null : now));
       if (!current) return;
       receivedTerms = true;
-      setLoaded({ ...snapshot, record: terms, settled: resting() });
+      // Apply costs and any later veto immediately. Only replace this delivery's
+      // displayed history once all its pages have arrived.
+      const publish = (record: ReviewRecord, pending: boolean, changed?: ReviewQuote) => {
+        const settled = resting();
+        setLoaded(prev => {
+          const prior = prev?.retryKey === snapshot.retryKey ? prev.record?.entries : undefined;
+          return { ...snapshot, settled, changed, record: pending && prior?.length
+            ? { ...record, entries: prior, historyAvailable: false } : record };
+        });
+      };
+      publish(terms, true);
       const entries: ReviewRecord["entries"] = [];
       let before: string | undefined;
       const seen = new Set<string>();
@@ -210,9 +224,10 @@ export function useReviewRecord(job: JobView, open: boolean) {
             ...(page.quote.paymentBlockedReason && { paymentBlockedReason: page.quote.paymentBlockedReason }) } };
         }
         terms = recordWithHistory(terms, page, entries, missing);
-        setLoaded({ ...snapshot, record: terms, settled: resting(), changed });
-        before = page.continuation;
-        if (!before || seen.has(before)) break;
+        const next = page.continuation;
+        before = next && !seen.has(next) ? next : undefined;
+        publish(terms, !!before || (!terms.historyAvailable && !entries.length), changed);
+        if (!before) break;
         seen.add(before);
       } while (current);
       if (current) setLoaded(prev => prev && { ...prev, settled: true });
@@ -242,7 +257,7 @@ export function useReviewRecord(job: JobView, open: boolean) {
     parked.current = start;
     const cancel = whenMarketShown(start);
     return () => { current = false; parked.current = null; cancel(); cancelPage?.(); };
-  }, [retryKey, job.id, job.task, job.status, open, attempt]);
+  }, [retryKey, job.id, job.task, skipReview, open, attempt]);
   // Approval can become available while this row is already open under cover.
   // Resume only a parked read. Never interrupt a read in flight.
   useEffect(() => {
@@ -252,9 +267,17 @@ export function useReviewRecord(job: JobView, open: boolean) {
   // The wallet verifies the ID under the job lock before sending.
   const keep = current?.key === key && (reviewRecordWhole(current.record) ||
     (current.record?.termsAvailable && (current.record.quote?.actions?.length || (payment && current.record.quote?.canPay === true))));
-  const record = stale && !keep ? (paused && current.settled ? null : undefined) : current?.record;
+  const available = stale && !keep ? (paused && current.settled ? null : undefined) : current?.record;
+  const record = expired && available ? { ...available, termsAvailable: false, quote: null, draft: null } : available;
+  // A new deadline or price retires the quote before the next read starts.
+  // Keep only the entries for display, separate from anything actionable.
+  const history = record ?? (current?.record?.entries.length ? {
+    entries: current.record.entries, historyAvailable: current.record.historyAvailable,
+    termsAvailable: false, quote: null, draft: null, resubmitBy: null,
+  } : null);
   return {
-    record: expired && record ? { ...record, termsAvailable: false, quote: null, draft: null } : record,
+    record,
+    history,
     changed: current?.key === key ? current.changed : undefined,
     validUntil,
     /** A read of the costs and deadlines is under way: the panel says so on its ticker line. */

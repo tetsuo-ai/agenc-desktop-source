@@ -40,7 +40,11 @@ it("keeps new native models scoped to the verified billing route", () => {
   }
   expect(modelsForProvider("zai").some(row => row.model === "glm-5.3-flashx")).toBe(true);
   expect(modelsForProvider("zai-coding-plan").some(row => row.model === "glm-5.3-flashx")).toBe(false);
-  expect(modelsForProvider("mistral").map(row => row.model).sort()).toEqual(coreModels("mistral"));
+  // The listing's day: Codestral has not reached Mistral's end date, 31 December 2026, yet.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-30T12:00:00Z") });
+  const mistral = modelsForProvider("mistral").map(row => row.model).sort();
+  vi.useRealTimers();
+  expect(mistral).toEqual(coreModels("mistral"));
   expect(modelsForProvider("mistral").find(row => row.model === "labs-leanstral-1-5")?.maxOutputTokens).toBeUndefined();
   expect(modelsForProvider("mistral").find(row => row.model === "mistral-large-latest")).toMatchObject({
     contextWindow: 1_048_576, maxOutputTokens: 65_536, maxOutputTokensUpperLimit: 262_144, efforts: ["low", "medium", "high"], vision: true,

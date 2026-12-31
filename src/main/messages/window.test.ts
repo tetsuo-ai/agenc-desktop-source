@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   checkSeller: vi.fn(),
   copyContact: vi.fn(),
   information: vi.fn(),
+  front: vi.fn(),
+  prompt: vi.fn(),
+  canPrompt: vi.fn(),
   handle: vi.fn(),
   blockFromChat: vi.fn(),
   count: vi.fn(),
@@ -41,6 +44,8 @@ vi.mock("electron", async () => {
     powerMonitor: mocks.power = new EventEmitter(),
     ipcMain: { handle: mocks.ipc },
     dialog: { showMessageBox: mocks.information },
+    BrowserWindow: { getFocusedWindow: mocks.front },
+    systemPreferences: { canPromptTouchID: mocks.canPrompt, promptTouchID: mocks.prompt },
     WebContentsView: class { constructor(options: unknown) { return mocks.create(options); } },
     Notification: class extends EventEmitter {
       static isSupported() { return true; }
@@ -307,6 +312,61 @@ it.each(["blur and focus", "detach and return"])("keeps an in-flight refresh acr
   expect(mocks.handle).toHaveBeenCalledOnce();
 });
 
+it.each(["in front", "minimized"])("takes the keyboard back when the window returns after it was %s", async way => {
+  const { attach, show, parent } = fixture();
+  const { wc } = attach();
+  await tick();
+  const shellFrame = parent.webContents;
+  function away() {
+    parent.isFocused.mockReturnValue(false);
+    if (way === "minimized") parent.emit("minimize");
+    parent.emit("blur");
+  }
+  // Electron puts the keyboard into the shell first, then it tells about the focus.
+  function back() {
+    parent.isFocused.mockReturnValue(true);
+    shellFrame.emit("focus");
+    parent.emit("focus");
+    if (way === "minimized") parent.emit("restore");
+  }
+  wc.emit("focus");
+  wc.focus.mockClear();
+  away();
+  back();
+  expect(wc.focus).toHaveBeenCalledOnce();
+  // Somebody who was typing in the sidebar goes on there.
+  wc.emit("focus");
+  shellFrame.emit("focus");
+  wc.focus.mockClear();
+  away();
+  back();
+  expect(wc.focus).not.toHaveBeenCalled();
+  // Another section was opened in the meantime.
+  wc.emit("focus");
+  away();
+  show(null, false);
+  wc.focus.mockClear();
+  back();
+  expect(wc.focus).not.toHaveBeenCalled();
+});
+
+it("does not come in front because its window is shown behind another program", async () => {
+  const { attach, parent } = fixture();
+  const { wc } = attach();
+  await tick();
+  wc.emit("focus");
+  parent.isFocused.mockReturnValue(false);
+  parent.emit("blur");
+  parent.emit("hide");
+  wc.focus.mockClear();
+  parent.emit("show");
+  parent.emit("focus"); // A late event must not activate a window that is still behind.
+  expect(wc.focus).not.toHaveBeenCalled();
+  parent.isFocused.mockReturnValue(true);
+  parent.emit("focus");
+  expect(wc.focus).toHaveBeenCalledOnce();
+});
+
 it.each(["parent", "child"])("allows visible refreshes but requires %s focus for actions", async target => {
   const { attach, parent } = fixture();
   const { wc, event, invoke } = attach();
@@ -316,7 +376,7 @@ it.each(["parent", "child"])("allows visible refreshes but requires %s focus for
   if (target === "parent") parent.emit("blur");
   expect(mocks.focused()).toBe(false);
   expect(await invoke(event, { action: "show", chat: 1 })).toEqual(open);
-  for (const action of ["read", "send", "reveal"])
+  for (const action of ["read", "send", "reveal", "resume", "delete"])
     expect(await invoke(event, { action })).toMatchObject({ ok: false, unsent: true });
   expect(mocks.handle).toHaveBeenCalledExactlyOnceWith({ action: "show", chat: 1 });
   mocks.count.mockResolvedValue(1);
@@ -1161,6 +1221,24 @@ async function addressFixture() {
   return {...f, ...pane, dir, change, attempt, direct, clean};
 }
 
+it("keeps a confirmed address choice when only the keyboard returns to the shell", async () => {
+  const f = await addressFixture();
+  try {
+    f.wc.isFocused.mockReturnValue(false);
+    expect(await f.change(false)).toBe(false);
+    expect(mocks.information).not.toHaveBeenCalled();
+    f.wc.isFocused.mockReturnValue(true);
+    mocks.information.mockImplementationOnce(async () => {
+      f.wc.isFocused.mockReturnValue(false);
+      return { response: 1 };
+    });
+    const pending = f.change(false);
+    await tick(1700);
+    expect(await pending).toBe(true);
+    expect(mocks.pause).toHaveBeenCalledOnce();
+  } finally { f.clean(); }
+});
+
 it.each(["replace","detach","hide","quit","update","sleep","lock","keep hidden"])(
   "drops a direct decision interrupted by %s even if the answer comes late",async reason=>{
     const f = await addressFixture();
@@ -1191,29 +1269,185 @@ it.each(["replace","detach","hide","quit","update","sleep","lock","keep hidden"]
     } finally { f.clean(); }
   });
 
+async function bindInbox(platform: NodeJS.Platform = "linux") {
+  const { ManagedInbox } = await vi.importActual<typeof import("./managed.js")>("./managed.js");
+  let profile: Identity = { local: "invented local phrase", name: "river", password: "fixture", owner: "a_" + "X".repeat(22),
+    locked: false, discoverable: true, pending: "ready", peers: {} };
+  const vault = { exists: () => true, profile: () => true, deletion: () => undefined,
+    read: () => structuredClone(profile), write: (next: Identity) => { profile = next; } };
+  const values: Record<string, unknown> = { settings: { route: "direct", relay: "test" }, chats: [],
+    account: { id: profile.owner, login_name: profile.name, is_removed: false }, status: { status: "online", has_chats: true },
+    retention: { retention: "forever" } };
+  const launch = vi.fn<NonNullable<ConstructorParameters<typeof ManagedInbox>[3]>>(async () =>
+    ({ call: async method => values[method] ?? null, stop() {} }));
+  const setup = { route: () => "direct" as const, home: "unused", path: "unused",
+    pins: { ...pins, descriptor: createHash("sha256").update("test").digest("hex") } };
+  const host = new ManagedInbox(setup, mocks.notify, mocks.focused, launch, vault as never, async () => {}, platform);
+  mocks.handle.mockImplementation((request, samePage) => host.handle(request, samePage));
+  mocks.count.mockImplementation(() => host.count());
+  mocks.pause.mockImplementation(drain => host.pause(drain));
+  mocks.resume.mockImplementation(() => host.resume());
+  mocks.stayLocked.mockImplementation(() => host.stayLocked());
+  mocks.dispose.mockImplementation(() => host.dispose());
+  return { host, launch, vault };
+}
+
+async function touchPane() {
+  const { attach, parent, show } = fixture(null);
+  const { wc, invoke, event } = attach();
+  const { host, launch, vault } = await bindInbox("darwin");
+  mocks.front.mockReturnValue(parent);
+  mocks.canPrompt.mockReturnValue(true);
+  await host.resume();
+  await tick();
+  launch.mockClear();
+  const press = (action: string) => invoke(event, { action });
+  return { wc, parent, show, press, vault, launch };
+}
+
+it.each(["reveal", "resume"])("finishes %s in the original window without taking the keyboard", async action => {
+  const { wc, parent, press } = await touchPane();
+  if (action === "resume") await press("lock");
+  wc.focus.mockClear();
+  mocks.prompt.mockImplementationOnce(async () => {
+    parent.isFocused.mockReturnValue(false);
+    wc.isFocused.mockReturnValue(false);
+    parent.emit("blur");
+  });
+  const pending = press(action);
+  await tick(3000);
+  expect(mocks.prompt).toHaveBeenCalledOnce();
+  expect(mocks.information).not.toHaveBeenCalled();
+  parent.isFocused.mockReturnValue(true);
+  parent.webContents.emit("focus");
+  parent.emit("focus");
+  await tick(50);
+  expect(await pending).toMatchObject({ ok: true, inbox: { state: "open" } });
+  if (action === "reveal") expect(mocks.information).toHaveBeenCalledExactlyOnceWith(parent,
+    expect.objectContaining({ detail: expect.stringContaining("river\nfixture") }));
+  for (const fn of [parent.show, parent.focus, parent.restore, wc.focus]) expect(fn).not.toHaveBeenCalled();
+  expect(await press("read")).toMatchObject({ ok: false, unsent: true });
+});
+
+it.each(["detach", "hide", "minimize", "closed", "suspend", "lock-screen", "lock", "navigation", "replacement"])(
+  "stops waiting for the sign-in code across even a brief %s", async reason => {
+    const { parent, show, wc, press } = await touchPane();
+    mocks.prompt.mockImplementationOnce(async () => { parent.isFocused.mockReturnValue(false); });
+    const done = vi.fn();
+    const pending = press("reveal").then((answer: unknown) => { done(answer); return answer; });
+    await tick(3000);
+    expect(mocks.prompt).toHaveBeenCalledOnce();
+    expect(done).not.toHaveBeenCalled();
+    parent.isFocused.mockReturnValue(true);
+    if (reason === "detach") { show(null); show(); }
+    if (reason === "hide") { parent.emit("hide"); parent.emit("show"); }
+    if (reason === "minimize") { parent.emit("minimize"); parent.emit("restore"); }
+    if (reason === "closed") parent.emit("closed");
+    if (reason === "suspend") { mocks.power.emit("suspend"); mocks.power.emit("resume"); }
+    if (reason === "lock-screen") { mocks.power.emit("lock-screen"); mocks.power.emit("unlock-screen"); }
+    if (reason === "lock") await press("lock");
+    if (reason === "navigation") wc.emit("did-start-navigation");
+    if (reason === "replacement") wc.mainFrame = { ...wc.mainFrame };
+    await tick(100);
+    expect(mocks.information).not.toHaveBeenCalled();
+    const answer = await pending;
+    expect(answer.ok).toBe(false);
+    if (["detach", "hide", "minimize"].includes(reason)) expect(answer.error).toBe("Sign-in code stayed hidden.");
+  });
+
+it.each(["closed", "before-quit", "quit", "suspend", "lock-screen", "detach", "hide", "minimize"])(
+  "keeps Messages locked after %s while the Touch ID sheet is open", async reason => {
+    const { parent, show, press, launch, vault } = await touchPane();
+    await press("lock");
+    const proof = heldAnswer<void>();
+    mocks.prompt.mockReturnValueOnce(proof.promise);
+    const pending = press("resume");
+    await tick(1);
+    if (reason === "closed") parent.emit("closed");
+    if (reason === "before-quit") mocks.app.emit("before-quit");
+    if (reason === "quit") messagesQuit(true);
+    if (reason === "suspend") { mocks.power.emit("suspend"); mocks.power.emit("resume"); }
+    if (reason === "lock-screen") { mocks.power.emit("lock-screen"); mocks.power.emit("unlock-screen"); }
+    if (reason === "detach") { show(null); show(); }
+    if (reason === "hide") { parent.emit("hide"); parent.emit("show"); }
+    if (reason === "minimize") { parent.emit("minimize"); parent.emit("restore"); }
+    proof.resolve();
+    await tick(100);
+    expect(launch).not.toHaveBeenCalled();
+    expect(vault.read().locked).toBe(true);
+    expect((await pending).ok).toBe(false);
+    expect(mocks.prompt).toHaveBeenCalledOnce();
+  });
+
+it.each(["address off and on", "route change", "new window", "sleep", "screen lock", "Lock during a change", "keyboard in the shell"])(
+  "requires Mac proof even when the sensor becomes unavailable (%s)", async reason => {
+    const f = await addressFixture();
+    try {
+      const { host, launch, vault } = await bindInbox("darwin");
+      mocks.front.mockReturnValue(f.parent);
+      mocks.canPrompt.mockReturnValue(true);
+      await host.resume();
+      await tick();
+      launch.mockClear();
+      let press = (action: string) => f.invoke(f.event, { action });
+      if (reason === "Lock during a change") {
+        const drain = heldAnswer<void>();
+        mocks.pause.mockImplementationOnce(() => { host.pause(); return drain.promise; });
+        mocks.information.mockResolvedValueOnce({ response: 1 });
+        const changing = f.change(false);
+        await tick(1);
+        expect(mocks.pause).toHaveBeenCalledOnce();
+        await press("lock");
+        drain.resolve();
+        expect(await changing).toBe(false);
+      } else {
+        if (reason === "keyboard in the shell") f.wc.isFocused.mockReturnValue(false);
+        expect(await press("lock")).toMatchObject({ inbox: { state: "locked" } });
+        f.wc.isFocused.mockReturnValue(true);
+      }
+      mocks.canPrompt.mockReturnValue(false);
+      if (reason === "address off and on" || reason === "route change") {
+        mocks.information.mockResolvedValueOnce({ response: 1 });
+        expect(await f.change(false)).toBe(true);
+        if (reason === "address off and on") expect(await f.change(true)).toBe(true);
+        else {
+          expect(await mocks.construct.mock.calls[0][0].route()).toBe("direct");
+          new MessageConnection(f.dir, "", undefined, undefined, vi.fn()).save(true);
+          await tick(300);
+          expect(mocks.pause).toHaveBeenCalledTimes(2);
+        }
+      }
+      if (reason === "new window") {
+        const next = shell();
+        f.current.mockReturnValue(next);
+        expect(f.handler({ sender: next.webContents, senderFrame: next.webContents.mainFrame }, bounds, true, "light")).toBe(true);
+        const wc = mocks.create.mock.results.at(-1)!.value.webContents;
+        wc.emit("did-finish-load");
+        mocks.front.mockReturnValue(next);
+        await expect(press("resume")).rejects.toThrow("Messages is locked.");
+        press = action => wc.ipc.handle.mock.calls[0][1]({ sender: wc, senderFrame: wc.mainFrame }, { action });
+      }
+      if (reason === "sleep") { mocks.power.emit("suspend"); mocks.power.emit("resume"); }
+      if (reason === "screen lock") { mocks.power.emit("lock-screen"); mocks.power.emit("unlock-screen"); }
+      await tick(60_000);
+      expect(mocks.prompt).not.toHaveBeenCalled();
+      expect(launch).not.toHaveBeenCalled();
+      const saved = await press("start");
+      mocks.prompt.mockRejectedValueOnce(Error("cancel"));
+      expect(await press("resume")).toMatchObject({ error: "Messages stayed locked." });
+      expect(saved).toMatchObject({ inbox: { state: "locked", touchID: true } });
+      expect(mocks.prompt).toHaveBeenCalledExactlyOnceWith("open your private messages");
+      expect(launch).not.toHaveBeenCalled();
+      expect(vault.read().locked).toBe(true);
+    } finally { f.clean(); }
+  });
+
 // Window and host each keep a mark of a Lock, so this runs the host itself.
 it.each([["failed", "sleep"], ["is still running", "sleep"], ["failed", "a new address choice"]])(
   "opens on the next press if an Unlock after Lock %s before %s", async (unlock, event) => {
     const f = await addressFixture();
     try {
-      const { ManagedInbox } = await vi.importActual<typeof import("./managed.js")>("./managed.js");
-      let profile: Identity = { local: "invented local phrase", name: "river", password: "fixture", owner: "a_" + "X".repeat(22),
-        locked: false, discoverable: true, pending: "ready", peers: {} };
-      const vault = { exists: () => true, profile: () => true, deletion: () => undefined,
-        read: () => structuredClone(profile), write: (next: Identity) => { profile = next; } };
-      const values: Record<string, unknown> = { settings: { route: "direct", relay: "test" }, chats: [],
-        account: { id: profile.owner, login_name: profile.name, is_removed: false }, status: { status: "online", has_chats: true },
-        retention: { retention: "forever" } };
-      const launch = vi.fn<NonNullable<ConstructorParameters<typeof ManagedInbox>[3]>>(async () =>
-        ({ call: async method => values[method] ?? null, stop() {} }));
-      const setup = { route: () => "direct" as const, home: "unused", path: "unused",
-        pins: { ...pins, descriptor: createHash("sha256").update("test").digest("hex") } };
-      const host = new ManagedInbox(setup, mocks.notify, mocks.focused, launch, vault as never, async () => {});
-      mocks.handle.mockImplementation(request => host.handle(request));
-      mocks.count.mockImplementation(() => host.count());
-      mocks.pause.mockImplementation(drain => host.pause(drain));
-      mocks.resume.mockImplementation(() => host.resume());
-      mocks.stayLocked.mockImplementation(() => host.stayLocked());
+      const { launch } = await bindInbox();
       const press = (action: string) => f.invoke(f.event, { action });
       expect(await press("lock")).toMatchObject({ ok: true, inbox: { state: "locked" } });
       if (unlock === "failed") {
@@ -1338,4 +1572,68 @@ it("reports direct to a new pane before answering its first request, even before
     expect(wc.send).toHaveBeenCalledWith("messages:update",expect.objectContaining({connection:"direct"}));
     await reply;
   } finally { path.mockRestore(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+it.each(["another window in front", "a hidden window", "a locked screen"])("remembers Lock when %s comes before the press arrives", async why => {
+  const { parent, press, vault, launch, wc } = await touchPane();
+  if (why === "another window in front") {
+    parent.isFocused.mockReturnValue(false);
+    parent.emit("blur");
+  } else if (why === "a hidden window") parent.emit("hide");
+  else mocks.power.emit("lock-screen");
+  // The page emptied itself on the click. The call comes from this same page.
+  void press("lock");
+  await tick();
+  if (why === "another window in front") { parent.isFocused.mockReturnValue(true); parent.emit("focus"); }
+  else if (why === "a hidden window") parent.emit("show");
+  else mocks.power.emit("unlock-screen");
+  await tick();
+  wc.send.mockClear();
+  mocks.notify("message");
+  await tick();
+  expect((await press("start")).inbox.state).toBe("locked");
+  expect(vault.read().locked).toBe(true);
+  expect(wc.send).not.toHaveBeenCalledWith("messages:update","changed");
+  expect(launch).not.toHaveBeenCalled();
+});
+
+it.each([["suspend", "resume"], ["lock-screen", "unlock-screen"]])("gives Messages the keyboard back when the window is in front before the end of %s", async (pause, resume) => {
+  const { wc, parent } = await touchPane();
+  wc.emit("focus");
+  parent.isFocused.mockReturnValue(false);
+  parent.emit("blur");
+  mocks.power.emit(pause);
+  wc.focus.mockClear();
+  wc.isFocused.mockReturnValue(false);
+  parent.isFocused.mockReturnValue(true);
+  parent.webContents.emit("focus");
+  parent.emit("focus");
+  expect(wc.focus).not.toHaveBeenCalled();
+  mocks.power.emit(resume);
+  await tick(500);
+  expect(wc.focus).toHaveBeenCalledOnce();
+});
+
+it("binds local removal to the same visit and returns only the setup page across its lock", async () => {
+  const { attach, show } = fixture();
+  const { invoke, event } = attach();
+  const request = {action:"removeLocal", account:"fixture"};
+  const result = {ok:true,inbox:{state:"locked",mode:"new",notice:"Messages was removed from this computer."}};
+  const pending = invoke(event,request);
+  const samePage = mocks.handle.mock.calls.at(-1)?.[1];
+  expect(samePage?.()).toBe(true);
+  show(null);
+  show();
+  expect(samePage()).toBe(false);
+  await pending;
+  for (const reply of [open,result]) {
+    mocks.handle.mockImplementationOnce(async () => {
+      mocks.notify("lock");
+      return reply;
+    });
+    expect(await invoke(event,request)).toEqual(reply === result ? result : locked);
+  }
+  const resumes = mocks.resume.mock.calls.length;
+  await tick(5000);
+  expect(mocks.resume).toHaveBeenCalledTimes(resumes);
 });

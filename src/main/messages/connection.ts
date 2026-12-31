@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { privateOffline, type ConnectionState } from "../../shared/messages.js";
 import { listen, PRIVATE_CONNECT_MS } from "./forwarder.js";
-import { SafeError, type Route } from "./process.js";
+import { SafeError, type ConnectionReport, type Route } from "./process.js";
 import type { Onion } from "./route.js";
 import { readHidden, saveHidden } from "./preferences.js";
 import { launchTor, torCommand, type Manifest } from "./tor.js";
@@ -22,7 +22,7 @@ const QUIET_MS = 25_000;
 // What the connection has to know about the session it carries: whether it
 // may start Tor anew under it, how to have it connect at once, and how to
 // have it ask the server something small.
-const nobody = { waits: () => false, dial: () => {}, ask: () => {} };
+const nobody = { idle: () => false, waits: () => false, dial: () => {}, ask: () => {} };
 
 // A single owner for the lifetime of the app, independent of the window.
 // ARC keeps its port through a Tor restart. Only the private socket goes away.
@@ -49,14 +49,16 @@ export class MessageConnection {
   private launches = 0;
   private delay = 1000;
   private dialing = false;
+  private signedOut = false;
   private current: ConnectionState;
-  private directOnline?: boolean;
+  private shownOnline?: boolean;
   private place?: string;
   private lost = 0;
   private renewal?: NodeJS.Timeout;
   private reached = false;
   private slow = false;
   private greeting?: number;
+  private checkAfter?: number;
 
   constructor(userData: string, private readonly folder: string, private readonly pin: Manifest | undefined,
       private readonly onion: Onion | undefined, private readonly changed: (state: ConnectionState, online?: boolean) => void,
@@ -69,7 +71,7 @@ export class MessageConnection {
   }
   get hidden() { return this.current !== "direct"; }
   get state() { return this.current; }
-  get online() { return this.directOnline; }
+  get online() { return this.shownOnline; }
   get transport() { return this.launches; }
 
   // ARC reconnects by itself. End a running direct session if its consent
@@ -101,21 +103,27 @@ export class MessageConnection {
     this.watcher = undefined;
   }
 
-  private show(state: ConnectionState) {
+  private show(state: ConnectionState, planned = false) {
+    if (state !== "ready") {
+      this.checkAfter = undefined;
+      if (!planned) this.gate?.cancel();
+    }
     if (state !== "connecting") {
       clearTimeout(this.deadline);
       this.deadline = undefined;
     }
     if (state === "ready") this.settle();
-    if (this.current === state) return;
-    this.directOnline = undefined;
+    // An exchange that was planned can turn into a loss, when the network changes meanwhile.
+    if (this.current === state && (state !== "connecting" || !!this.shownOnline === planned)) return;
+    this.shownOnline = planned || undefined;
     this.current = state;
-    this.changed(state);
+    if (planned) this.changed(state,true);
+    else this.changed(state);
   }
-  private waiting(restart = false) {
+  private waiting(restart = false, planned = false) {
     if (restart) clearTimeout(this.deadline);
     if (!restart && this.current !== "ready" && this.current !== "hidden") return;
-    this.show("connecting");
+    this.show("connecting",planned);
     this.deadline = setTimeout(()=>this.show(this.reached ? "away" : "blocked"),PRIVATE_CONNECT_MS);
   }
   private settle() {
@@ -142,28 +150,50 @@ export class MessageConnection {
     // A sign-up has only one call. If that fails, the next one finds the new start.
     if (this.slow && !before && this.child && (!this.dialing || this.session.waits())) this.end(this.child);
   }
-  report(state: "online" | "waiting" | "clock") {
+  report(state: ConnectionReport) {
+    if (state === "online") this.signedOut = false;
+    else if (this.signedOut) return;
+    if (state === "signedOut") {
+      this.signedOut = true;
+      if (this.hidden) {
+        this.settle();
+        clearTimeout(this.restart);
+        this.restart = undefined;
+        this.show("hidden");
+        return;
+      }
+    }
     if (!this.hidden) {
       const online = state === "online";
-      if (online !== this.directOnline) this.changed("direct",this.directOnline = online);
+      if (online !== this.shownOnline) this.changed("direct",this.shownOnline = online);
       return;
     }
     if (!this.child) return;
     if (state === "clock") this.show("clock");
     // ARC calls its line open for minutes after the network is gone. Then only something that came in since counts.
-    else if (state === "online") { if (this.current !== "offline" || (this.gate?.heard() ?? 0) >= this.lost) this.show("ready"); }
+    else if (state === "online") {
+      if (this.current === "offline" && (this.gate?.heard() ?? 0) < this.lost) return;
+      this.show("ready");
+      // After a minute online ARC resets its retry delay to at most one
+      // second. Spread the first attempts over the following minute.
+      this.checkAfter ??= performance.now() + 60_000 + Math.random()*60_000;
+    }
     else {
       if (this.current === "ready") this.renew();
       this.waiting();
     }
   }
+  private canExchange() {
+    return !this.signedOut && this.hidden && this.dialing && !!this.child && !!this.place && !this.slow && this.session.waits();
+  }
   // Tor keeps the connections of a network that this computer has left and
   // gives them up only after minutes. A new start on the new one takes seconds.
   private async look() {
+    if (this.signedOut) return;
     const child = this.child;
     this.listening();
     const now = child && await this.way().catch(()=>undefined);
-    if (!child || child !== this.child || now === undefined) return;
+    if (this.signedOut || !child || child !== this.child || now === undefined) return;
     const before = this.place;
     this.place = now;
     if (!now) {
@@ -172,7 +202,15 @@ export class MessageConnection {
       return;
     }
     if (before === undefined && this.current === "offline") this.waiting(true);
-    if (before === undefined || now === before) return;
+    if (before === undefined || now === before) {
+      if (this.current !== "ready" || this.checkAfter === undefined || performance.now() < this.checkAfter) return;
+      if (!this.canExchange()) this.gate?.cancel();
+      else if (this.gate?.improve(this.session.idle())) {
+        this.renew();
+        this.waiting(false,true);
+      }
+      return;
+    }
     // Long pauses belong to the network before, and so does what Tor reached there.
     if (this.reached) this.delay = 1000;
     this.reached = this.slow = false;
@@ -198,6 +236,7 @@ export class MessageConnection {
     else if (now-this.gate.heard() >= QUIET_MS) this.session.ask();
   }
   private notice(line: string) {
+    if (this.signedOut) return;
     if (/clock (?:is|skew)|clockskew|time is (?:too far|off by)/i.test(line)) this.show("clock");
     const step = /Bootstrapped (10|15)%/.exec(line)?.[1];
     if (step) this.greet(step === "15");
@@ -213,6 +252,7 @@ export class MessageConnection {
 
   async route(form = false): Promise<Route> {
     if (this.directAllowed()) return "direct";
+    if (this.signedOut) throw offline();
     if (!this.onion) { this.show("unavailable"); throw offline(); }
     if (!form || !this.gate) this.waiting(!form && !this.dialing && this.current === "connecting");
     this.dialing ||= !form;
@@ -243,7 +283,7 @@ export class MessageConnection {
     await this.exited;
     if (epoch !== this.epoch) return;
     if (!this.gate) {
-      const gate = await this.run.listen(onion,this.socket);
+      const gate = await this.run.listen(onion,this.socket,()=>this.canExchange());
       if (epoch !== this.epoch) { gate.close(); return; }
       this.gate = gate;
     }
@@ -275,7 +315,7 @@ export class MessageConnection {
       this.child = undefined;
       this.settle();
       this.gate?.disconnect();
-      if (this.current === "damaged") return;
+      if (this.signedOut || this.current === "damaged") return;
       this.waiting();
       if (performance.now()-started >= 90_000) this.delay = 1000;
       this.restart = setTimeout(()=>{
@@ -308,15 +348,16 @@ export class MessageConnection {
     if (child) this.end(child);
   }
   async retry() {
-    if (!this.hidden) return;
+    if (this.signedOut || !this.hidden) return;
     this.halt();
     this.gate?.disconnect();
     this.waiting(true);
     return this.route(!this.dialing);
   }
   stop(keepWarning = false) {
+    this.signedOut = false;
     this.unwatch();
-    this.directOnline = undefined;
+    this.shownOnline = undefined;
     this.halt();
     this.gate?.close();
     this.gate = undefined;

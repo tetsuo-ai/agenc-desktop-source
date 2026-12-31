@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import { identityDouble } from "./identityDouble.js";
 import { InboxHost } from "./inbox.js";
 import type { Session } from "./process.js";
 import type { Peer } from "./vault.js";
@@ -7,6 +8,8 @@ import type { Peer } from "./vault.js";
 const owner = "a_" + "Z".repeat(22), peer = "a_" + "x".repeat(22);
 const code = "A".repeat(43), replacement = "s".repeat(43);
 const contact = "agenc:river:" + code;
+const newText = "agenc:river:" + replacement;
+const newIdentity = "This contact has a new identity. Check it in Contact details.";
 const target = { chat: 1, account: peer };
 const send = { action: "send", text: "hello", ...target };
 const check = (text: string) => ({ action: "checkContact", ...target, text });
@@ -22,9 +25,8 @@ async function setup() {
   const chat = { id: 1, with: { person: peer }, unread: 0, waiting: 0, state: "active", hold: null };
   const found = { account: peer };
   const chats = [chat];
-  let replaced = false;
-  // renewed: the relay shows another key than the helper knew. ARC refuses the lookup until a replacement.
-  const state = { older: false, failure: "", focused: true, renewed: false };
+  const arc = identityDouble(person, chat);
+  const state = { older: false, failure: "", focused: true };
   const call = vi.fn<Session["call"]>(async (method, params) => {
     if (method === state.failure) throw different;
     if (state.older && ["identity", "expect_identity"].includes(method)) throw Error("unknown method");
@@ -36,18 +38,9 @@ async function setup() {
       case "find_person": return found;
       case "identity": return { code: "g".repeat(43) };
       case "expect_identity":
-        if (params?.replaces === code && params.code === replacement) {
-          person.has_new_identity = false;
-          person.code = replacement;
-          Object.assign(chat, { hold: "identity-differs", state: "broken" });
-          replaced = true;
-          state.renewed = false;
-        }
-        if (params?.account !== peer || params.code !== person.code) throw different;
-        return null;
-      case "look_up":
-        if (state.renewed) throw different;
-        return { ...person, code: state.older ? undefined : person.code };
+        if (params?.account !== peer) throw different;
+        return arc.expect(String(params.code), params.replaces);
+      case "look_up": return state.older ? { ...person, code: undefined } : arc.lookup();
       case "person": return { ...person, code: state.older ? undefined : person.code };
       case "accept_identity": person.has_new_identity = false; return null;
       case "chats": return chats;
@@ -56,9 +49,10 @@ async function setup() {
       case "messages": return [];
       case "open_chat":
         if (!chats.length) chats.push(chat);
-        if (!replaced) return { chat: 1 };
-        if (chats.length === 1) chats.unshift({ ...chat, id: 2, state: "active", hold: null });
-        return { chat: 2 };
+        return arc.open();
+      case "send":
+        if (chat.hold === "identity-differs") throw different;
+        return null;
       default: return null;
     }
   });
@@ -72,7 +66,7 @@ async function setup() {
   };
   // Without a key to compare, a pasted code goes to ARC, which refuses a wrong one.
   const hide = () => { Object.assign(person, { code: null }); };
-  return { host: await start(), start, call, chats, found, person, state, peers, hide };
+  return { host: await start(), arc, start, call, chats, found, person, state, peers, hide };
 }
 
 it("resolves only the name and pins the code locally before opening, even for an ID-shaped name", async () => {
@@ -81,7 +75,7 @@ it("resolves only the name and pins the code locally before opening, even for an
   f.person.nickname = "a_" + "X".repeat(22);
   const pasted = "  \r\nagenc:" + f.person.nickname + ":" + code + " \n";
   const result = await f.host.handle(open(pasted));
-  expect(result).toMatchObject({ ok: true, inbox: { current: { checked: true, verified: false } } });
+  expect(result).toMatchObject({ ok: true, inbox: { current: { checked: true, verified: true } } });
   expect(JSON.stringify(result)).not.toContain(code);
   expect(f.call.mock.calls.filter(([m]) => ["find_person", "expect_identity", "open_chat"].includes(m))).toEqual([
     ["find_person", { nickname: f.person.nickname }], ["expect_identity", { account: peer, code }],
@@ -151,6 +145,7 @@ it("will not accept a replacement key for a checked contact without fresh matchi
   const f = await setup();
   await f.host.handle(open(contact));
   f.person.has_new_identity = true;
+  f.arc.relay = replacement;
   f.person.code = replacement;
   const changed = await f.host.handle(show);
   expect(changed).toMatchObject({ inbox: { current: { checked: false, changed: true, codeMismatch: true } } });
@@ -160,16 +155,13 @@ it("will not accept a replacement key for a checked contact without fresh matchi
   expect((await f.host.handle(send)).ok).toBe(false);
   expect(f.call.mock.calls.some(([m]) => m === "accept_identity" || m === "send")).toBe(false);
   expect(await f.host.handle(check("agenc:river:" + replacement))).toMatchObject({
-    ok: true, inbox: { current: { chat: 2, checked: true, changed: false } },
+    ok: true, inbox: { current: { chat: 1, checked: true, changed: false } },
   });
   expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
   expect(f.call.mock.calls.filter(([m]) => ["expect_identity", "accept_identity"].includes(m)).at(-1)).toEqual(
     ["expect_identity", { account: peer, code: replacement, replaces: code }]);
-  expect((await f.host.handle(send)).ok).toBe(false);
-  expect((await f.host.handle({ ...send, chat: 2 })).ok).toBe(true);
-  expect(await f.host.handle(show)).toMatchObject({ inbox: { current: { chat: 1, codeMismatch: true } } });
-  expect((await f.host.handle(send)).ok).toBe(false);
-  expect(await f.host.handle({ action: "show", chat: 2 })).toMatchObject({ inbox: { current: { checked: true } } });
+  expect((await f.host.handle(send)).ok).toBe(true);
+  expect(await f.host.handle(show)).toMatchObject({ inbox: { current: { chat: 1, checked: true } } });
 });
 
 it("only accepts an unchecked identity after an explicit decision for the same displayed number", async () => {
@@ -310,6 +302,7 @@ it("keeps a replacement paused if the identity changes again at acceptance", asy
   const f = await setup();
   await f.host.handle(open(contact));
   f.person.has_new_identity = true;
+  f.arc.relay = replacement;
   f.person.code = replacement;
   await f.host.handle(show);
   f.state.failure = "expect_identity";
@@ -334,10 +327,10 @@ it("does not relay contact text on behalf of an agent", async () => {
   expect(f.call.mock.calls.some(([m]) => m === "send")).toBe(false);
 });
 
-it.each(["open", "check"])("honors a conflicting code from the name lookup during %s", async action => {
+it.each(["open", "check"])("honors a conflicting code from the account lookup during %s", async action => {
   const f = await setup();
   await f.host.handle(show);
-  Object.assign(f.found, { code: replacement });
+  f.person.code = replacement;
   expect(await f.host.handle(action === "open" ? open(contact) : check(contact)))
     .toMatchObject({ ok: false, checkAccount: peer });
   expect((await f.host.handle(send)).ok).toBe(false);
@@ -375,7 +368,8 @@ it("allows a changed key in an empty hidden chat to reach details without accept
   f.person.has_new_identity = true;
   expect(await f.host.handle(open(contact))).toMatchObject({ ok: false, checkAccount: peer });
   expect(await f.host.handle({ action: "checkFirstContact", account: peer, text: contact }))
-    .toMatchObject({ ok: true, inbox: { current: { changed: true, checked: false, codeMismatch: true } } });
+    .toMatchObject({ ok: true, inbox: { current: { changed: true, checked: false, codeRequired: false } } });
+  expect(f.peers.has(peer)).toBe(false);
   expect((await f.host.handle(send)).ok).toBe(false);
   expect(f.call.mock.calls.some(([m]) => ["send", "open_chat", "accept_identity"].includes(m))).toBe(false);
   expect(await f.host.handle(check(contact))).toMatchObject({ inbox: { current: { changed: false, checked: true } } });
@@ -414,6 +408,7 @@ it("binds Continue for a new plain name to that account without starting a chat 
 it("keeps a held chat readable and out of waiting, including with a null person code", async () => {
   const f = await setup();
   await f.host.handle(open(contact));
+  f.arc.relay = replacement;
   Object.assign(f.person, { code: null, has_new_identity: true, safety_number: null });
   Object.assign(f.chats[0], { hold: "identity-differs", state: "broken" });
   expect(await f.host.handle(show)).toMatchObject({ inbox: { current: {
@@ -422,13 +417,14 @@ it("keeps a held chat readable and out of waiting, including with a null person 
   } } });
   expect((await f.host.handle(send)).ok).toBe(false);
   expect(await f.host.handle(check("agenc:river:" + replacement)))
-    .toMatchObject({ ok: true, inbox: { current: { chat: 2, checked: true } } });
+    .toMatchObject({ ok: true, inbox: { current: { chat: 1, checked: true } } });
   expect(f.call.mock.calls.some(([m]) => ["send", "accept_identity"].includes(m))).toBe(false);
 });
 
 it.each(["decline", "lock"])("cannot replace a pin after %s, by itself or for an agent", async reason => {
   const f = await setup();
   await f.host.handle(open(contact));
+  f.arc.relay = replacement;
   f.person.code = replacement;
   f.person.has_new_identity = true;
   await f.host.handle(show);
@@ -459,7 +455,7 @@ for (const restart of [false, true]) {
       const rightFirst = sequence === "right then wrong";
       if (!rightFirst) f.hide();
       expect((await f.host.handle(open(rightFirst ? contact : wrong))).ok).toBe(rightFirst);
-      f.person.code = code;
+      Object.assign(f.person, { code, has_new_identity: false });
       const saved = rightFirst ? code : replacement;
       expect(f.peers.get(peer)?.contactCode).toBe(saved);
       if (restart) f.host.lock();
@@ -495,10 +491,10 @@ it.each(["key", "directory", "new chat"])("rejects a second paste if the %s chan
   f.peers.clear();
   f.hide();
   expect((await f.host.handle(open("agenc:river:" + replacement))).ok).toBe(false);
-  f.person.code = code;
+  Object.assign(f.person, { code, has_new_identity: false });
   f.peers.confirmReplacement.mockImplementationOnce(async () => {
     if (change === "key") f.person.code = replacement;
-    if (change === "directory") Object.assign(f.found, { code: replacement });
+    if (change === "directory") f.found.account = owner;
     if (change === "new chat") f.chats.push(oldChat);
     return true;
   });
@@ -516,16 +512,23 @@ it.each(["empty thread", "lost reply"])("corrects a first paste in New conversat
     f.chats.length = 0;
     const original = f.call.getMockImplementation()!;
     f.call.mockImplementation(async (m, args) => {
-      if (m === "expect_identity" && args?.code === replacement) throw Error("Reply lost.");
+      if (m === "expect_identity" && args?.code === replacement) {
+        await original(m, args).catch(() => {});
+        throw Error("Reply lost.");
+      }
       return original(m, args);
     });
   }
   f.hide();
   expect((await f.host.handle(open("agenc:river:" + replacement))).ok).toBe(false);
-  f.person.code = code;
+  Object.assign(f.person, { code, has_new_identity: false });
   f.host.lock();
   const host = await f.start();
-  expect(await host.handle(open(contact))).toMatchObject({ ok: true, inbox: { current: { checked: true } } });
+  if (why === "empty thread") {
+    expect(await host.handle(open(contact))).toMatchObject({ ok: false, checkAccount: peer, error: newIdentity });
+    expect((await host.handle({ action: "checkFirstContact", account: peer, text: contact })).ok).toBe(true);
+    expect(await host.handle(check(contact))).toMatchObject({ ok: true, inbox: { current: { checked: true } } });
+  } else expect(await host.handle(open(contact))).toMatchObject({ ok: true, inbox: { current: { checked: true } } });
   expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
   expect(f.call).toHaveBeenCalledWith("expect_identity", { account: peer, code, replaces: replacement });
   expect(f.call.mock.calls.some(([m]) => ["send", "accept_identity"].includes(m))).toBe(false);
@@ -534,7 +537,6 @@ it.each(["empty thread", "lost reply"])("corrects a first paste in New conversat
 it.each([false, true])("asks before correcting a paste rejected by the directory before ARC (restart %s)", async restart => {
   const f = await setup();
   f.chats.length = 0;
-  Object.assign(f.found, { code });
   expect(await f.host.handle(open("agenc:river:" + replacement))).toMatchObject({ ok: false, checkAccount: peer });
   expect(f.call.mock.calls.some(([m]) => m === "expect_identity")).toBe(false);
   if (restart) f.host.lock();
@@ -547,12 +549,11 @@ it.each([false, true])("asks before correcting a paste rejected by the directory
   expect(f.call.mock.calls.filter(([m]) => m === "expect_identity")).toEqual([["expect_identity", { account: peer, code }]]);
 });
 
-it.each(["name lookup", "account lookup", "empty thread"])("leaves nothing behind after a wrong paste for a stranger (%s)", async source => {
+it.each(["account lookup", "empty thread"])("leaves nothing behind after a wrong paste for a stranger (%s)", async source => {
   const f = await setup();
   f.peers.clear();
   if (source === "empty thread") Object.assign(f.chats[0], { newest: null });
   else f.chats.length = 0;
-  if (source === "name lookup") Object.assign(f.found, { code });
   const wrong = open("agenc:river:" + replacement);
   for (let n = 0; n < 2; n++) {
     const refused = await f.host.handle(wrong);
@@ -661,8 +662,9 @@ it("compares a first paste with the relay's key while ARC holds none", async () 
   expect(f.peers.get(peer)).toMatchObject({ codeMismatch: true });
 });
 
-it("tells ARC a first code that only the relay's new key matches", async () => {
+it("tells ARC a first code that only the relay's new key matches when there is no chat", async () => {
   const f = await setup();
+  f.chats.length = 0;
   const original = f.call.getMockImplementation()!;
   let asked = false;
   f.call.mockImplementation(async (m, args) => {
@@ -759,10 +761,11 @@ it("keeps a requested pin after an unavailable helper so a later plain send cann
 it("can replace a saved contact in details while the helper still knows the old key", async () => {
   const f = await setup();
   await f.host.handle(open(contact));
-  Object.assign(f.found, { code });
-  f.state.renewed = true;
+  f.arc.relay = replacement;
+  f.person.has_new_identity = true;
+  await f.host.handle(show);
   expect(await f.host.handle(check("agenc:river:" + replacement)))
-    .toMatchObject({ ok: true, inbox: { current: { chat: 2, checked: true } } });
+    .toMatchObject({ ok: true, inbox: { current: { chat: 1, checked: true } } });
   expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
   expect(f.call).toHaveBeenCalledWith("expect_identity", { account: peer, code: replacement, replaces: code });
 });
@@ -828,29 +831,30 @@ it("reasserts the pin before loading cached history, then keeps closed history r
 
 it.each(["name", "account", "third key"])("cancels replacement if the %s changes during the native question", async what => {
   const f = await setup();
-  await f.host.handle(open(contact));
-  f.state.renewed = true;
+  await f.host.handle(open("river"));
+  f.arc.relay = replacement;
+  f.person.has_new_identity = true;
+  await f.host.handle(show);
   f.peers.confirmReplacement.mockImplementationOnce(async () => {
     if (what === "name") f.person.nickname = "another";
     if (what === "account") f.found.account = owner;
-    if (what === "third key") f.person.code = "g".repeat(43);
+    if (what === "third key") f.arc.relay = "g".repeat(43);
     return true;
   });
   expect((await f.host.handle(check("agenc:river:" + replacement))).ok).toBe(false);
   expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
   expect(f.call.mock.calls.some(([, a]) => a?.replaces)).toBe(false);
-  expect(f.peers.get(peer)?.contactCode).toBe(code);
+  expect(f.peers.get(peer)?.contactCode).toBeUndefined();
 });
 
-it("can correct a refused first pin while the name still leads to the old code", async () => {
+it("can correct a refused first pin while the helper holds the old code", async () => {
   const f = await setup();
   f.chats.length = 0;
   f.peers.clear();
   f.state.failure = "open_chat";
   expect(await f.host.handle(open(contact))).toMatchObject({ ok: false, checkAccount: peer });
   f.state.failure = "";
-  Object.assign(f.found, { code });
-  f.state.renewed = true;
+  f.arc.relay = replacement;
   expect(await f.host.handle({ action: "checkFirstContact", account: peer, text: "agenc:river:" + replacement }))
     .toMatchObject({ ok: true, inbox: { current: { checked: true } } });
   expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
@@ -859,21 +863,12 @@ it("can correct a refused first pin while the name still leads to the old code",
 it("can start again with the correct original key from closed history", async () => {
   const f = await setup();
   await f.host.handle(open(contact));
-  const live = { ...f.chats[0]!, id: 2 };
   Object.assign(f.chats[0], { hold: "identity-differs", state: "broken" });
   await f.host.handle(show);
-  const original = f.call.getMockImplementation()!;
-  f.call.mockImplementation(async (m, args) => {
-    if (m === "open_chat") {
-      f.chats.unshift(live);
-      return { chat: 2 };
-    }
-    return original(m, args);
-  });
-  expect(await f.host.handle(check(contact))).toMatchObject({ ok: true, inbox: { current: { chat: 2, checked: true } } });
-  expect((await f.host.handle(send)).ok).toBe(false);
-  expect((await f.host.handle({ ...send, chat: 2 })).ok).toBe(true);
-  expect(f.call.mock.calls.some(([m, a]) => m === "accept_identity" || a?.replaces)).toBe(false);
+  expect(await f.host.handle(check(contact))).toMatchObject({ ok: true, inbox: { current: { chat: 1, checked: true } } });
+  expect((await f.host.handle(send)).ok).toBe(true);
+  expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
+  expect(f.call.mock.calls.some(([m]) => m === "accept_identity")).toBe(false);
 });
 
 it("does not accept a non-ASCII look-alike when comparing a contact in details", async () => {
@@ -930,23 +925,18 @@ it("never describes a successful send as unsent when the next history refresh re
   expect(f.call.mock.calls.filter(([m]) => m === "send")).toHaveLength(1);
 });
 
-it("does not let Continue approve a different first key or a different name on the same account", async () => {
+it("does not let Continue approve a different name on the same account", async () => {
   const f = await setup();
   f.peers.clear();
   f.chats.length = 0;
-  Object.assign(f.found, { code });
   expect(await f.host.handle(open("River"))).toMatchObject({ confirmAccount: peer });
-  Object.assign(f.found, { code: replacement });
-  f.person.code = replacement;
-  expect((await f.host.handle({ ...open("river"), continueWith: peer })).ok).toBe(false);
   f.person.nickname = "another";
   expect((await f.host.handle({ ...open("another"), continueWith: peer })).ok).toBe(false);
   expect(f.call.mock.calls.some(([m]) => m === "open_chat")).toBe(false);
 });
 
-it.each(["name", "look_up", "open_chat"])("checks a plain name across disagreeing answers at %s", async when => {
+it.each(["look_up", "open_chat"])("checks a plain name across disagreeing answers at %s", async when => {
   const f = await setup();
-  Object.assign(f.found, { code: when === "name" ? replacement : code });
   const original = f.call.getMockImplementation()!;
   f.call.mockImplementation(async (m, args) => {
     if (when === m && m === "look_up") return { ...f.person, code: replacement };
@@ -961,7 +951,9 @@ it.each(["name", "look_up", "open_chat"])("checks a plain name across disagreein
 it.each([false, true])("asks again after a lost replacement reply, helper committed %s", async committed => {
   const f = await setup();
   await f.host.handle(open(contact));
-  f.state.renewed = true;
+  f.arc.relay = replacement;
+  f.person.has_new_identity = true;
+  await f.host.handle(show);
   const original = f.call.getMockImplementation()!;
   f.call.mockImplementation(async (m, args) => {
     if (m === "expect_identity" && args?.replaces) {
@@ -978,7 +970,7 @@ it.each([false, true])("asks again after a lost replacement reply, helper commit
   expect(await next.handle(show)).toMatchObject({ inbox: { current: { checked: false, codeMismatch: true } } });
   expect((await next.handle(send)).ok).toBe(false);
   f.call.mockImplementation(original);
-  expect(await next.handle(check(text))).toMatchObject({ inbox: { current: { checked: true, chat: 2 } } });
+  expect(await next.handle(check(text))).toMatchObject({ inbox: { current: { checked: true, chat: 1 } } });
   expect(f.peers.confirmReplacement).toHaveBeenCalledTimes(2);
 });
 
@@ -1060,7 +1052,7 @@ it.each(["expect_identity", "look_up", "person", "open_chat", "chats", "status",
   const original = f.call.getMockImplementation()!;
   let opened = false;
   f.call.mockImplementation(async (m, args) => {
-    if (m === step) throw Error("reply lost");
+    if (m === step && (m === "expect_identity" || f.arc.held)) throw Error("reply lost");
     if (m === "look_up" && step === "wrong name") return { ...f.person, nickname: "r1ver" };
     if (m === "person" && step === "wrong account") return { ...f.person, account: owner };
     if (m === "open_chat") opened = true;
@@ -1094,15 +1086,17 @@ it.each(["open_chat", "lost focus"])("retries the same replacement from the old 
     return result;
   });
   const request = check("agenc:river:" + replacement);
-  f.state.renewed = true;
+  f.arc.relay = replacement;
+  f.person.has_new_identity = true;
+  await f.host.handle(show);
   expect((await f.host.handle(request)).ok).toBe(false);
   f.call.mockImplementation(original);
   f.state.focused = true;
   expect((await f.host.handle(send)).ok).toBe(false);
-  expect(await f.host.handle(request)).toMatchObject({ inbox: { current: { chat: 2, checked: true } } });
-  expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
+  expect(await f.host.handle(request)).toMatchObject({ inbox: { current: { chat: 1, checked: true } } });
+  expect(f.peers.confirmReplacement).toHaveBeenCalledTimes(2);
   expect(f.call.mock.calls.some(([m]) => m === "accept_identity" || m === "send")).toBe(false);
-  expect((await f.host.handle({ ...send, chat: 2 })).ok).toBe(true);
+  expect((await f.host.handle(send)).ok).toBe(true);
 });
 
 it("does not rebind an unchecked draft on a quiet refresh with the same safety number", async () => {
@@ -1141,6 +1135,7 @@ it("reopens after the new key cleared the change flag before the replacement rep
   const f = await setup();
   await f.host.handle(open(contact));
   f.person.has_new_identity = true;
+  f.arc.relay = replacement;
   f.person.code = replacement;
   await f.host.handle(show);
   const original = f.call.getMockImplementation()!;
@@ -1151,6 +1146,331 @@ it("reopens after the new key cleared the change flag before the replacement rep
   const request = check("agenc:river:" + replacement);
   expect((await f.host.handle(request)).ok).toBe(false);
   f.call.mockImplementation(original);
-  expect(await f.host.handle(request)).toMatchObject({ inbox: { current: { chat: 2, checked: true } } });
+  expect(await f.host.handle(request)).toMatchObject({ inbox: { current: { chat: 1, checked: true } } });
+  expect(f.peers.confirmReplacement).toHaveBeenCalledTimes(2);
+});
+
+const own = { ...arrival, account: owner, status: "sent", id: 5, body: { text: "My line" } };
+
+type History = "saved" | "none" | "new" | "missing" | "already saved new" | "unnoticed checked" | "unnoticed by name" | "closed by name" | "interrupted" | "interrupted checked";
+const stale = "g".repeat(43), wrong = "c".repeat(43);
+async function moved(held: History) {
+  const f = await setup();
+  const byName = ["none", "unnoticed by name", "closed by name", "interrupted"].includes(held);
+  expect((await f.host.handle(open(byName ? "river" : contact))).ok).toBe(true);
+  f.arc.relay = replacement;
+  if (held === "already saved new") f.peers.set(peer, { accepted: true, contactCode: replacement, codeMismatch: true });
+  if (held === "new" || held === "already saved new" || held === "closed by name") {
+    f.arc.held = replacement;
+    Object.assign(f.person, { code: replacement, has_new_identity: false, is_verified: true });
+    Object.assign(f.chats[0], { hold: "identity-differs", state: "broken" });
+  } else if (held === "interrupted" || held === "interrupted checked") {
+    f.arc.held = stale;
+    f.peers.set(peer, { ...f.peers.get(peer), codeMismatch: true, replacing: stale });
+    expect(() => f.arc.lookup()).toThrow();
+  } else if (held === "saved") {
+    expect(() => f.arc.lookup()).toThrow();
+    f.chats[0]!.state = "broken";
+  } else if (held === "none" || held === "missing") {
+    f.arc.held = undefined;
+    f.arc.lookup();
+  }
+  const original = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m, args) => {
+    if (m === "messages") return !f.arc.held || f.arc.held === code ? [arrival, own] : [own];
+    return original(m, args);
+  });
+  expect((await f.host.handle(show)).ok).toBe(true);
+  f.call.mockClear();
+  return f;
+}
+
+async function continueWriting(f: Awaited<ReturnType<typeof moved>>, host = f.host) {
+  f.call.mockClear();
+  const result = await host.handle(check(newText));
+  expect(result).toMatchObject({ ok: true, inbox: { current: {
+    chat: 1, checked: true, changed: false, stopped: "", reopened: true, lines: [{ text: "My line", mine: true }],
+  } } });
+  const calls = f.call.mock.calls.map(([m]) => m);
+  expect(calls.slice(calls.indexOf("find_person"), calls.indexOf("expect_identity"))).toEqual([
+    "find_person", "look_up", "person", "find_person", "look_up", "person",
+  ]);
+  const last = calls.lastIndexOf("expect_identity");
+  expect(calls.slice(last, last + 4)).toEqual(["expect_identity", "look_up", "open_chat", "chat"]);
+  expect(f.arc.held).toBe(replacement);
+  expect(f.peers.get(peer)).toEqual({ accepted: true, contactCode: replacement, contactName: "river" });
+  expect(f.call).toHaveBeenCalledWith("open_chat", { person: peer });
+  expect(calls).not.toContain("accept_identity");
+  expect((await host.handle(send)).ok).toBe(true);
+  expect(f.call).toHaveBeenCalledWith("send", { chat: 1, text: send.text });
+}
+
+it.each(["saved", "none", "new", "missing", "already saved new", "unnoticed checked", "unnoticed by name", "closed by name"] as const)(
+  "writes again in the same chat with the %s expectation", async held => {
+    const f = await moved(held);
+    await continueWriting(f);
+    expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
+  });
+
+// Count from the first expectation through proof, then opening and reading
+// the chat, or restoring the previous expectation and settling its flags.
+for (const [held, attempts, undo] of [
+  ["saved", 1, 2], ["none", 3, 0], ["new", 5, 0], ["already saved new", 3, 0],
+  ["missing", 5, 0], ["interrupted", 4, 1], ["interrupted checked", 5, 2],
+] as const) {
+  for (const bad of undo ? [false, true] : [false]) {
+    const count = attempts + 1 + (bad ? undo : 2);
+    it.each(Array.from({ length: count }, (_, i) => i + 1))(
+      "resumes after losing reply %i with " + held + " held and " + (bad ? "wrong" : "right") + " text", async stop => {
+        const f = await moved(held);
+        const original = f.call.getMockImplementation()!;
+        let interrupt!: () => void;
+        const crash = new Promise<void>(resolve => { interrupt = resolve; });
+        let step = 0;
+        f.call.mockImplementation(async (m, args) => {
+          if ((m === "expect_identity" || step) && ++step === stop) {
+            await original(m, args).catch(() => {});
+            interrupt();
+            return new Promise(() => {});
+          }
+          return original(m, args);
+        });
+        const lost = f.host.handle(check(bad ? "agenc:river:" + wrong : newText));
+        expect(await Promise.race([crash, lost])).toBeUndefined();
+        expect(f.peers.get(peer)?.codeMismatch).toBe(true);
+        if (step >= attempts) expect(f.peers.get(peer)?.replacing).toBe(bad ? wrong : replacement);
+        f.host.lock();
+        expect((await lost).ok).toBe(false);
+        f.call.mockImplementation(original);
+        const next = await f.start();
+        expect(await next.handle(show)).toMatchObject({ inbox: { current: { checked: false, codeMismatch: true } } });
+        expect((await next.handle(send)).ok).toBe(false);
+        await continueWriting(f, next);
+        expect(f.peers.confirmReplacement).toHaveBeenCalledTimes(2);
+      });
+  }
+}
+
+it.each(["saved", "none"] as const)("leaves both stores untouched on Cancel (%s)", async held => {
+  const f = await moved(held);
+  const saved = structuredClone(f.peers.get(peer));
+  const before = structuredClone([f.arc.held, f.person, f.chats]);
+  f.peers.confirmReplacement.mockResolvedValueOnce(false);
+  expect(await f.host.handle(check(newText))).toMatchObject({ ok: false, error: "Contact unchanged." });
+  expect(f.peers.get(peer)).toEqual(saved);
+  expect(f.call.mock.calls.some(([m]) => ["expect_identity", "open_chat", "accept_identity"].includes(m))).toBe(false);
+  expect([f.arc.held, f.person, f.chats]).toEqual(before);
+  await continueWriting(f);
+});
+
+for (const held of ["saved", "none"] as const) {
+  for (const restart of [false, true]) {
+    it.each(["wrong", "outdated", "original", "name", "account"])(
+      "rejects %s text with " + held + " held and recovers " + (restart ? "after restart" : "without restart"), async problem => {
+        const f = await moved(held);
+        const saved = structuredClone(f.peers.get(peer));
+        const undo = held === "saved" && (problem === "wrong" || problem === "outdated");
+        if (problem === "account") f.found.account = owner;
+        if (problem === "outdated") {
+          f.arc.relay = stale;
+          if (held === "saved") expect(() => f.arc.lookup()).toThrow();
+          else f.arc.lookup();
+          f.arc.relay = replacement;
+        }
+        const text = problem === "name" ? newText.replace("river", "other") : problem === "account" ? newText :
+          "agenc:river:" + (problem === "original" ? code : problem === "outdated" ? stale : wrong);
+        expect(await f.host.handle(check(text))).toMatchObject({ ok: false, checkAccount: peer });
+        expect(f.peers.confirmReplacement).toHaveBeenCalledTimes(undo ? 1 : 0);
+        const mutations = f.call.mock.calls.filter(([m]) => ["expect_identity", "accept_identity", "open_chat", "send"].includes(m));
+        const tried = text.split(":")[2];
+        expect(mutations).toEqual(undo ? [
+          ["expect_identity", { account: peer, code: tried, replaces: code }],
+          ["expect_identity", { account: peer, code, replaces: tried }],
+        ] : []);
+        if (undo) expect(f.call.mock.calls.slice(-4).map(([m]) => m)).toEqual(["expect_identity", "look_up", "expect_identity", "look_up"]);
+        expect(f.arc.held).toBe(held === "saved" ? code : undefined);
+        expect(f.peers.get(peer)).toEqual({ ...saved, codeMismatch: true });
+        f.found.account = peer;
+        if (restart) f.host.lock();
+        const host = restart ? await f.start() : f.host;
+        const shown = await host.handle(show);
+        if (held === "saved") expect(shown).toMatchObject({ inbox: { current: { lines: [{ id: arrival.id }, { id: own.id }] } } });
+        expect((await host.handle(send)).ok).toBe(false);
+        await continueWriting(f, host);
+      });
+  }
+}
+
+it("returns to the temporary expectation when there is no saved code to restore", async () => {
+  const f = await moved("interrupted");
+  expect(await f.host.handle(check("agenc:river:" + wrong))).toMatchObject({ ok: false, checkAccount: peer });
+  const changes = f.call.mock.calls.filter(([m]) => m === "expect_identity");
+  const third = changes[0]![1]?.code;
+  expect(changes.at(-1)).toEqual(["expect_identity", { account: peer, code: third, replaces: wrong }]);
+  expect(f.arc.held).toBe(third);
+  expect(f.peers.get(peer)).toEqual({ accepted: true, codeMismatch: true, replacing: wrong });
+  expect((await f.host.handle(send)).ok).toBe(false);
+  await continueWriting(f);
+});
+
+it("stops if an answer becomes a refusal while the question is open", async () => {
+  const f = await moved("none");
+  f.peers.confirmReplacement.mockImplementationOnce(async () => { f.arc.held = code; return true; });
+  expect(await f.host.handle(check(newText))).toMatchObject({ ok: false, error: "The contact changed. Check again." });
+  expect(f.call.mock.calls.filter(([m]) => m === "look_up")).toHaveLength(2);
+  expect(f.call.mock.calls.some(([m]) => m === "expect_identity")).toBe(false);
+  expect(f.peers.get(peer)).toEqual({ accepted: true });
+  f.arc.held = undefined;
+  await continueWriting(f);
+});
+
+it.each(["offline", "missing code", "changed", "removed", "wrong account", "another code", "undo offline", "settling offline"])(
+  "never opens on an unsuccessful proof (%s) and can try again", async problem => {
+    const f = await moved("saved");
+    const original = f.call.getMockImplementation()!;
+    const bad = problem === "undo offline" || problem === "settling offline";
+    let lookups = 0;
+    f.call.mockImplementation(async (m, args) => {
+      if (m === "expect_identity" && args?.replaces === wrong && problem === "undo offline") throw Error("offline");
+      if (m === "look_up") {
+        lookups++;
+        if (lookups === 4 && problem === "settling offline") throw Error("offline");
+        if (lookups === 3 && !bad) {
+          if (problem === "offline") throw Error("offline");
+          return {
+            account: problem === "wrong account" ? owner : peer,
+            code: problem === "another code" ? stale : problem === "missing code" ? null : replacement,
+            is_removed: problem === "removed", has_new_identity: problem === "changed",
+          };
+        }
+      }
+      return original(m, args);
+    });
+    const result = await f.host.handle(check(bad ? "agenc:river:" + wrong : newText));
+    expect(result.ok).toBe(false);
+    expect(lookups).toBe(problem === "settling offline" || problem === "another code" ? 4 : 3);
+    expect(f.call.mock.calls.some(([m]) => m === "open_chat")).toBe(false);
+    const saved = f.peers.get(peer);
+    expect(saved).toMatchObject({ codeMismatch: true, contactCode: code });
+    if (problem === "another code") {
+      expect(saved).not.toHaveProperty("replacing");
+      expect(f.arc.held).toBe(code);
+      expect(result).toMatchObject({ checkAccount: peer });
+    } else {
+      expect(saved?.replacing).toBe(bad ? wrong : replacement);
+      expect(result).toMatchObject({ error: expect.stringMatching(/cannot check/i) });
+    }
+    f.call.mockImplementation(original);
+    await f.host.handle(show);
+    expect((await f.host.handle(send)).ok).toBe(false);
+    await continueWriting(f);
+  });
+
+it.each(["saved", "none", "lookup", "different keys"] as const)("routes a changed contact from New conversation to details without pinning (%s)", async kind => {
+  const f = await moved(kind === "saved" ? "saved" : "none");
+  if (kind === "lookup" || kind === "different keys") {
+    f.person.has_new_identity = kind === "lookup";
+    const original = f.call.getMockImplementation()!;
+    f.call.mockImplementation(async (m, args) => m === "person" ? { ...f.person, code: kind === "lookup" ? null : code, has_new_identity: false } : original(m, args));
+  }
+  const saved = structuredClone(f.peers.get(peer));
+  expect(await f.host.handle(open(newText))).toMatchObject({ ok: false, checkAccount: peer, error: newIdentity });
+  expect(f.peers.get(peer)).toEqual(saved);
+  expect(f.call.mock.calls.some(([m]) => ["expect_identity", "open_chat", "accept_identity"].includes(m))).toBe(false);
+  expect(f.peers.confirmReplacement).not.toHaveBeenCalled();
+});
+
+it("checks just after acceptance, after the chat catches up, and later", async () => {
+  for (const when of ["early", "active", "settled"] as const) {
+    const f = await moved("none");
+    expect((await f.host.handle({ action: "acceptIdentity", ...target })).ok).toBe(true);
+    f.arc.afterAccept = when;
+    const answer = await f.host.handle(check(newText));
+    expect(f.call.mock.calls.filter(([m]) => m === "expect_identity")).toHaveLength(when === "active" ? 2 : 1);
+    if (when === "early") {
+      expect(answer).toMatchObject({ ok: false, checkAccount: peer });
+      expect((await f.host.handle(send)).ok).toBe(false);
+      await f.host.handle(show);
+      f.call.mockClear();
+      await continueWriting(f);
+    } else {
+      expect(answer).toMatchObject({ inbox: { current: { checked: true } } });
+      expect((await f.host.handle(send)).ok).toBe(true);
+      expect(f.peers.confirmReplacement).not.toHaveBeenCalled();
+    }
+  }
+});
+
+it("drops the old loaded range and waits only for sync when the number stays the same", async () => {
+  const f = await moved("saved");
+  const original = f.call.getMockImplementation()!;
+  const rows = Array.from({ length: 81 }, (_, id) => ({ ...own, id }));
+  f.call.mockImplementation(async (m, args) => {
+    if (m !== "messages") return original(m, args);
+    const end = Number(args?.before ?? rows.length);
+    return rows.slice(Math.max(0, end - Number(args?.limit)), end);
+  });
+  await f.host.handle(show);
+  expect(await f.host.handle({ action: "older", ...target })).toMatchObject({ inbox: { current: { older: expect.any(Array) } } });
+  f.arc.syncing = true;
+  const answer = await f.host.handle(check(newText));
+  expect(answer).toMatchObject({ inbox: { current: { chat: 1, checked: true, checkingDevice: true, earlier: true } } });
+  expect(answer).not.toHaveProperty("inbox.current.older");
+  expect((await f.host.handle(send)).ok).toBe(false);
+  f.chats[0]!.hold = null;
+  await f.host.handle(show);
+  expect((await f.host.handle(send)).ok).toBe(true);
+});
+
+it.each(["error", "unexpected result", "final refusal", "still closed"])(
+  "keeps the pause on %s and lets the person try again", async problem => {
+    const f = await moved("none");
+    const original = f.call.getMockImplementation()!;
+    let attempts = 0;
+    f.call.mockImplementation(async (m, args) => {
+      if (m === "expect_identity") {
+        attempts++;
+        if (attempts === 2 && problem === "error") throw Error("offline");
+        if (attempts === 2 && problem === "unexpected result") return {};
+        if (attempts === 3 && problem === "final refusal") throw different;
+      }
+      if (m === "chat" && attempts && problem === "still closed") return { ...f.chats[0], hold: "identity-differs" };
+      return original(m, args);
+    });
+    expect((await f.host.handle(check(newText))).ok).toBe(false);
+    expect(attempts).toBe(problem === "error" || problem === "unexpected result" ? 2 : 3);
+    expect(f.peers.get(peer)?.codeMismatch).toBe(true);
+    expect((await f.host.handle(send)).ok).toBe(false);
+    f.call.mockImplementation(original);
+    await f.host.handle(show);
+    await continueWriting(f);
+  });
+
+it("stops after one repeat if the working chat still refuses a plain check", async () => {
+  const f = await moved("none");
+  await f.host.handle({ action: "acceptIdentity", ...target });
+  f.arc.afterAccept = "active";
+  const original = f.call.getMockImplementation()!;
+  let checks = 0;
+  f.call.mockImplementation(async (m, args) => {
+    if (m === "expect_identity" && ++checks > 1) throw different;
+    return original(m, args);
+  });
+  expect(await f.host.handle(check(newText))).toMatchObject({ ok: false, checkAccount: peer });
+  expect(checks).toBe(2);
+  expect(f.peers.get(peer)?.codeMismatch).toBe(true);
+  expect((await f.host.handle(send)).ok).toBe(false);
+});
+
+it("requires a current directory match again after the question for a rejected person", async () => {
+  const f = await moved("saved");
+  const original = f.call.getMockImplementation()!;
+  let latest = replacement;
+  f.call.mockImplementation(async (m, args) => m === "look_up" ? { account: peer, code: latest } : original(m, args));
+  f.peers.confirmReplacement.mockImplementationOnce(async () => { latest = "g".repeat(43); return true; });
+  expect((await f.host.handle(check(newText))).ok).toBe(false);
   expect(f.peers.confirmReplacement).toHaveBeenCalledOnce();
+  expect(f.call.mock.calls.some(([m]) => m === "expect_identity")).toBe(false);
+  f.call.mockImplementation(original);
+  await continueWriting(f);
 });
