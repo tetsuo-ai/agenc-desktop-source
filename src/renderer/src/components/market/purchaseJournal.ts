@@ -5,6 +5,16 @@ import { approvalResult } from "./chatCardRecords.js";
 import { editBook, type PublicFields, type PurchaseBook, type PurchaseCheck, type SavedForm } from "./marketDraftStore.js";
 import type { QuotePress } from "./panelQuote.js";
 
+export const POSTING_LIST = "You can hire once Market finishes posting your list.";
+// Only this window knows when its own list is still in progress. A saved ID alone means check first.
+const posting = new Set<string>();
+
+export async function whilePosting<T>(scope: string, post: () => Promise<T>): Promise<T> {
+  posting.add(scope);
+  try { return await post(); }
+  finally { posting.delete(scope); }
+}
+
 const MONTH = 30 * 86_400_000;
 const STALE = "This form changed in another window. Copy your unsaved text before reopening it.";
 const SAVE_FAILED = "Market could not save this form. Check your jobs before trying again.";
@@ -157,6 +167,7 @@ export function purchaseJournal(scope: string) {
     },
     async confirm(id: string, slot: string, revision: string | undefined, held?: () => void, current?: () => boolean, jobId?: string) {
       await update(book => {
+        if (book.posts?.pending && posting.has(scope)) throw new Error(POSTING_LIST);
         if (book.pending || book.posts?.pending || book.checks?.some(check => check.id === id || (jobId && check.jobId === jobId))) throw new Error("Check the previous purchase first.");
         if (!id || !revision || book.drafts[slot]?.revision !== revision) throw new Error(STALE);
         book.pending = { id, slot };

@@ -202,7 +202,8 @@ const LEGACY_WALLET_SOCKET_DIGEST = "9bc296b9314117c3d9d35359fbe36bd7f6db1eab6d8
  * A new version takes the first row, and the released pin of the one before it stays below.
  */
 const WALLET_RELEASES = [
-  ["0.1.50", walletPin.bundle.sha256],
+  ["0.1.51", walletPin.bundle.sha256],
+  ["0.1.50", "7936086709489950d7e7b968ee7adb855e997e537c837f20fdca4ffc412bfa09"],
   ["0.1.49", "55e67dba4e70d42c00798336d6af074cff874b9c186055a0fd4db8370911c0d5"],
   ["0.1.48", "e00eaf2b5695318e4f2e7c62a227e92cb0e92a0ff07864ec8eac1552e197c58b"],
   ["0.1.47", "ce1792c8392cb9410fac547f7ce916dbded43d3dd7041e8c72b6ec5b6c2c46d6"],
@@ -264,6 +265,7 @@ export function movesMoney(method: string, params: unknown): boolean {
       return asked.enabled === true;
     case "earn.offer":
       return asked.offer !== null && asked.offer !== undefined;
+    case "earn.renew":
     case "earn.quote":
     case "earn.approveFunding":
     case "work.choose":
@@ -1205,7 +1207,7 @@ export function switchesEarnsOn(method: WalletMethod, params: unknown): boolean 
   return method === "earn.approveFunding";
 }
 
-const SERVICE_CHANGES: ReadonlySet<string> = new Set<WalletMethod>(["earn.offer", "earn.set", "agents.retire"]);
+const SERVICE_CHANGES: ReadonlySet<string> = new Set<WalletMethod>(["earn.offer", "earn.renew", "earn.set", "agents.retire"]);
 
 /** Keep `earning` in step with an answer that says who takes jobs. */
 function noteEarning(earning: Map<string, boolean>, method: string, result: unknown): void {
@@ -1511,7 +1513,8 @@ export class MarketHost {
     if (this.#deps.waitForRuntime) await this.#deps.waitForRuntime();
     const service = this.#deps.resolveService();
     if (!service || this.#stopped || this.callScope() !== "mainnet") throw new Error("The public catalog is unavailable.");
-    this.#catalog ??= createPublicCatalogClient(service.file, this.#deps.resolveNode(), this.#deps.serviceEnv().LD_LIBRARY_PATH);
+    this.#catalog ??= createPublicCatalogClient(service.file, this.#deps.resolveNode(), this.#deps.serviceEnv().LD_LIBRARY_PATH,
+      join(this.#deps.userDataPath, "market-public-settlements.json"));
     return this.#catalog.search(query).then(page => plainNames(page));
   }
   readonly #revoked = new Set<string>();

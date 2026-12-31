@@ -14,7 +14,7 @@
 import { operations, submission, useSubmissions, failedSubmissions } from "../../marketSubmissions.js";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { MarketBoundary } from "./MarketBoundary.js";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { JobLink, RecoveryView, JobAction } from "../../../../vendor/agenc-wallet/business.js";
 import { formatUsd, formatWait, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import type { ApprovalView, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
@@ -26,13 +26,14 @@ import { BusinessRestore } from "./BusinessRestore.js";
 import { InboxDetails, inboxLine } from "./JobInbox.js";
 import { WorkApproval } from "./MarketWorkerJobs.js";
 import { useWorkQuote, workNeedsAnswer, workSlot } from "./workQuoteExpiry.js";
-import { ApprovalCard, LapsedPrice, OfferAskCard, useFocusBack } from "./parts.js";
+import { ApprovalCard, CardReadyNote, LapsedPrice, OfferAskCard, useButtonMovement, useCardGuard, useFocusBack } from "./parts.js";
 import { shortApprovalCard } from "./chatCardWords.js";
 import { disputeNeed, jobStatusText } from "./turnDown.js";
 import { lastTryWords } from "./roomResultWords.js";
 import type { MarketNotice } from "./takeWords.js";
 import { WorkerSetup } from "./WorkerSetup.js";
 import { whenWords } from "./JobTerms.js";
+import { renewalDue, renewalLine, RenewButton, RENEW_LABEL } from "./OfferRenewal.js";
 import "./waiting.css";
 
 /** How many rows show before "Show all". */
@@ -49,9 +50,12 @@ export interface WaitingRow {
   /** One more plain sentence under the row, or null. */
   readonly note: string | null;
   /** The one main action: opens the details under the row, or does something else (open a job). */
-  readonly action: { readonly label: string; readonly run: () => void } | { readonly label: string; readonly details: ReactNode };
+  readonly action: { readonly label: string; readonly run: () => void } | { readonly label: string; readonly details: ReactNode }
+    | { readonly label: string; readonly button: ReactNode };
   /** What else there is, opened with Details when the main action does something else. */
   readonly more?: ReactNode;
+  /** The yes was given and is being carried out: shown, but it asks for nothing and is not counted. */
+  readonly running?: boolean;
 }
 
 /** A delivery waiting to be looked at. A request's title is its first words, not a name. */
@@ -165,8 +169,10 @@ function setupRow(card: WorkerSetupCard, refresh: () => void): WaitingRow {
     key: `setup:${setupCardId(card)}`,
     title: card.paid ? `Set up ${card.paid.name} for paid jobs` : `Set up ${card.name} to take work`,
     meta: [`${card.name} asks`, total === null ? null : `${total} from your balance`],
-    note: null,
-    action: { label: "Review", details: <WorkerSetup card={card} refresh={refresh} /> },
+    // Market starts its money service again while it carries out the yes, which closes this row.
+    note: card.preparing ? "Setting up now. This can take a few minutes." : null,
+    running: card.preparing === true,
+    action: { label: card.preparing ? "Details" : "Review", details: <WorkerSetup card={card} refresh={refresh} /> },
   };
 }
 
@@ -273,10 +279,11 @@ export function waitingInbox(
 
 /** A closed card can still be dismissed, but needs no decision. */
 function actionableCount(rows: readonly WaitingRow[], now: number): number {
-  return rows.filter(row => !row.work || workNeedsAnswer(row.work, now)).length;
+  return rows.filter(row => !row.running && (!row.work || workNeedsAnswer(row.work, now))).length;
 }
 
-export type WaitingData = Pick<MarketData, "approvals" | "buying" | "working" | "inbox" | "recovery" | "workerSetup" | "workAsks" | "offerAsks" | "earnsNotBack">;
+export type WaitingData = Pick<MarketData, "approvals" | "buying" | "working" | "inbox" | "recovery" | "workerSetup" | "workAsks" | "offerAsks" | "earnsNotBack">
+  & { readonly overview?: MarketData["overview"] | null };
 
 /** The tab badge is read on every App render, even outside Market. Select once
  * by the same rules as the list, without building cards, labels or callbacks. */
@@ -304,6 +311,8 @@ function waitingItems(data: WaitingData, now: number) {
     offers: (data.offerAsks ?? []).filter(ask => ask.underWay !== true),
     work: data.workAsks ?? [],
     earns: data.earnsNotBack ?? [],
+    renewals: (data.overview?.agents ?? []).flatMap(agent => agent.earn?.enabled && !agent.earn.retired
+      ? (agent.earn.offers ?? []).filter(offer => renewalDue(offer, now)).map(offer => ({ agent, offer })) : []),
     failedJobs: failedSubmissions(data.buying, data.working),
     delivered, disputes, notices,
     inbox: waitingInbox(data.inbox ?? [], data.buying, data.working, now),
@@ -311,10 +320,10 @@ function waitingItems(data: WaitingData, now: number) {
 }
 
 export function waitingCount(data: WaitingData, now: number): number {
-  // Each selected item has one row. Only a work card can be dismiss-only.
-  const { work, ...groups } = waitingItems(data, now);
+  // Each selected item has one row. Only a work card can be dismiss-only, only a setup can be under way.
+  const { work, setup, ...groups } = waitingItems(data, now);
   const count = Object.values(groups).reduce((sum, group) => sum + group.length, 0);
-  return count + work.filter(quote => workNeedsAnswer(quote, now)).length;
+  return count + setup.filter(card => !card.preparing).length + work.filter(quote => workNeedsAnswer(quote, now)).length;
 }
 
 /** Everything that waits, in the order it is shown: money first, then what to look at, then reminders. */
@@ -344,6 +353,10 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
   for (const ask of items.offers) rows.push(offerRow(ask, (approve) => onDecideOffer(ask.id, approve, ask.quote?.quoteId)));
   for (const quote of items.work) rows.push(workRow(quote, names.get(quote.agentId) ?? quote.agentId, refresh, onNotice));
   for (const row of items.earns) rows.push(earnsRow(row, onHome, refresh));
+  for (const { agent, offer } of items.renewals) rows.push({
+    key: `renew:${agent.id}:${offer.id}`, title: offer.name, meta: [agent.name], note: renewalLine(agent.id, offer),
+    action: { label: RENEW_LABEL, button: <RenewButton agentId={agent.id} agentName={agent.name} offer={offer} refresh={refresh} /> },
+  });
   for (const { job, failure } of items.failedJobs) {
     rows.push({
       key: `check:${job.id}`, title: jobTitle(job.title), meta: [], note: failure,
@@ -414,6 +427,9 @@ function returnToNotifications(row: HTMLLIElement | null) {
 
 function Row({ row, open, onToggle }: { readonly row: WaitingRow; readonly open: boolean; readonly onToggle: () => void }) {
   const detailsId = useId();
+  const details = useRef<HTMLDivElement>(null);
+  const place = useButtonMovement(details, open, "button");
+  const guard = useCardGuard(place.moved);
   const { card, expired } = useWorkQuote<HTMLDivElement>(row.work, !!row.work);
   const lapse = expired && row.work;
   const meta = row.meta.filter((part): part is string => part !== null && part !== "");
@@ -435,16 +451,27 @@ function Row({ row, open, onToggle }: { readonly row: WaitingRow; readonly open:
             </button>
           )}
           {lapse && !open ? <LapsedPrice quote={lapse} onReady={onToggle} /> : opens ? (
-            <button type="button" className={`market-button${open ? "" : " market-button-primary"} market-wait-more`} aria-expanded={open} aria-controls={detailsId} onClick={onToggle}>
+            <button type="button" className={`market-button${open || row.running ? "" : " market-button-primary"} market-wait-more`} aria-expanded={open} aria-controls={detailsId} onClick={onToggle}>
               {open ? "Hide" : action.label}
             </button>
-          ) : (
+          ) : "button" in action ? action.button : (
             <button type="button" className="market-button market-button-primary" onClick={action.run}>{action.label}</button>
           )}
         </div>
       </div>
       {/* Keep live details mounted across a Hide. A closed lapsed row has one price button, in its header. */}
-      {body !== undefined && (!lapse || open) && <div className="market-wait-details" id={detailsId} hidden={!open}>{body}</div>}
+      {body !== undefined && (!lapse || open) && <div ref={details} className="market-wait-details" id={detailsId} hidden={!open}
+        onClickCapture={event => {
+          if (!open || !(event.target as Element).closest("button")) return;
+          place.measure();
+          if (!guard.take()) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}>
+        {body}
+        {guard.held && <CardReadyNote guard={guard} />}
+      </div>}
     </li>
   );
 }

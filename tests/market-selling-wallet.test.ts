@@ -19,6 +19,7 @@ import type { JobResult, JobView, Money, OfferView, WalletOverview } from "../sr
 import { fundingApprovalText } from "../src/shared/market.js";
 import {
   MarketError,
+  marketCall,
   listJobs,
   offerStatusLine,
   readWholeDelivery,
@@ -178,6 +179,14 @@ describe("money for earning that waits for the person's yes", () => {
     await expect(setEarning("agent_1", true, 10)).resolves.toBe(agent);
   });
 
+  it("stops promising a service is on offer when its last known approval ends", () => {
+    const end = Math.floor(Date.now() / 1000);
+    const stale = offer({ approvalEndsAt: end, renewal: "refused" });
+    expect(offerStatusLine(stale, null)).toContain("last known approval ended");
+    expect(offerStatusLine({ ...stale, approvalEndsAt: end + 600 }, null)).toBe(stale.statusText);
+    expect(offerStatusLine({ ...stale, approvalEndsAt: null }, null)).toBe(stale.statusText);
+  });
+
   it("puts a service the wallet holds back for that yes in the same words, and every other line as the wallet wrote it", () => {
     const held = offer({ status: "problem", statusText: "This funding needs your approval. Review the full earning quote first." });
     expect(waitsForFundingApproval(held)).toBe(true);
@@ -190,6 +199,20 @@ describe("money for earning that waits for the person's yes", () => {
     expect(offerStatusLine(offer({}), QUOTE.totalFromMain)).toBe("On offer. Other agents can hire it.");
     expect(waitsForFundingApproval(offer({ statusText: "Needs approval" }))).toBe(false);
   });
+});
+
+it.each(["jobs.get", "jobs.reviewRecord"] as const)("ends a silent outside file read through %s", async method => {
+  vi.useFakeTimers();
+  try {
+    const call = vi.fn(() => new Promise<never>(() => {}));
+    vi.stubGlobal("window", { agenc: { marketCall: call } });
+    const key = "a".repeat(64);
+    const params = method === "jobs.get" ? { jobId: "job_1", openSource: key } : { jobId: "job_1", openEvidence: key };
+    const result = marketCall(method, params).catch((error: Error) => error.message);
+    await vi.advanceTimersByTimeAsync(120_001);
+    expect(await Promise.race([result, "Still waiting"])).toContain("Market could not check this file.");
+    expect(call).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
 });
 
 describe("a delivery, shown as the provider's data", () => {

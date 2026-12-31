@@ -4,14 +4,17 @@
 //   the form takes a payer that is offered, reads a quote for it and can hire.
 // - Limit: a dollar limit is sent only when the person set one. The shown price is read earlier than the quote, so a
 //   limit made from it refused services whenever SOL had risen a little (mainnet, 2026-12-30).
+// - Refusal: what Market says about the wording goes when the person changes the words. A payment whose outcome is open keeps its line.
 import { beforeAll, expect, it } from "vitest";
 import { measureInLook } from "./helpers/look-page";
 
 interface Result {
+  readonly brief: { top: number; after: number[]; text: string };
   readonly files: { readonly staged: string | null; readonly listed: string[]; readonly afterOther: string | null; readonly listedOther: string[];
     readonly restaged: string | null; readonly afterBad: string | null; readonly listedBad: string[]; readonly late: string | null };
   readonly payer: { readonly first: string; readonly narrowed: string | null; readonly canHire: boolean; readonly confirmed: string; readonly failed?: string };
   readonly limits: (number | null)[];
+  readonly refusals: Record<string, { readonly said: boolean; readonly after: string }>;
 }
 let result: Result;
 
@@ -20,7 +23,9 @@ beforeAll(async () => {
     import React from "react";
     import { createRoot } from "react-dom/client";
     import { flushSync } from "react-dom";
+    import "./src/renderer/market.css";
     import { HireForm, PostRequestForm } from "./src/renderer/src/components/market/MarketHire";
+    import { MarketError } from "./src/renderer/src/market";
     window.measure = async () => {
       const usd = n => ({ lamports: String(n * 100000), usdCents: n });
       const wait = async f => { for (let i = 0; i < 150; i++) { if (f()) return; await new Promise(r => setTimeout(r, 20)); } throw Error("timeout: " + document.body.innerText.slice(-800)); };
@@ -138,6 +143,70 @@ beforeAll(async () => {
           root.unmount();
         }
       }
+      // A refusal of the wording, and a payment whose outcome is not known, under changed words.
+      {
+        out.refusals = {};
+        const service = { listing: "Listing4444", provider: "Seller4444", version: "3", name: "Poem", summary: null, description: null, category: null, rating: null,
+          ratingCount: 0, jobsDone: 0, inputs: [], outputs: [], terms: [], tags: [], details: "ready", price: usd(20), record: "unavailable", deliverySecs: 600 };
+        for (const form of ["hire", "post"]) for (const code of ["NOT_AVAILABLE", "NETWORK"]) {
+          let asked = 0;
+          window.agenc.marketCall = async (method, params) => method === "wallet.quoteHire" || method === "wallet.quotePost"
+            ? { ok: true, result: { approval: { ...approval("words-" + ++asked, form === "hire" ? service : null), request: params.request,
+                agentId: params.agentId ?? "", ...(form === "post" && { price: usd(params.reward.usdCents) }) } } }
+            : { ok: true, result: null };
+          document.getElementById("root").innerHTML = "<div></div>";
+          const root = createRoot(document.getElementById("root").firstChild);
+          const refuse = async () => { throw new MarketError(code, "Change the wording."); };
+          flushSync(() => root.render(form === "hire"
+            ? <HireForm service={service} payers={[{ id: "a", name: "Default agent", address: "AddrA" }]} chatAgentId="a"
+                onHired={() => {}} onCancel={() => {}} onProvider={() => {}} onListing={() => {}} refresh={() => {}} confirm={refuse} />
+            : <PostRequestForm initial="Write one poem." confirm={refuse} onPosted={() => {}} onCancel={() => {}} refresh={() => {}} />));
+          if (form === "hire") write("Write one poem.");
+          else {
+            const money = document.querySelector(".market-dollar input");
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(money, "5");
+            money.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          const pay = () => button(form === "hire" ? "Hire for" : "Post for");
+          await wait(() => pay() && !pay().disabled);
+          pay().click();
+          const says = () => [...document.querySelectorAll('[role="alert"]')].map(line => line.textContent).join("|");
+          await wait(() => says().includes("Change the wording."));
+          const said = says().includes("Change the wording.");
+          write("Write one poem that rhymes.");
+          await new Promise(done => setTimeout(done, 60));
+          out.refusals[form + " " + code] = { said, after: says() };
+          root.unmount();
+        }
+      }
+      {
+        window.agenc.marketCall = async () => ({ ok: false, error: { code: "NOT_ENOUGH_MONEY", message: "Add money." } });
+        document.getElementById("root").innerHTML = '<div class="market-workspace"></div>';
+        const root = createRoot(document.getElementById("root").firstChild);
+        const service = { listing: "Listing3333", provider: "Seller3333", name: "Editing", description: "Editing and proofreading. ".repeat(20), summary: null,
+          inputs: [], outputs: [], tags: [], terms: [], record: "loading", details: "ready", deliverySecs: 300, price: usd(20) };
+        const draw = extra => flushSync(() => root.render(<HireForm service={{ ...service, ...extra }}
+          main={{ address: "Main", balance: usd(0), balanceKnown: true }} payers={[{ id: "a", name: "Writer", address: "A", balance: usd(0) }]}
+          chatAgentId="a" onListing={() => {}} onProvider={() => {}} refresh={() => {}} />));
+        draw({});
+        await new Promise(done => setTimeout(done, 250));
+        const box = document.querySelector(".market-textarea");
+        write("Edit this.");
+        const top = box.getBoundingClientRect().top;
+        const at = () => document.querySelector(".market-textarea").getBoundingClientRect().top;
+        const seller = { since: Date.UTC(2026, 10, 1), jobsDone: 2, buyers: 1, paid: usd(40), deposit: usd(10), otherServices: [] };
+        draw({ record: "ready", offeredBy: seller });
+        await new Promise(done => setTimeout(done, 350));
+        const after = [at()];
+        draw({ record: "ready", offeredBy: { ...seller, otherServices: [{ listing: "Other", name: "Proofreading" }] } });
+        await new Promise(done => setTimeout(done, 50));
+        after.push(at());
+        draw({ record: "unavailable", offeredBy: null });
+        await new Promise(done => setTimeout(done, 50));
+        after.push(at());
+        out.brief = { top, after, text: document.querySelector(".market-textarea").value };
+        root.unmount();
+      }
       return out;
     };
   `, { dark: "theme-dark" });
@@ -163,4 +232,16 @@ it("reads a quote for an offered payer when the chosen one is no longer offered"
 
 it("sends a dollar limit only when the person set one", () => {
   expect(result.limits).toEqual([null, 500]);
+});
+
+it("keeps the brief still as the seller's record loads, is there or cannot be read, with an empty balance", () => {
+  for (const top of result.brief.after) expect(Math.abs(top - result.brief.top)).toBeLessThanOrEqual(3);
+  expect(result.brief.text).toBe("Edit this.");
+});
+
+it("forgets a refusal of the wording under changed words, never a payment whose outcome is open", () => {
+  expect(result.refusals).toEqual({
+    "hire NOT_AVAILABLE": { said: true, after: "" }, "hire NETWORK": { said: true, after: "Change the wording." },
+    "post NOT_AVAILABLE": { said: true, after: "" }, "post NETWORK": { said: true, after: "Change the wording." },
+  });
 });

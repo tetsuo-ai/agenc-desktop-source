@@ -95,6 +95,28 @@ describe("a user tab's download", () => {
     expect((await download(browser, "notes.txt")).cancelled).toBe(false);
   });
 
+  it("never replaces a file of the same name, whether it is finished or still on its way", async () => {
+    const browser = pane();
+    browser.setDownloadDir(project);
+    const folder = join(project, ".agenc", "downloads"), names = async (name: string) => basename((await download(browser, name)).path!);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "report.pdf"), "the person's own");
+    expect(await names("report.pdf")).toBe("report (1).pdf");
+    expect(await names("report.pdf")).toBe("report (2).pdf");
+    expect([await names("data.tar.gz"), await names("data.tar.gz")]).toEqual(["data.tar.gz", "data (1).tar.gz"]);
+    expect([await names(".env"), await names(".env"), await names("README"), await names("README")]).toEqual([".env", ".env (1)", "README", "README (1)"]);
+    writeFileSync(join(folder, "film.mp4.crdownload"), "half of it");
+    expect(await names("film.mp4")).toBe("film (1).mp4");
+  });
+
+  it("gives a name free again when the download ended without a file", () => {
+    const saves = new BrowserDownloads();
+    saves.use(project);
+    const first = saves.pathFor("report.pdf")!;
+    saves.done(first);
+    expect(saves.pathFor("report.pdf")).toBe(first);
+  });
+
   it("goes to a private folder of this run while no chat has a project", async () => {
     const { path } = await download(pane(), "report.pdf");
     expect(place(path)).toBe(join(root, basename(dirname(path!))));
@@ -126,4 +148,28 @@ describe("the folder for the pane's pictures", () => {
     expect(() => saves.folder()).toThrow();
     expect(saves.pathFor("x.txt")).toBeNull();
   });
+});
+
+it("keeps a numbered path and its temporary name apart from other downloads", () => {
+  const saves = new BrowserDownloads();
+  saves.use(project);
+  writeFileSync(join(saves.folder(), "report.pdf"), "original");
+  const partial = saves.pathFor("report (1).pdf.crdownload")!;
+  const numbered = saves.pathFor("report.pdf")!;
+  expect(numbered + ".crdownload").not.toBe(partial);
+  expect(basename(numbered)).toBe("report (2).pdf");
+  expect(saves.pathFor("report (2).pdf.crdownload")).not.toBe(numbered + ".crdownload");
+  saves.done(partial);
+  expect(basename(saves.pathFor("report.pdf")!)).toBe("report (1).pdf");
+});
+
+it("keeps a numbered download apart from an equivalent running name on a Mac", () => {
+  const saves = new BrowserDownloads();
+  saves.use(project);
+  writeFileSync(join(saves.folder(), "café.pdf"), "original");
+  const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+  try {
+    saves.pathFor("CAFE\u0301 (1).pdf");
+    expect(basename(saves.pathFor("café.pdf")!)).toBe("café (2).pdf");
+  } finally { platform.mockRestore(); }
 });

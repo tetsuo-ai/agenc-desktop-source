@@ -2,14 +2,15 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 
-import type { AppUpdateState } from "../../../shared/appUpdates.js";
-import { appUpdateIndicatorLabel, appUpdateProgress, showAppUpdateIndicator } from "../appUpdatePresentation.js";
+import type { useAppUpdate } from "../useAppUpdate.js";
+import { appUpdateIndicatorLabel, appUpdateProgress, profileUpdateRow, showAppUpdateIndicator } from "../appUpdatePresentation.js";
 import { AppUpdateIcon } from "./AppUpdateIcon.js";
 import { TelegramAgentsDialog } from "./connections/TelegramAgentsDialog.js";
 import { TelegramMark } from "./connections/TelegramSettings.js";
@@ -35,9 +36,6 @@ function SettingsIcon(): ReactNode {
   );
 }
 
-/* The button always does the same thing, so its accessible name stays put and
-   the state rides on the description, which is where a screen reader reports
-   it and where the tooltip already lives. */
 const UPDATE_RING_RADIUS = 12.5;
 const UPDATE_RING_LENGTH = 2 * Math.PI * UPDATE_RING_RADIUS;
 
@@ -59,8 +57,9 @@ export function SidebarProfileMenu({
   avatarImage,
   projectCwd = null,
   onOpenSettings,
-  appUpdate,
-  onOpenUpdates,
+  update,
+  hasActiveWork,
+  hideIndicator,
 }: {
   /** The name the person gave in Settings > Profile; empty when none. */
   readonly personName?: string;
@@ -68,32 +67,60 @@ export function SidebarProfileMenu({
   /** The active project's folder, handed to the Telegram agents dialog as Settings does. */
   readonly projectCwd?: string | null;
   readonly onOpenSettings: () => void;
-  readonly appUpdate?: AppUpdateState | null;
-  readonly onOpenUpdates?: () => void;
+  readonly update?: ReturnType<typeof useAppUpdate> | null;
+  readonly hasActiveWork?: boolean;
+  readonly hideIndicator?: boolean;
 }): ReactNode {
-  const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState<"profile" | "update" | null>(null);
+  const open = opener !== null;
+  const [checking, setChecking] = useState(false);
+  const [openingPage, setOpeningPage] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const indicatorRef = useRef<HTMLButtonElement>(null);
+  const updateRef = useRef<HTMLButtonElement>(null);
+  const telegramRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const name = personName.trim();
   const shownName = name.length > 0 ? name : "Profile";
 
-  const close = (restoreFocus = false): void => {
-    setOpen(false);
-    if (restoreFocus) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-  };
+  const appUpdate = update?.state;
+  const row = profileUpdateRow(appUpdate, {
+    busy: checking ? "check" : update?.busy,
+    error: checking ? null : update?.error,
+    hasActiveWork,
+  });
+  const percent = appUpdate?.status === "downloading" && row.right !== "";
+  const ready = row.action === "download" || row.action === "download-page" || row.action === "install";
+
+  // Keep a fast check visible here without delaying the rest of the app.
+  useEffect(() => {
+    if (!checking) return;
+    const timer = window.setTimeout(() => setChecking(false), 500);
+    return () => window.clearTimeout(timer);
+  }, [checking]);
+
+  // A failed page open leaves its reason and retry in the menu.
+  useEffect(() => {
+    if (!openingPage || (open && update?.busy)) return;
+    setOpeningPage(false);
+    if (!update?.error && appUpdate?.status === "available") setOpener(null);
+  }, [openingPage, open, update?.busy, update?.error, appUpdate?.status]);
+
+  useLayoutEffect(() => {
+    if (opener === "update") updateRef.current?.focus();
+    if (opener === "profile") telegramRef.current?.focus();
+  }, [opener]);
 
   const run = (action: () => void): void => {
-    setOpen(false);
+    setOpener(null);
     action();
   };
 
   /* Focus goes back to the profile button first: the dialog notes the
      focused element as it opens and returns focus there when it closes. */
   const openTelegramAgents = (): void => {
-    setOpen(false);
+    setOpener(null);
     triggerRef.current?.focus({ preventScroll: true });
     setTelegramOpen(true);
   };
@@ -105,7 +132,7 @@ export function SidebarProfileMenu({
     const dismiss = (): void => {
       if (dismissed) return;
       dismissed = true;
-      setOpen(false);
+      setOpener(null);
     };
     const onPointerDown = (event: MouseEvent): void => {
       if (
@@ -114,6 +141,7 @@ export function SidebarProfileMenu({
         menuRef.current !== null &&
         !menuRef.current.contains(event.target) &&
         !triggerRef.current?.contains(event.target) &&
+        !indicatorRef.current?.contains(event.target) &&
         !event.composedPath().includes(menuRef.current) &&
         !(triggerRef.current !== null && event.composedPath().includes(triggerRef.current))
       ) {
@@ -123,9 +151,11 @@ export function SidebarProfileMenu({
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
-        close(true);
+        setOpener(null);
+        const trigger = opener === "update" ? indicatorRef.current ?? triggerRef.current : triggerRef.current;
+        trigger?.focus({ preventScroll: true });
       } else if (event.key === "Tab") {
-        setOpen(false);
+        setOpener(null);
       }
     };
 
@@ -142,13 +172,13 @@ export function SidebarProfileMenu({
       window.removeEventListener("blur", dismiss);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [opener]);
 
   const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const items = Array.from(
       event.currentTarget.querySelectorAll<HTMLElement>(
-        '[role="menuitem"]:not([aria-disabled="true"]):not(:disabled)',
+        '[role="menuitem"]:not(:disabled)',
       ),
     );
     if (items.length === 0) return;
@@ -165,18 +195,35 @@ export function SidebarProfileMenu({
     items[next]?.focus();
   };
 
-  const toggle = (): void => {
-    const next = !open;
-    setOpen(next);
-    if (next) {
-      window.requestAnimationFrame(() =>
-        menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(),
-      );
+  // A double click or held Return must not also activate the next action.
+  const pressUpdate = (): void => {
+    if (!update || row.waiting) return;
+    switch (row.action) {
+      case "check":
+        setChecking(true);
+        void update.check();
+        break;
+      case "download":
+        void update.download();
+        break;
+      case "download-page":
+        setOpeningPage(true);
+        void update.download();
+        break;
+      case "install":
+        run(update.install);
+        break;
+      case "settings":
+        run(onOpenSettings);
+        break;
     }
   };
 
   return (
     <div className="profile-menu-wrap">
+      <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        {open && [row.label, percent ? "" : row.right, row.under].filter(Boolean).join(". ")}
+      </span>
       {open && (
         <div
           className="profile-menu"
@@ -187,7 +234,32 @@ export function SidebarProfileMenu({
           onKeyDown={moveMenuFocus}
         >
           <button
+            className="profile-menu-item profile-menu-update"
+            ref={updateRef}
+            type="button"
+            role="menuitem"
+            aria-disabled={row.waiting || undefined}
+            data-ready={ready || undefined}
+            onKeyDown={(event) => {
+              if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+            }}
+            onClick={(event) => { if (event.detail <= 1) pressUpdate(); }}
+          >
+            <AppUpdateIcon />
+            <span className="profile-update-copy">
+              <span className="profile-update-line">
+                <span>{row.label}</span>
+                {row.right && (
+                  <span className="profile-update-detail" data-percent={percent || undefined}
+                    aria-hidden={percent || undefined} title={row.right}>{row.right}</span>
+                )}
+              </span>
+              {row.under && <span className="profile-update-reason" title={row.under}>{row.under}</span>}
+            </span>
+          </button>
+          <button
             className="profile-menu-item"
+            ref={telegramRef}
             type="button"
             role="menuitem"
             onClick={openTelegramAgents}
@@ -201,7 +273,7 @@ export function SidebarProfileMenu({
             target="_blank"
             rel="noreferrer noopener"
             role="menuitem"
-            onClick={() => setOpen(false)}
+            onClick={() => setOpener(null)}
           >
             <FeedbackIcon />
             <span>Feedback</span>
@@ -228,19 +300,23 @@ export function SidebarProfileMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={PROFILE_MENU_ID}
-          onClick={toggle}
+          onClick={() => setOpener(open ? null : "profile")}
         >
           <span className="profile-trigger-avatar">
             <img src={avatarImage} alt="" />
           </span>
           <span className="profile-trigger-name">{shownName}</span>
         </button>
-        {onOpenUpdates !== undefined && showAppUpdateIndicator(appUpdate) && (
+        {!hideIndicator && showAppUpdateIndicator(appUpdate) && (
           <button className={`profile-update-trigger ${appUpdate?.status === "error" ? "is-error" : ""}`}
+            ref={indicatorRef}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={PROFILE_MENU_ID}
             data-update-status={appUpdate?.status}
             type="button" title={appUpdateIndicatorLabel(appUpdate)}
-            aria-label={`${appUpdateIndicatorLabel(appUpdate)}. Open General settings`}
-            onClick={() => run(onOpenUpdates)}>
+            aria-label={`${appUpdateIndicatorLabel(appUpdate)}. Open update menu`}
+            onClick={() => opener === "update" ? updateRef.current?.focus() : setOpener("update")}>
             <span className="profile-update-glyph">
               <AppUpdateIcon status={appUpdate?.status} />
             </span>

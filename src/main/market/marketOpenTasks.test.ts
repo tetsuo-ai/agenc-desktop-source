@@ -354,7 +354,7 @@ describe("agenc.ag is away", () => {
     const { USDC_MINT } = await import("../../vendor/agenc-wallet/format.js");
     let from: URL | undefined;
     const { asked, read } = lists(site, url => { from = url; return serverPage([
-      serverRow("A"), serverRow("B", { claimable: false }), serverRow("C", { rewardMint: USDC_MINT, rewardAmount: "3000000", title: null, deadline: "0" }),
+      serverRow("A", { jobSpec: { uri: "https://agenc.ag/text" } }), serverRow("B", { claimable: false }), serverRow("C", { rewardMint: USDC_MINT, rewardAmount: "3000000", title: null, deadline: "0" }),
       serverRow("D", { status: { ordinal: 1, name: "inProgress" } }), serverRow("E", { status: { ordinal: 5, name: "cancelled" } }), { taskPda: "broken" },
     ]); });
     const result = await listOpenTasks("mainnet", 100, {}, { fetch: read, timeoutMs: 400 });
@@ -363,7 +363,7 @@ describe("agenc.ag is away", () => {
     expect(result).toMatchObject({ ok: true, skipped_rows: 1, tasks: [
       { pda: "A".repeat(32), title: "Translate a poem", reward_sol: "0.002", verified: false, known_capabilities: ["compute"], work_args: { task: "A".repeat(32) } },
       { pda: "C".repeat(32), title: "Untitled job", reward_usdc: "3.00 USDC", reward_sol: null, deadline_utc: null },
-      { pda: "D".repeat(32) },
+      { pda: "D".repeat(32), unavailable_reason: expect.stringContaining("outside the marketplace") },
     ] });
     expect(result.tasks).toHaveLength(3);
     expect(result.message).toContain("agenc.ag does not answer right now, so this list comes from AgenC's own server.");
@@ -401,4 +401,23 @@ describe("agenc.ag is away", () => {
       expect(both.asked).toHaveLength(2);
     }
   });
+});
+
+it("keeps a buyer-hosted row visible without passing its address to the browser or a chat", async () => {
+  const calls: string[] = [];
+  const items = ["https://agenc.ag/job", "https://agenc.ag:443/job", "https://AGENC.ag/job",
+    "https://agenc.ag./job", "https://buyer.test/job", "https://buyer@agenc.ag/job"].map((jobSpecUri, i) =>
+      ({ ...task("ABCDEF"[i]!), jobSpecUri }));
+  const result = await listOpenTasks("mainnet", null, {}, { workEnabled: true, fetch: async input => {
+    calls.push(String(input));
+    return Response.json({ page: 1, pageSize: 100, total: items.length, items });
+  } });
+  expect(result.tasks).toHaveLength(items.length);
+  expect(result.tasks![0]).toHaveProperty("work_tool");
+  for (const row of result.tasks!.slice(1)) {
+    expect(row).toMatchObject({ unavailable_reason: expect.stringContaining("outside the marketplace") });
+    expect(row).not.toHaveProperty("work_tool");
+  }
+  expect(calls).toHaveLength(1);
+  expect(JSON.stringify(result)).not.toContain("buyer.test");
 });

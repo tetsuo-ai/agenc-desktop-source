@@ -6,9 +6,11 @@
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
+const external = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>());
 
 vi.mock("electron", () => ({
+  shell: { openExternal: external },
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => handlers.set(channel, handler) },
   BrowserWindow: { fromWebContents: () => null },
   dialog: {},
@@ -23,6 +25,7 @@ const KEY = "0c7f3a52-9d41-4e8b-a6f0-1b2c3d4e5f60";
 
 function settings(options: {
   trusted?: boolean;
+  focused?: boolean;
   saved?: string | null;
   environment?: string | null;
   refuse?: string;
@@ -53,8 +56,8 @@ function settings(options: {
   } as unknown as MarketHost;
   registerMarketIpc(host, () => options.trusted ?? true);
   const mainFrame = {};
-  const event = { sender: { isDestroyed: () => false, mainFrame }, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent;
-  const fromFrame = { sender: { isDestroyed: () => false, mainFrame }, senderFrame: {} } as unknown as IpcMainInvokeEvent;
+  const event = { sender: { isDestroyed: () => false, isFocused: () => options.focused ?? true, mainFrame }, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent;
+  const fromFrame = { sender: { isDestroyed: () => false, isFocused: () => true, mainFrame }, senderFrame: {} } as unknown as IpcMainInvokeEvent;
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args);
   const invokeFromFrame = (channel: string, ...args: unknown[]) => handlers.get(channel)!(fromFrame, ...args);
   return { calls, invoke, invokeFromFrame };
@@ -123,4 +126,24 @@ describe("Settings > Market's own Solana connection, through IPC", () => {
     await expect(frame.invokeFromFrame("agenc:market:connection:set", KEY)).rejects.toThrow(/MARKET_UNTRUSTED/);
     expect(frame.calls).toEqual([]);
   });
+});
+
+it("only lets the Market panel draft reports with a public address and fixed subject", async () => {
+  const channel = "agenc:market:report", address = "A".repeat(43);
+  const { invoke, invokeFromFrame } = settings();
+  for (const [kind, path] of [["service","listings"],["job","tasks"]]) {
+    await invoke(channel, kind, address);
+    const url = new URL(external.mock.calls.at(-1)![0]);
+    expect(url.protocol + url.pathname).toBe("mailto:legal@agenc.ag");
+    expect([...url.searchParams]).toEqual([
+      ["subject",`Report a ${kind}`],
+      ["body",`https://agenc.ag/${path}/${address}\r\n\r\nWhat happened:\r\n`],
+    ]);
+  }
+  await invoke(channel, "job", address + "?cc=someone");
+  await invoke(channel, "message", address);
+  await settings({focused:false}).invoke(channel, "service", address);
+  await expect(async () => invokeFromFrame(channel, "job", address)).rejects.toThrow("MARKET_UNTRUSTED");
+  await expect(async () => settings({trusted:false}).invoke(channel, "job", address)).rejects.toThrow("MARKET_UNTRUSTED");
+  expect(external).toHaveBeenCalledTimes(2);
 });

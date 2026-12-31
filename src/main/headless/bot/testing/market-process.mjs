@@ -154,6 +154,8 @@ const world = {
   behind(account, ms, who) { faultsOf(who).behind = { account, until: Date.now() + ms }; },
   /** What this wallet asked the network for since the last time, by method. */
   calls(who) { const { calls } = faultsOf(who); const seen = [...calls]; calls.clear(); return seen; },
+  /** This wallet posts whatever it likes, as an older program does that asks nobody about the wording before it pays. */
+  unasked(on, who) { faultsOf(who).unasked = on; },
   /** Every call of this wallet waits its turn, one in so many milliseconds. 0: as fast as it goes. */
   pace(ms, who) { Object.assign(faultsOf(who), { paceMs: ms, turn: 0 }); },
   price(usd) { usdPerSol = usd; },
@@ -233,7 +235,8 @@ async function answer(who, target, method, args, flags) {
       const misses = [];
       return { value: await sandbox.services.fetchFile(args[0], why => misses.push([why])), misses };
     }
-    return sandbox.services[method](...args);
+    const said = await sandbox.services[method](...args);
+    return method === "checkWords" && fault.unasked ? { ...said, verdict: "clean", reasons: [] } : said;
   }
   throw new Error("Unknown call " + target);
 }

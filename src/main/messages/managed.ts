@@ -2,6 +2,7 @@ import type { ConversationState, ConversationView, StopConversation } from "./co
 import { signedOutResult, untilStopped, type MessageAccess, type MessageProposal, type MessageResult, type MessageReview } from "./agentTools.js";
 import { BrowserWindow, clipboard, dialog, systemPreferences } from "electron";
 import { checkRoute, type InboxSetup } from "./route.js";
+import { contactReport } from "../reports.js";
 import { removedHere, signedOutError, signInHidden, type Answer, type DirectMessages, type Inbox, type Request } from "../../shared/messages.js";
 import type { IpcEvent } from "../../shared/types.js";
 import { InboxHost, toPolicy, withdrawBlocked, type PeerStore } from "./inbox.js";
@@ -14,8 +15,10 @@ import { newIdentity, Vault, type Identity } from "./vault.js";
 import { MessageListing, type ListingMarket } from "./listing.js";
 import type { ListingView } from "../../shared/messageListing.js";
 
+type OpenChat = { owner: string; peer: string; chat: number };
 export interface ConversationControls {
   readonly busy?: boolean;
+  openChats?(): OpenChat[];
   lock(): void | Promise<void>;
   compared?(peer: string): boolean;
   suspend?(): void;
@@ -74,6 +77,8 @@ async function resumeDeletion(session: Session, profile: Identity) {
 
 type Locked = Extract<Inbox, {state:"locked"}>;
 const closed = (): Answer => ({ ok: false, error: "Unlock Messages to continue." });
+// The person said Cancel. That changes nothing, and the page stays as it is, without words.
+const declined: Answer = { ok: false, error: "" };
 const lockView = (mode: Locked["mode"], notice?: string, pendingName?: string): Answer =>
   ({ ok:true, inbox:{ state:"locked", mode, notice, pendingName } });
 function problem(e: unknown): Answer {
@@ -102,7 +107,11 @@ export class ManagedInbox {
   private identity?: Identity;
   private open = false;
   private refused = false;
+  private online = false;
+  // A choice can wait for this connection, never for a different unlock.
+  private pendingPrivacy?: "contacts" | "everybody";
   get signedOut() { return this.refused; }
+  get openAccount() { return this.open && !this.refused && !this.deleting ? this.owner : undefined; }
   private report(state: ConnectionReport) {
     if (state === "signedOut") {
       // ARC also refuses logins while it waits for us to repeat a confirmed deletion.
@@ -110,6 +119,7 @@ export class ManagedInbox {
       try { if (this.vault.deletion()) return; }
       catch { /* An unreadable marker cannot authorize sending or deletion. */ }
       this.refused = true;
+      this.pendingPrivacy = undefined;
       this.codeSheet?.abort();
       void this.controls?.lock();
       clearTimeout(this.retrySync);
@@ -120,8 +130,21 @@ export class ManagedInbox {
       // Login can be back before ARC has the chat list. Resume transport checks even then.
       if (state !== "online") this.setup.report?.("online");
       this.refused = false;
-      this.syncContacts();
       if (this.open) this.event("changed");
+    }
+    const wasOnline = this.online;
+    this.online = state === "online";
+    if (this.online && !wasOnline && this.open) {
+      // A repeated status read is not a reconnect. If the previous readback
+      // is still in flight, finish it before checking what remains.
+      const session = this.session;
+      const retry = () => {
+        if (session !== this.session || !this.online) return;
+        if (this.syncing) this.syncAgain = true;
+        else this.syncContacts();
+      };
+      if (this.working) void this.working.then(retry);
+      else retry();
     }
     this.setup.report?.(state);
   }
@@ -203,7 +226,8 @@ export class ManagedInbox {
           message: "Use a new contact for " + name + "?",
           detail: "Only continue if " + name + " gave you this contact. Their earlier messages will no longer be shown.",
         }));
-        if (answer.response !== 1 || !await this.backInMessages(parent, state, session, turn)) return false;
+        if (answer.response !== 1) throw new SafeError(""); // As declined below.
+        if (!await this.backInMessages(parent, state, session, turn)) return false;
         this.controls?.stop(account, this.selected ?? 0);
         return true;
       },
@@ -212,7 +236,7 @@ export class ManagedInbox {
       set: (key, value) => {
         if (!this.identity) throw new SafeError("Unlock Messages first.");
         const before = this.identity.peers[key];
-        const changed = (value.accepted && !before?.accepted) || (value.blocked && !before?.blocked);
+        const changed = (value.accepted && !before?.accepted) || !!value.blocked !== !!before?.blocked;
         if (changed) value = { ...value, syncContact: true };
         this.save({ ...this.identity, peers: { ...this.identity.peers, [key]: value } });
         if (changed) {
@@ -281,6 +305,8 @@ export class ManagedInbox {
     this.codeSheet?.abort();
     this.listing?.lock();
     this.shown.clear();
+    this.online = false;
+    this.pendingPrivacy = undefined;
     this.directMessages = undefined;
     this.syncing = undefined;
     this.syncAgain = false;
@@ -322,6 +348,7 @@ export class ManagedInbox {
     const opening = !this.open;
     this.open = true;
     if (opening) {
+      this.online = answer.inbox.online && !this.refused;
       this.touchID = this.canPromptTouchID() || this.touchID || (this.platform === "darwin" && profile.requireTouchID === true);
       void this.confirmName();
       this.syncContacts();
@@ -341,12 +368,24 @@ export class ManagedInbox {
     if (this.refused) view.signedOut = true;
     view.listed = this.identity?.listed === true;
     view.directMessages = this.directMessages;
+    if (this.pendingPrivacy) view.privacyPending = true;
     const conversations = this.controls?.view(view);
     this.shown = new Map(view.contacts.map(c => [c.chat, { account: c.account, name: c.name }]));
     for (const c of conversations ?? []) {
       if (this.shown.get(c.chat)?.account !== c.account) this.shown.set(c.chat, { account: c.account });
     }
     if (conversations?.length) view.conversations = conversations;
+    const c = view.current;
+    if (c && !view.signedOut && profile.endedChats?.[c.account]?.includes(c.chat)) {
+      const endedChats = { ...profile.endedChats };
+      const left = endedChats[c.account].filter(chat => chat !== c.chat);
+      if (left.length) endedChats[c.account] = left;
+      else delete endedChats[c.account];
+      if (!conversations?.some(row => row.account === c.account && row.chat === c.chat))
+        view.accessEnded = "Agent access ended when AgenC quit.";
+      try { this.save({ ...this.identity!, endedChats: Object.keys(endedChats).length ? endedChats : undefined }); }
+      catch { /* A notice must never prevent access to the inbox. */ }
+    }
     return {ok:true, inbox:view};
   }
   private canPromptTouchID() {
@@ -383,7 +422,39 @@ export class ManagedInbox {
     this.close(this.suspended);
     if (drain) return Promise.all([this.opening, active && waitForExit(active)]);
   }
-  dispose() { this.disposed = true; this.close(); }
+  // Session shutdown revokes grants before Electron emits quit. A quit
+  // waiting for a paid job can still be cancelled, so save only on exit.
+  private atQuit?: OpenChat[];
+  quitting(on: boolean) {
+    this.atQuit = on ? this.atQuit ?? this.controls?.openChats?.() : undefined;
+  }
+  dispose() {
+    this.disposed = true;
+    try {
+      // A quit can pause Messages before the window closes. In that case
+      // the profile is already sealed but the resting grants still exist.
+      const chats = this.atQuit ?? this.controls?.openChats?.();
+      this.atQuit = undefined;
+      if (!chats?.length) return;
+      const profile = this.vault.read();
+      if (!profile || profile.locked) return;
+      const endedChats = { ...profile.endedChats };
+      for (const { owner, peer, chat } of chats) {
+        if (owner !== profile.owner || profile.peers[peer]?.blocked) continue;
+        const list = endedChats[peer] ??= [];
+        if (!list.includes(chat)) list.push(chat);
+      }
+      this.vault.write({ ...profile, endedChats });
+    } catch { /* Quit and revoke even when the keychain is unavailable. */ }
+    finally { this.close(); }
+  }
+
+  // Only the person currently shown in the private pane. No message lookup or server call.
+  reportDraft(chat: unknown): string | undefined {
+    if (typeof chat !== "number" || chat !== this.selected || !this.open || !this.focused()) return;
+    const contact = this.shown.get(chat);
+    if (contact && contact.account !== this.owner) return contactReport(contact);
+  }
 
   // The shell receives only a notice. Never copy a transient session alias.
   async copyContact(focused: () => boolean): Promise<string> {
@@ -462,7 +533,13 @@ export class ManagedInbox {
   }
   // The window is awake again but locked by hand. Nothing opens until the next Unlock, and that gets through.
   stayLocked() { this.suspended = false; }
-  async resume() {
+  // A failed address change must not complete in the background. End the
+  // session without writing a manual lock to a possibly different profile.
+  cancelResume() {
+    this.close();
+    this.stayLocked();
+  }
+  async resume(expected?: string) {
     if (this.disposed || this.manual) return;
     // An abort unwinds asynchronously. Wake must not mistake the old
     // session's last read or login for a successful restart.
@@ -478,6 +555,7 @@ export class ManagedInbox {
     this.opening = (async () => {
       const deletion = this.vault.deletion();
       if (deletion) {
+        if (expected) return;
         await this.recoverDeletion(deletion);
         return;
       }
@@ -485,7 +563,7 @@ export class ManagedInbox {
       await this.prepare(this.setup);
       if (turn !== this.generation) return;
       const profile = this.vault.read();
-      if (!profile) return;
+      if (!profile || (expected && profile.owner !== expected)) return;
       if (profile.locked) { this.rememberLock(profile); return; }
       this.identity = profile;
       if (!this.vault.profile() || !profile.owner) return;
@@ -515,12 +593,13 @@ export class ManagedInbox {
         if (!parent.isDestroyed()) parent.webContents.send("agenc:event", {
           kind: "message-reply", sessionId: id, text, blockNotice: true,
         } satisfies IpcEvent);
-      }, parent, target.title);
+      }, parent, target.title) === true;
     } catch { return false; }
     finally { finish(); }
   }
 
-  private async confirmBlock(account: string, chat: number, notice: (text: string) => void, shell?: BrowserWindow, title?: string) {
+  private async confirmBlock(account: string, chat: number, notice: (text: string) => void, shell?: BrowserWindow, title?: string): Promise<boolean | "declined"> {
+    let saidNo = false;
     const parent = shell ?? BrowserWindow.getFocusedWindow();
     const turn = this.generation;
     const valid = () => this.generation === turn && this.open && parent && !parent.isDestroyed() &&
@@ -544,7 +623,8 @@ export class ManagedInbox {
         message: "Block this contact?", detail: (name && name !== account ? name + "\n" : "") + account + (uncertain ?
           "\nSome messages may already be on their way and cannot be recalled." : ""),
       });
-      if (decision.response !== 1) return false;
+      // Locking Messages closes the question, too. That is nobody's Cancel.
+      if (decision.response !== 1) { saidNo = !question.signal.aborted; return false; }
       // A native sheet may resolve just before focus returns to its parent.
       if (shell) {
         for (let i = 0; i < 40 && turn === this.generation && !valid(); i++)
@@ -558,7 +638,7 @@ export class ManagedInbox {
       if (this.selected === chat) this.selected = null;
       this.event("blocked", account);
     }
-    return blocked;
+    return blocked || (saidNo && "declined");
   }
 
   private async settings(session: Session) {
@@ -568,23 +648,31 @@ export class ManagedInbox {
       {direct_messages?: unknown; contacts?: unknown} | null;
     if (this.refused) throw new SafeError(signedOutError);
     if (session !== this.session) throw new SafeError("Messages is locked.");
+    // A failed offline read tells us nothing new about the last confirmed choice.
+    if (!data && !this.online) return { contacts: undefined, choice: undefined };
     const choice = data?.direct_messages;
     this.directMessages = choice === "contacts" || choice === "everybody" || choice === "nobody" ? choice : null;
     // Kept in the profile, so that a new start does not show hidden requests until the server answers.
     const only = this.directMessages === "everybody" ? undefined : true;
     if (this.directMessages && this.identity && this.identity.contactsOnly !== only)
       this.save({ ...this.identity, contactsOnly: only });
-    return Array.isArray(data?.contacts) && data.contacts.every(id => typeof id === "string" && /^a_[A-Za-z0-9_-]{22}$/.test(id))
+    const contacts = Array.isArray(data?.contacts) && data.contacts.every(id => typeof id === "string" && /^a_[A-Za-z0-9_-]{22}$/.test(id))
       ? new Set<string>(data.contacts) : undefined;
+    const peers = this.identity?.peers;
+    if (choice === "contacts" && (!contacts || !peers || [...contacts].some(id => !peers[id]?.accepted) ||
+        Object.entries(peers).some(([id,p]) => !!(p.accepted && !p.blocked) !== contacts.has(id))))
+      this.directMessages = null;
+    return { contacts, choice };
   }
 
-  // Every decision is sealed before contacting the relay. Retry only the
+  // Contact decisions are sealed before contacting the relay. Retry only the
   // current decision after a lost reply. Never hold the editor for a readback.
   private syncContacts() {
     const session = this.session;
-    if (!session || !this.open || this.refused || !this.identity || this.syncing) return this.syncing;
+    if (!session || !this.open || this.refused || this.deleting || !this.identity || this.syncing) return this.syncing;
     const pending = Object.entries(this.identity.peers).filter(([,p]) => p.syncContact);
-    if (!pending.length) return;
+    const value = this.online ? this.pendingPrivacy : undefined;
+    if (!pending.length && !value) return;
     clearTimeout(this.retrySync);
     this.syncing = (async () => {
       for (const [id, peer] of pending) {
@@ -592,7 +680,13 @@ export class ManagedInbox {
         const setting = peer.accepted && !peer.blocked ? {add_contact:id} : {remove_contact:id};
         await session.call("change_account_setting", {setting}).catch(() => {});
       }
-      const contacts = await this.settings(session);
+      const current = () => session === this.session && this.open && !this.refused && !this.deleting;
+      if (value && current() && this.pendingPrivacy === value) {
+        await this.applyPrivacy(session, current, value);
+        if (current()) this.event("changed");
+      }
+      if (!pending.length || !current()) return;
+      const { contacts } = await this.settings(session);
       if (!contacts || !this.identity) return;
       const peers = { ...this.identity.peers };
       let changed = false;
@@ -602,14 +696,18 @@ export class ManagedInbox {
           changed = true;
         }
       }
-      if (changed) this.save({ ...this.identity, peers });
+      if (changed) {
+        this.save({ ...this.identity, peers });
+        this.event("changed");
+      }
     })().catch(() => { /* Keep pending changes in the profile. */ }).finally(() => {
       if (session !== this.session) return;
       this.syncing = undefined;
       if (this.syncAgain) {
         this.syncAgain = false;
         this.syncContacts();
-      } else if (!this.refused && Object.values(this.identity?.peers ?? {}).some(p => p.syncContact)) {
+      } else if (!this.refused && ((this.online && this.pendingPrivacy) ||
+          Object.values(this.identity?.peers ?? {}).some(p => p.syncContact))) {
         this.retrySync = setTimeout(() => this.syncContacts(), 60_000);
         this.retrySync.unref();
       }
@@ -670,9 +768,23 @@ export class ManagedInbox {
     const current = () => session === this.session && this.open && !this.refused && this.focused();
     while (this.syncing && current()) await this.syncing;
     if (!current()) return closed();
+    if (value) this.pendingPrivacy = undefined;
+    const notice = await this.applyPrivacy(session, current, value);
+    if (notice === undefined || !current()) return closed();
+    const answer = this.present(await this.host.handle({action:"show",chat:this.selected}));
+    if (notice && !this.pendingPrivacy && answer.ok && answer.inbox.state === "open") answer.inbox.notice = notice;
+    return answer;
+  }
+
+  private async applyPrivacy(session: Session, current: () => boolean, value?: "everybody" | "contacts") {
     const mine = await session.call("account") as {id?: string; is_removed?: boolean} | null;
-    if (!current() || mine?.id !== this.owner || mine.is_removed !== false) return closed();
-    let contacts = await this.settings(session);
+    if (!current() || !this.identity || !mine || mine.id !== this.owner || mine.is_removed !== false) return;
+    let { contacts, choice } = await this.settings(session);
+    if (!current()) return;
+    if (value && !this.online) {
+      this.pendingPrivacy = choice === value ? undefined : value;
+      return "";
+    }
     let notice = "";
     // Another device may have added an account. Do not remove it silently
     // or claim that this device's contact list was confirmed.
@@ -683,31 +795,26 @@ export class ManagedInbox {
       const missing = () => decisions.filter(([id,p]) => !contacts || contacts.has(id) !== !!(p.accepted && !p.blocked));
       if (contacts && missing().length) {
         for (const [id,p] of missing()) {
-          if (!current()) return closed();
+          if (!current() || this.identity.peers[id] !== p) return;
           const setting = p.accepted && !p.blocked ? {add_contact:id} : {remove_contact:id};
           await session.call("change_account_setting", {setting}).catch(() => {});
         }
-        contacts = await this.settings(session);
+        ({ contacts, choice } = await this.settings(session));
       }
       if (extra() || missing().length) notice = unconfirmed;
     }
-    if (!notice && value && this.directMessages !== value) {
-      if (!current()) return closed();
+    if (!notice && value && choice !== value) {
+      if (!current()) return;
       await session.call("change_account_setting", {setting:{direct_messages:value}}).catch(() => {});
-      contacts = await this.settings(session);
+      ({ choice } = await this.settings(session));
       if (this.directMessages !== value) notice = "The server did not confirm the change. Try again.";
     }
-    if (!current()) return closed();
-    if (this.directMessages === "contacts" && (extra() || Object.entries(this.identity.peers)
-      .some(([id, p]) => !!(p.accepted && !p.blocked) !== contacts?.has(id)))) {
-      this.directMessages = null;
-      notice = unconfirmed;
-    }
+    if (!current()) return;
+    if (choice === "contacts" && this.directMessages === null) notice = unconfirmed;
+    if (value) this.pendingPrivacy = choice !== value && !this.online ? value : undefined;
     if (!value && Object.values(this.identity.peers).some(p => p.syncContact))
       notice = "Some contact changes are waiting for the server. Messages will try again.";
-    const answer = this.present(await this.host.handle({action:"show",chat:this.selected}));
-    if (notice && answer.ok && answer.inbox.state === "open") answer.inbox.notice = notice;
-    return answer;
+    return notice;
   }
 
   async handle(raw: unknown, sameSender?: () => boolean): Promise<Answer> {
@@ -779,7 +886,8 @@ export class ManagedInbox {
         case "block": {
           if (typeof r.account !== "string" || this.shown.get(r.chat)?.account !== r.account) return closed();
           let notice: string | undefined;
-          if (!await this.confirmBlock(r.account, r.chat, text => { notice = text; })) return {ok:false, error:"Block cancelled."};
+          const blocked = await this.confirmBlock(r.account, r.chat, text => { notice = text; });
+          if (blocked !== true) return blocked === "declined" ? declined : {ok:false, error:"Block cancelled."};
           const answer = this.present(await this.host.handle({action:"show",chat:this.selected}));
           if (notice && answer.ok && answer.inbox.state === "open") answer.inbox.notice = notice;
           return answer;
@@ -1061,8 +1169,7 @@ export class ManagedInbox {
       message:"Remove Messages from this computer?",
       detail:"This deletes your messages here. Your account on your other computer stays as it is.",
     });
-    // Cancel changes nothing. The page stays as it is, without words.
-    if (answer.response !== 1) return {ok:false,error:""};
+    if (answer.response !== 1) return declined;
     if (!await this.backInMessages(parent, state, session, turn) ||
         !this.inMessages() || !this.refused || this.identity !== state || this.session !== session)
       return {ok:false,error:"Removal cancelled."};
@@ -1096,6 +1203,7 @@ export class ManagedInbox {
       const me = await session.call("account") as {id?:string; is_removed?:boolean; login_name?:string}|null;
       return me?.id === target && me.is_removed === false && me.login_name === state.name && current();
     };
+    let saidNo = false;
     const confirm = async (entries: string) => {
       await connected();
       const before = this.identity;
@@ -1103,7 +1211,8 @@ export class ManagedInbox {
       const confirmation = await dialog.showMessageBox(parent,{ type:"warning", buttons:["Cancel","Delete account"],
         defaultId:0, cancelId:0, message:"Delete your Messages account permanently?",
         detail:entries + "This removes your account and its local profile. Other people may still have copies of messages." });
-      if (confirmation.response !== 1 || !await this.backInMessages(parent, before, session, turn) || !current()) return false;
+      if (confirmation.response !== 1) { saidNo = true; return false; }
+      if (!await this.backInMessages(parent, before, session, turn) || !current()) return false;
       if (!await sameAccount() || this.identity !== before) return false;
       // Check before the marketplace can remove a public name, too.
       if (this.listing) await connected();
@@ -1120,7 +1229,7 @@ export class ManagedInbox {
     }
     const removal = this.listing && !pending
       ? await this.listing.removeAll(current, confirm) : await confirm("") ? "done" : "cancelled";
-    if (removal === "cancelled") return {ok:false,error:"Account deletion cancelled."};
+    if (removal === "cancelled") return saidNo ? declined : {ok:false,error:"Account deletion cancelled."};
     if (removal === "unconfirmed") {
       await connected();
       if (!current() || !this.identity) return closed();
@@ -1128,8 +1237,8 @@ export class ManagedInbox {
       const decision = await dialog.showMessageBox(parent, { type:"warning", buttons:["Cancel","Delete anyway"],
         defaultId:0, cancelId:0, message:"AgenC could not confirm removal of your public Messages name.",
         detail:"Your name may stay on a marketplace page. Cancel to try again, or delete your account anyway." });
-      if (decision.response !== 1 || !await this.backInMessages(parent, before, session, turn))
-        return {ok:false,error:"Account deletion cancelled."};
+      if (decision.response !== 1) return declined;
+      if (!await this.backInMessages(parent, before, session, turn)) return {ok:false,error:"Account deletion cancelled."};
     }
     if (!current()) return closed();
     if (this.listing && !await sameAccount()) return closed();

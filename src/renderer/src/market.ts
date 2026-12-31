@@ -6,7 +6,7 @@
  * main process, which asks the wallet service as the wallet's owner.
  */
 
-import { untilSubmitted, submissionOwner, waitForAnswer } from "./marketSubmissions.js";
+import { MissingAnswer, untilSubmitted, submissionOwner, waitForAnswer } from "./marketSubmissions.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MARKET_EARNING_SETTINGS_EVENT, type MarketHostState, type MarketNetwork, type MarketOfferAsk, type MarketOfferOutcome } from "../../shared/market.js";
 import { timelineEnabled } from "./timeline.js";
@@ -97,6 +97,14 @@ export async function marketCall<M extends WalletMethod>(
   params: MethodParams<M>,
   waitForConfirmation = false,
 ): Promise<MethodResult<M>> {
+  if ((method === "jobs.get" && "openSource" in params && params.openSource) ||
+      (method === "jobs.reviewRecord" && "openEvidence" in params && params.openEvidence)) {
+    try { return await waitForAnswer(walletAnswer(method, params)); }
+    catch (error) {
+      if (error instanceof MissingAnswer) throw new Error("Market could not check this file. Try again.");
+      throw error;
+    }
+  }
   if (waitForConfirmation) return waitForAnswer(walletAnswer(method, params));
   const owner = feed;
   return untilSubmitted(method, params, () => walletAnswer(method, params), job => {
@@ -473,6 +481,8 @@ function createMarketFeed() {
     let fullSince = -Infinity;
     let lastFull = -Infinity;
     let lastList = -Infinity;
+    let lastPair = -Infinity;
+    let lastDeliveryCheck = -Infinity;
     let lastCorrection = -Infinity;
     let lastWake = -Infinity;
     let fullReading = false;
@@ -626,7 +636,7 @@ function createMarketFeed() {
         ? current.map(line => line.id === entry.id ? entry : line) : [entry, ...current].slice(0, 30) });
     }
 
-    async function readLists(roles: JobLists) {
+    async function readLists(roles: JobLists, deliveryCheck = false) {
       listReading = true;
       if (roles === "both") {
         changes = new Set();
@@ -656,6 +666,8 @@ function createMarketFeed() {
       listReading = false;
       answeredDuringRead.clear();
       lastList = Date.now();
+      if (roles === "both") lastPair = lastList;
+      if (deliveryCheck) lastDeliveryCheck = lastList;
       const failed = replies.find(reply => reply.status === "rejected");
       if (failed) {
         failures++;
@@ -762,9 +774,10 @@ function createMarketFeed() {
       // after a quiet period, then the panel's existing gap while watching
       // or the slower server pace under cover and away. No idle hidden tick.
       const gap = polling ? READ_GAP_MS : panelReadMs(state.host);
-      const nextEvent = Math.max(lastList + PERSON_READ_GAP_MS, lastCorrection + gap);
+      const afterDelivery = lastDeliveryCheck + READ_GAP_MS;
+      const nextEvent = Math.max(lastList + PERSON_READ_GAP_MS, lastCorrection + gap, afterDelivery);
       const full = (polling || heldByTrouble()) && !fullReading
-        ? Math.max(lastFull + pace(), lastList + (failures ? READ_GAP_MS : PERSON_READ_GAP_MS)) : Infinity;
+        ? Math.max(lastFull + pace(), afterDelivery, lastList + (failures ? READ_GAP_MS : PERSON_READ_GAP_MS)) : Infinity;
       const early = urgent && polling && !fullReading && canCorrect()
         ? Math.max(nextEvent, lastCorrection + panelReadMs(state.host)) : Infinity;
       // With no panel timer, a new event can retry after the same back-off.
@@ -774,8 +787,15 @@ function createMarketFeed() {
       const correction = recheck && polling && canCorrect() ? lastList + READ_GAP_MS : Infinity;
       // The lists alone end a hold, also under a limit, without focus and while the balances do not answer.
       const release = held() && !state.overview?.offline && (fullReading || !failures) ? lastList + heldPace() : Infinity;
-      const fallback = Math.min(release, polling && canCorrect() && !fullReading ? lastList + JOBS_READ_MS : Infinity);
-      const at = Math.min(full, early, changed, correction, fallback);
+      const fallback = Math.min(release, polling && canCorrect() && !fullReading
+        ? Math.max(lastPair + JOBS_READ_MS, lastList + READ_GAP_MS) : Infinity);
+      // A seller can deliver without an event in this window. While work is under way,
+      // check only purchases, leaving the other list and balances on their own clocks.
+      const awaitingDelivery = polling && canCorrect() && !held() && !state.overview?.offline &&
+        state.buying.some(job => !job.terms?.contest && (job.status === "waiting" || job.status === "working" ||
+          (job.status === "changes_requested" && !job.result)));
+      const delivery = awaitingDelivery ? lastList + READ_GAP_MS : Infinity;
+      const at = Math.min(full, early, changed, correction, fallback, delivery);
       if (!Number.isFinite(at)) {
         if (resting()) sleeping = true;
         return;
@@ -786,6 +806,10 @@ function createMarketFeed() {
         if (awake && at === full) { void refresh(false); return; }
         if (!canCorrect() && at !== retry && !(held() && at === release)) { schedule(); return; }
         if (awake && at === early) { lastCorrection = Date.now(); void refresh(false); return; }
+        if (awake && at === delivery && at < fallback && !jobsChanged) {
+          void readLists("buying", true);
+          return;
+        }
         if (jobsChanged || awake) {
           if (jobsChanged) lastCorrection = Date.now();
           void readLists(jobsChanged || at === fallback ? "both" : recheck ?? "both");
@@ -1024,6 +1048,7 @@ export function setQueueReadMsForTests(ms: number): number {
 }
 
 export function useMarketApprovals(enabled: boolean): {
+  readonly overview: WalletOverview | null;
   readonly approvals: readonly ApprovalView[];
   readonly workAsks: readonly WorkerQuote[];
   readonly workerSetup: readonly import("../../shared/market.js").WorkerSetupCard[];
@@ -1087,7 +1112,7 @@ export function useMarketApprovals(enabled: boolean): {
     [read],
   );
 
-  return { approvals, workAsks, workerSetup, offerAsks, earnsNotBack, decideOffer, deliveries, buying, working, inbox, recovery, decide, chats, agentNames };
+  return { overview: state.overview, approvals, workAsks, workerSetup, offerAsks, earnsNotBack, decideOffer, deliveries, buying, working, inbox, recovery, decide, chats, agentNames };
 }
 
 /**
@@ -1102,7 +1127,7 @@ export async function listJobs(role: "buying" | "working"): Promise<{ readonly j
  * A job as `jobs.get` gives it, when its row in a list is a shortened preview
  * (`previewTruncated`, agenc-protocol #357): a list keeps each row small, so a
  * long request, the checks, a link or files may be cut there. Opening a paid
- * task also loads its settlement receipt. Other whole rows are returned directly.
+ * task also loads its receipt. A dispute can have a ruling before the next list read.
  */
 export async function readWholeJob(job: JobView): Promise<JobView> {
   return needsJobDetails(job) ? (await marketCall("jobs.get", { jobId: job.id })).job : job;
@@ -1110,7 +1135,11 @@ export async function readWholeJob(job: JobView): Promise<JobView> {
 
 /** Opening an unsettled purchase checks for claims and reads the current cancellation costs. */
 function needsJobDetails(job: JobView): boolean {
-  return job.previewTruncated === true || (job.status === "paid" && !!job.task && !job.operatorPayment) ||
+  return job.previewTruncated === true ||
+    (job.status === "in_review" && !!job.task && !!job.turnDown?.disputed) ||
+    (job.role === "buying" && job.status === "delivered" && !!job.task && job.result === null &&
+      !job.deliveryUnread && !job.terms?.contest && !job.terms?.admission?.privateInputs) ||
+    (job.status === "paid" && !!job.task && !job.operatorPayment) ||
     (job.role === "buying" && !job.terms?.contest && !!job.task &&
       (job.status === "starting" || job.status === "waiting" || job.status === "failed"));
 }
@@ -1141,6 +1170,15 @@ const REFUND_CLOCK_MS = 60_000;
  */
 function stillWhole(whole: JobView, row: JobView): boolean {
   if (whole.id !== row.id || whole.status !== row.status) return false;
+  if (row.terms?.contest && ((row.contestReleaseOpen !== undefined && whole.contestReleaseOpen !== row.contestReleaseOpen) ||
+      (row.contestReceipt && whole.contestReceipt?.quoteId !== row.contestReceipt.quoteId))) return false;
+  // An unread refund can satisfy its exact row key only. A new row gets one fresh look.
+  if (cancelRow(row) && (row.task !== whole.task || row.canRefund !== whole.canRefund ||
+      row.refundUnread !== whole.refundUnread || (row.canRefund && whole.refundUnread) ||
+      (row.refundQuote !== undefined && row.refundQuote !== whole.refundQuote) ||
+      row.firstRecordCost?.lamports !== whole.firstRecordCost?.lamports ||
+      row.firstRecordCost?.usdCents !== whole.firstRecordCost?.usdCents ||
+      (row.refund && JSON.stringify(row.refund) !== JSON.stringify(whole.refund)))) return false;
   // For a shortened payable delivery the key already compares everything except the look time.
   if (row.task && row.status === "delivered" && row.canApprove && row.role === "buying") return false;
   if (whole.updatedAt >= row.updatedAt) return true;
@@ -1168,7 +1206,14 @@ export function wholeJobOf(
   return { job, state: failed?.key === key ? { failed: failed.message } : "reading" };
 }
 
+function cancelRow(job: JobView): boolean {
+  return job.role === "buying" && !job.terms?.contest && (job.status === "waiting" || job.status === "starting");
+}
+
 function wholeJobKey(job: JobView): string {
+  if (job.terms?.contest) return JSON.stringify([job.id, job.updatedAt, job.status, job.contestReleaseOpen, job.contestReceipt?.quoteId]);
+  if (cancelRow(job)) return JSON.stringify([job.id, job.task, job.updatedAt, job.status, job.canRefund, job.refundUnread,
+    job.refundQuote, job.firstRecordCost, job.refund]);
   if (job.task && job.status === "delivered" && job.canApprove && job.role === "buying") {
     const { updatedAt, ...delivery } = job;
     return JSON.stringify(delivery);
@@ -1290,6 +1335,8 @@ export function waitsForFundingApproval(offer: OfferView): boolean {
 
 /** What a service's line says: the wallet's sentence, or for money that waits for a yes, how much. */
 export function offerStatusLine(offer: OfferView, fundingTotal: Money | null): string {
+  if (offer.status === "live" && offer.approvalEndsAt != null && offer.approvalEndsAt * 1000 <= Date.now())
+    return "The last known approval ended. Market hasn't confirmed a new one.";
   return waitsForFundingApproval(offer) ? fundingApprovalText(fundingTotal) : marketMessage(offer.statusText);
 }
 

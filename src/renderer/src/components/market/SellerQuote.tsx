@@ -220,8 +220,10 @@ export function FundingFigures({ quote }: { quote: EarnFundingQuote }) {
   );
 }
 
-export type SellerAction = { minPayCents: number } | { offer: SellerOfferInput; offerId?: string };
+export type SellerAction = { minPayCents: number } | { renew: string; name: string } | { offer: SellerOfferInput; offerId?: string };
 type Review = { action: SellerAction; quote: EarnFundingQuote; completed?: () => void };
+/** The error scope of a service that has no id yet. */
+export const NEW_OFFER = "new";
 export type ReviewSeller = (action: SellerAction, completed?: () => void) => void;
 
 /** A review holds a snapshot of the form. The wallet consumes its id with that one action. */
@@ -231,13 +233,18 @@ export function useSellerReview(agentId: string, run: (work: () => Promise<unkno
   const sending = useRef(false);
   async function read(action: SellerAction, completed?: () => void) {
     // The card shows the USDC that the yes moves, or what is missing for it (FundingFigures).
-    const quote = await marketCall("earn.quote", { agentId, ...action, usdc: true });
+    const quote = await marketCall("earn.quote", "renew" in action
+      ? { agentId, offerId: action.renew } : { agentId, ...action, usdc: true }, "renew" in action);
     const price = "offer" in action ? action.offer.price : null;
     const tokenMismatch = price && ("mint" in price ?
       quote.offerPrice?.mint !== price.mint || quote.offerPrice.decimals !== price.decimals || quote.offerPrice.units !== price.units :
       quote.offerPrice?.mint != null);
     if (!quote.confirmAction || quote.agentId !== agentId || tokenMismatch || ("offer" in action && !quote.offerPrice))
       throw new Error("Market could not confirm these terms. Check for an AgenC update and try again.");
+    if ("renew" in action && quote.fromMain.lamports === "0") {
+      await marketCall("earn.renew", { agentId, offerId: action.renew }, true);
+      return;
+    }
     setReview({ action, quote, completed });
   }
   const start: ReviewSeller = (action, completed) => {
@@ -247,7 +254,7 @@ export function useSellerReview(agentId: string, run: (work: () => Promise<unkno
     setMessage("");
     if ("offer" in action && !action.offer.setupId)
       action = { ...action, offer: { ...action.offer, setupId: crypto.randomUUID(), ...(!action.offerId && { enableEarns: true }) } };
-    void run(() => read(action, completed), "offer" in action ? action.offerId : undefined).finally(() => {
+    void run(() => read(action, completed), "offer" in action ? action.offerId ?? NEW_OFFER : undefined).finally(() => {
       sending.current = false;
     });
   };
@@ -274,6 +281,10 @@ export function useSellerReview(agentId: string, run: (work: () => Promise<unkno
             fundingQuoteId,
             offer: { ...action.offer, price: quote.offerPrice?.mint ? {mint:quote.offerPrice.mint, decimals:6, units:quote.offerPrice.units!} : { lamports: quote.offerPrice!.lamports } },
           }));
+        } else if ("renew" in action) {
+          await marketCall("earn.approveFunding", { quoteId: fundingQuoteId }, true);
+          setReview(null);
+          await marketCall("earn.renew", { agentId, offerId: action.renew }, true);
         } else {
           await followOperation("earn.set", fundingQuoteId, "Agent setup", () => setEarning(agentId, true, action.minPayCents, fundingQuoteId));
         }
@@ -290,7 +301,7 @@ export function useSellerReview(agentId: string, run: (work: () => Promise<unkno
       }
       setReview(null);
       completed?.();
-    }, "offer" in action ? action.offerId : undefined).finally(() => {
+    }, "offer" in action ? action.offerId ?? NEW_OFFER : undefined).finally(() => {
       sending.current = false;
     });
   }
@@ -319,12 +330,13 @@ export function SellerReviewCard({
   const card = useRef<HTMLElement>(null);
   const quoteId = flow.review?.quote.quoteId;
   useEffect(() => {
-    if (quoteId && origin?.current && document.activeElement === origin.current)
-      card.current?.focus({ preventScroll: true });
+    if (!quoteId) return;
+    card.current?.scrollIntoView?.({ block: "nearest" });
+    if (origin?.current && document.activeElement === origin.current) card.current?.focus({ preventScroll: true });
   }, [quoteId, origin]);
   if (!flow.review) return null;
   const { action, quote } = flow.review;
-  const title = "offer" in action ? action.offer.name : "Turn on Earns";
+  const title = "offer" in action ? action.offer.name : "renew" in action ? action.name : "Turn on Earns";
   const short = quote.shortfall && quote.shortfall.lamports !== "0" ? quote.shortfall : null;
   return (
     <section
@@ -341,7 +353,7 @@ export function SellerReviewCard({
       </h4>
       {"offer" in action ? (
         <><p>{action.offer.summary}</p>{action.offer.enableEarns && <p>From now on your agent does what people order from this service. For open jobs nothing changes.</p>}</>
-      ) : (
+      ) : "renew" in action ? <p>Renew approval</p> : (
         <p>{minimumPayText(action.minPayCents)}</p>
       )}
       {quote.sellerTerms && quote.offerPrice && (

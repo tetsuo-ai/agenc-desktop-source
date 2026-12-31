@@ -1,3 +1,4 @@
+import { outsideFileWords } from "../../../../shared/deliveryUnread.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JobView, Money } from "../../../../vendor/agenc-wallet/types.js";
@@ -16,6 +17,8 @@ const date = (ms: number) => whenWords(ms);
 /** USDC is never rounded. Native fees fall back to SOL without a dollar rate. */
 export const reviewAmount = (value: Money | null) => value === null ? "Unavailable" : reviewMoneyText(value) ?? formatSol(value.lamports);
 const title = { approve: "Buyer’s payment", change: "Change request", reject: "Buyer’s reason", dispute: "Seller’s evidence" };
+/** Who put the evidence of each step on their own server. */
+const owner = { approve: "buyer", change: "buyer", reject: "buyer", dispute: "worker" } as const;
 
 /** A buyer's job cancelled before delivery has no review either. */
 export const NO_REVIEW_YET: ReadonlySet<JobView["status"] | "cancelled"> = new Set(["needs_approval", "declined", "starting", "waiting", "cancelled"]);
@@ -106,11 +109,13 @@ export function useReviewRecord(job: JobView, open: boolean) {
     job.autoRefundAt, job.marketplaceDeadline, job.canApprove, job.canAskChanges, job.canRefund, job.canDispute]);
   // Returning to earlier facts must not restore a quote invalidated in between.
   const key = useMemo(() => ({ facts, payment }), [retryKey, facts, payment]);
+  // A payment retry must not inherit "not sent" from a read started before the press.
+  const [paymentAttempt, setPaymentAttempt] = useState(0);
   // A parked read must take the row that is visible when it actually starts.
-  const latest = useRef({ retryKey, key, updatedAt: job.updatedAt });
+  const latest = useRef({ retryKey, key, updatedAt: job.updatedAt, paymentAttempt });
   useLayoutEffect(() => {
-    latest.current = { retryKey, key, updatedAt: job.updatedAt };
-  }, [retryKey, key, job.updatedAt]);
+    latest.current = { retryKey, key, updatedAt: job.updatedAt, paymentAttempt };
+  }, [retryKey, key, job.updatedAt, paymentAttempt]);
   const [loaded, setLoaded] = useState<(typeof latest.current & {
     record: ReviewRecord | null; settled: boolean; graceUntil?: number; changed?: ReviewQuote;
   }) | null>(null);
@@ -210,7 +215,7 @@ export function useReviewRecord(job: JobView, open: boolean) {
         if (!current) return;
         const page = await marketCall("jobs.reviewRecord", { jobId: job.id, ...(before && { before }) });
         if (!current) return;
-        entries.unshift(...page.entries);
+        entries.unshift(...page.entries.map(entry => ({ ...entry, pageBefore: before })));
         missing ||= page.historyIncomplete === true;
         if (snapshot.key.payment && terms.quote && page.termsAvailable &&
             (!page.quote || paymentFacts(page.quote) !== paymentFacts(terms.quote))) {
@@ -268,7 +273,9 @@ export function useReviewRecord(job: JobView, open: boolean) {
   const keep = current?.key === key && (reviewRecordWhole(current.record) ||
     (current.record?.termsAvailable && (current.record.quote?.actions?.length || (payment && current.record.quote?.canPay === true))));
   const available = stale && !keep ? (paused && current.settled ? null : undefined) : current?.record;
-  const record = expired && available ? { ...available, termsAvailable: false, quote: null, draft: null } : available;
+  const fresh = available && current?.paymentAttempt !== paymentAttempt && unsentDecision(available)?.action === "approve"
+    ? { ...available, publication: undefined } : available;
+  const record = expired && fresh ? { ...fresh, termsAvailable: false, quote: null, draft: null } : fresh;
   // A new deadline or price retires the quote before the next read starts.
   // Keep only the entries for display, separate from anything actionable.
   const history = record ?? (current?.record?.entries.length ? {
@@ -284,6 +291,7 @@ export function useReviewRecord(job: JobView, open: boolean) {
     reading: open && termsReading !== null,
     paused: paused || expired,
     showGaps: !!current?.settled && (expired || paused || manualFor === retryKey),
+    startPayment: () => setPaymentAttempt(n => n + 1),
     retry: () => { setManualFor(retryKey); setAttempt(n => n + 1); },
   };
 }
@@ -298,6 +306,18 @@ export function ReviewHistory({ jobId, record, retry, showGaps = true, again = f
   const uploading = publication?.confirmed && "evidencePending" in publication && publication.evidencePending === true
     ? publication.signature : undefined;
   const [saved, setSaved] = useState("");
+  const [opening, setOpening] = useState(false);
+  async function openEvidenceFile(openEvidence: string, signature: string, before?: string) {
+    setOpening(true);
+    setSaved("");
+    try {
+      const params = { jobId, openEvidence, ...(before && { before }) };
+      const answer = await marketCall("jobs.reviewRecord", params);
+      if (answer.entries.some(row => row.signature === signature && row.evidenceVerified)) retry();
+      else setSaved("Market could not check this file. Try again.");
+    } catch { setSaved("Market could not check this file. Try again."); }
+    finally { setOpening(false); }
+  }
   async function save(file: ReviewAttachment) {
     try {
       const result = await window.agenc.marketSaveFile(jobId, file.hash);
@@ -318,14 +338,19 @@ export function ReviewHistory({ jobId, record, retry, showGaps = true, again = f
       {record.publication.hashes.map(hash => <small className="market-delivery-address" key={hash}>{record.publication?.published?.includes(hash) ? "Published" : "Publication unconfirmed"} · {hash}</small>)}
       {record.publication.signature && <p>Waiting for the network to confirm · {record.publication.signature}</p>}
     </section>}
-    {record.entries.map(entry => <section key={entry.hash + entry.signature}>
+    {record.entries.map(entry => {
+      const { externalEvidence, pageBefore } = entry as { externalEvidence?: string; pageBefore?: string };
+      return <section key={entry.hash + entry.signature}>
       <h4>{title[entry.action]}</h4>
       <small>{date(entry.at)}</small>
       {entry.deliveryNotice && <p role="alert">{entry.deliveryNotice}</p>}
       {entry.signature !== uploading && <>
-        {entry.action !== "approve" && <blockquote className="market-request">{entry.note === null ? "The original note could not be verified." : shownWords(entry.note)}</blockquote>}
-        {entry.action !== "approve" && entry.note === null && <p><button className="market-link" onClick={retry}>Try again</button></p>}
-        {entry.evidenceUri && <p>{entry.evidenceVerified ? "Verified evidence." : "Evidence that could not be verified."}</p>}
+        {entry.action !== "approve" && !externalEvidence && <blockquote className="market-request">{entry.note === null ? "The original note could not be verified." : shownWords(entry.note)}</blockquote>}
+        {entry.action !== "approve" && !externalEvidence && entry.note === null && <p><button className="market-link" onClick={retry}>Try again</button></p>}
+        {externalEvidence ? <p className="market-warn">{outsideFileWords(owner[entry.action])}{" "}
+          <button type="button" className="market-link" disabled={opening}
+            onClick={() => void openEvidenceFile(externalEvidence, entry.signature, pageBefore)}>Open from the {owner[entry.action]}’s server</button>
+        </p> : entry.evidenceUri && <p>{entry.evidenceVerified ? "Verified evidence." : "Evidence that could not be verified."}</p>}
       </>}
       {entry.attachments.map((file, i) => new URL(file.uri).pathname.endsWith("/" + file.hash) && new URL(file.uri).hash
         ? <button key={file.uri + file.hash} type="button" className="market-button" aria-label={`Save file ${i + 1} from ${title[entry.action]}`} onClick={() => void save(file)}>Save file</button> : null)}
@@ -349,7 +374,7 @@ export function ReviewHistory({ jobId, record, retry, showGaps = true, again = f
         {entry.action === "dispute" && <div><dt>Seller’s bond</dt><dd>{reviewAmount(entry.bond)}</dd></div>}
       </dl>
       {entry.deadline !== null && <p>{entry.action === "change" ? "Revised delivery due" : entry.action === "dispute" ? "Ruling deadline" : "Dispute deadline"} · {date(entry.deadline)}</p>}
-    </section>)}
+    </section>; })}
     {record.resubmitBy !== null && !record.entries.some(entry => entry.action === "change" && entry.deadline === record.resubmitBy) && <p>Revised delivery due {date(record.resubmitBy)}</p>}
     <small className={saved ? undefined : "market-sr"} role="status">{saved}</small>
   </>;

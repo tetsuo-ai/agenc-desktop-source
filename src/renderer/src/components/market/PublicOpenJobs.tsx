@@ -11,11 +11,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { besideTryAgain, scheduleMarketRead, whenMarketShown } from "../../market.js";
-import { MarketSelect } from "./parts.js";
+import { MarketSelect, Report } from "./parts.js";
 import { reputationWords, STARTING_REPUTATION, whenWords } from "./plainWords.js";
 
 export interface PublicJob {
   pda: string;
+  unavailable_reason?: string;
   title: string;
   reward_usdc?: string;
   reward_usd: string | null;
@@ -157,11 +158,13 @@ export function OpenJobRows({ jobs, posted, busy, inSol, onLook }: {
         <div className="market-job-main">
           <strong>{jobTitle(job.title)}</strong>
           <span className="market-muted">{openJobNote(job, mine)}</span>
+          {job.unavailable_reason && <span>{job.unavailable_reason}</span>}
         </div>
         <span className="market-job-price">{job.reward_usdc ?? job.reward_usd ?? (job.reward_sol === null ? "" : `${job.reward_sol} SOL`)}
           {inSol && job.reward_usd !== null && <span className="market-muted"> {job.reward_sol} SOL</span>}</span>
-        <a href={`https://agenc.ag/tasks/${job.pda}`} target="_blank" rel="noreferrer" aria-label={`Read the full job: ${jobTitle(job.title)}`}>Read it</a>
-        {onLook && !mine && <button type="button" className="market-button" disabled={busy} onClick={() => onLook(job)}>Look at it</button>}
+        {!job.unavailable_reason && <a href={`https://agenc.ag/tasks/${job.pda}`} target="_blank" rel="noreferrer" aria-label={`Read the full job: ${jobTitle(job.title)}`}>Read it</a>}
+        {onLook && !mine && !job.unavailable_reason && <button type="button" className="market-button" disabled={busy} onClick={() => onLook(job)}>Look at it</button>}
+        {!mine && !job.unavailable_reason && <Report kind="job" address={job.pda} />}
       </li>;
     })}
   </ul>;

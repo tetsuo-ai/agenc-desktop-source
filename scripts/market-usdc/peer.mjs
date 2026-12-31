@@ -13,7 +13,14 @@ const { AgencWallet, serveWallet, startSandbox } = await import(
   pathToFileURL(join(protocol, "packages/agenc-wallet/dist/index.js"))
 );
 const { connectWallet } = require(join(dir, "client.cjs"));
-const sandbox = await startSandbox({ followWallClock: false });
+const activity = { uploads: 0, sends: 0, checks: 0 };
+const sandbox = await startSandbox({
+  followWallClock: false,
+  transport: base => ({ ...base, async sendAndConfirm(tx, guard) {
+    activity.sends++;
+    return base.sendAndConfirm(tx, guard);
+  } }),
+});
 // The stock practice service has a SOL price. Give it a governed price in this private VM.
 const listing = await sandbox.addService({
   name: "Poetry", category: "writing", summary: "A short poem.", priceLamports: 2_000_000n, replyPrefix: "A poem.",
@@ -23,6 +30,22 @@ const data = getServiceListingEncoder().encode({
   ...getServiceListingDecoder().decode(original.data), price: 2_000_003n, priceMint: some(mint),
 });
 sandbox.market.svm.setAccount({ ...original, data: Uint8Array.from(data), space: BigInt(data.length) });
+// Count calls without sending anything outside this in-memory market.
+for (const [target, method, count] of [
+  [sandbox.services, "publishJobSpec", "uploads"],
+  [sandbox.services, "publishListing", "uploads"],
+  [sandbox.services, "attestTask", "checks"],
+  [sandbox.services, "attestListing", "checks"],
+]) {
+  const originalCall = target[method].bind(target);
+  target[method] = (...args) => { activity[count]++; return originalCall(...args); };
+}
+const questions = [];
+const checkWords = sandbox.services.checkWords.bind(sandbox.services);
+sandbox.services.checkWords = input => {
+  questions.push(input.kind);
+  return checkWords(input);
+};
 const wallet = await AgencWallet.open({
   dataDir: dir, unlockSecret: randomBytes(32),
   chain: sandbox.chain, prices: sandbox.prices, services: sandbox.services,
@@ -57,6 +80,8 @@ funds.writeBigUInt64LE(12_345_678n, 64);
 funds[108] = 1;
 put(await facade.rewardAta(owner, mint), funds);
 
+// The sandbox has finished funding its own fixtures. Count only Desktop calls.
+Object.assign(activity, { uploads: 0, sends: 0, checks: 0 });
 const ownerToken = randomBytes(32).toString("hex");
 const socketPath = join(dir, "test.sock");
 const server = await serveWallet({ wallet, socketPath, ownerToken, agentExists: id => wallet.hasAgent(id) });
@@ -70,6 +95,13 @@ process.on("disconnect", async () => {
 });
 process.on("message", async ({ id, method, params }) => {
   try {
+    if (method === "fixture.activity") {
+      const ata = await facade.rewardAta(owner, mint);
+      const usdc = Buffer.from(sandbox.market.svm.getAccount(ata).data).readBigUInt64LE(64);
+      const sol = await sandbox.chain.getBalance(owner);
+      process.send({ id, answer: { ...activity, questions, sol: String(sol), usdc: String(usdc) } });
+      return;
+    }
     const result = await client.call(method, params);
     process.send({ id, answer: { ok: true, result } });
   } catch ({ message, code }) {

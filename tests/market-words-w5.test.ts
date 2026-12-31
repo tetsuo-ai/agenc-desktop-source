@@ -112,6 +112,33 @@ describe("the worker setup card in Market", () => {
 });
 
 describe("a job view's addresses", () => {
+  it("names the hired seller from the start and separates a worker's registration from the wallet", () => {
+    const details = (kind: JobView["kind"], provider: string | null, worker?: string, role = "buying") => {
+      const job = { kind, role, provider, parties: worker === undefined ? undefined : {
+        creatorWallet: "buyer", workerRegistration: worker || null, workerWallet: worker ? "wallet" : null,
+        workerProfile: worker ? "https://agenc.ag/agents/" + worker : null, claimedAt: null,
+      } } as JobView;
+      const html = renderToStaticMarkup(createElement(JobPartiesView, { job }));
+      expect(open(html)).toBe("");
+      return text(html);
+    };
+    expect(details("hire", "agent")).toBe("Details Seller address agent");
+    expect(details("hire", "agent", "")).toContain("Seller address agent");
+    const taken = details("hire", "agent", "agent");
+    expect(taken).toContain("Seller address agent");
+    expect(taken.match(/agent/g)).toHaveLength(1);
+    expect(taken).toContain("Payment goes to wallet");
+    expect(details("hire", null, "agent", "working")).toContain("Seller address agent");
+    expect(details("hire", "agent", "other")).toContain("Seller address agent Worker address other");
+    expect(details("request", null, "")).not.toMatch(/Seller|Worker/);
+    for (const role of ["buying", "working"]) {
+      const post = details("request", null, "other", role);
+      expect(post).toContain("Worker address other");
+      expect(post).toContain("Payment goes to wallet");
+      expect(post).not.toContain("Seller");
+    }
+  });
+
   it("are behind Details, and when it was claimed is in the open", () => {
     const job = { id: "j", role: "working", parties: { creatorWallet: "FB8vGUkxBuyerWallet", creatorProfile: null,
       workerRegistration: "BEnK8HKMRegistration", workerProfile: null, workerWallet: "C6g4om4zWorkerWallet", claimedAt: Date.UTC(2026, 10, 25, 20, 12) } } as never;

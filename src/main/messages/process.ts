@@ -237,6 +237,7 @@ export async function start(
       line = "";
     let authenticated = false;
     let statusRevision = 0, afterSend = 0, waiting = true, lastLine = -Infinity;
+    const receipts = new Set<NodeJS.Timeout>();
     const pending = new Map<number, (ok: boolean, value?: unknown) => void>();
     const timer = setTimeout(stop, 25000);
     function stop(): void {
@@ -248,6 +249,8 @@ export async function start(
       terminate(child);
       for (const finish of pending.values()) finish(false);
       pending.clear();
+      for (const check of receipts) clearTimeout(check);
+      receipts.clear();
       if (started) onEvent("closed");
       else fail(new SafeError("Could not unlock this profile. Check your passphrase and the installed client."));
     }
@@ -275,6 +278,8 @@ export async function start(
           let silent: ReturnType<typeof setTimeout> | undefined;
           const listen = (after: number) => {
             silent = setTimeout(() => {
+              if (silent) receipts.delete(silent);
+              silent = undefined;
               const again = closed ? undefined : setup.unanswered?.();
               // Something else came in meanwhile. A sent line may have its receipt by then, a call that still waits has nothing.
               if (again && pending.has(id)) listen(again);
@@ -286,7 +291,8 @@ export async function start(
             pending.delete(id);
             clearTimeout(deadline);
             // send only queues a line. Its receipt comes from the relay. A refused one was never queued.
-            if (method !== "send" || !ok) clearTimeout(silent);
+            if (method === "send" && ok && silent) receipts.add(silent);
+            else clearTimeout(silent);
             if (ok) {
               // send only queues locally. Only a chat list requested after
               // that answer can establish that all receipts have arrived.

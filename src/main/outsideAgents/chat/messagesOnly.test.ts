@@ -103,6 +103,7 @@ function fixture() {
     bindConversations(c) { controls = c as Conversations; return () => {}; },
     async collaborate(p, check, valid, active, access): Promise<MessageResult> {
       access.identify(pin);
+      if (p.kind === "receive" && p.waitSeconds) { access.wait("empty"); return {status:"declined"}; }
       if (!await check({account:"sam", verified:true, text:p.kind === "send" ? p.text : words}, access.signal) ||
           !valid() || !await active() || (access.prepare && !await access.prepare())) return {status:"declined"};
       access.cursor = 12;
@@ -920,4 +921,24 @@ it("reports an unsafe initialize even when the model picker starts the process",
   expect(run.child.signals).toEqual(["SIGKILL"]);
   expect(f.host.state(f.id)?.note).toMatch(/Messages only/);
   expect(run.binding.canShare?.()).toBe(false);
+});
+
+it("asks Claude Code to finish its Messages turn after four empty waits", async () => {
+  const f = fixture();
+  const { next } = await f.approve(read, 2);
+  f.initialize(next.child);
+  next.child.emit(f.init);
+  next.child.emit(f.result);
+  next.child.emit(f.init);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    for (let i = 1; i <= 4; i++) {
+      const answer = f.review(f.caller(next), { ...read, waitSeconds: 45 });
+      await vi.advanceTimersByTimeAsync(45_000);
+      const result = await answer;
+      expect(result.status).toBe("empty");
+      if (i < 4) expect(result.reason).toBeUndefined();
+      else expect(result.reason).toContain("End this turn now and tell the person that sam has not answered yet.");
+    }
+  } finally { vi.useRealTimers(); }
 });

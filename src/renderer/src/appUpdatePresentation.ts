@@ -34,6 +34,11 @@ export function appUpdateIndicatorLabel(state: AppUpdateState | null | undefined
     : appUpdateLabel(state);
 }
 
+const DOWNLOAD_PAGE = "Download from agenc.ag";
+const RELAUNCH = "Relaunch to update";
+const RELAUNCHING = "Relaunching…";
+const ACTIVE_WORK = "Finish active tasks first";
+
 /** What the card above the sidebar's account row says, when there is one. */
 export interface SidebarUpdateCardModel {
   /**
@@ -54,7 +59,7 @@ export interface SidebarUpdateCardModel {
 /**
  * The sidebar card appears only when one click finishes the job: relaunching
  * into a downloaded update, or, for a copy that installs from its download
- * page, opening that page. Checking and downloading stay in Settings.
+ * page, opening that page.
  */
 export function sidebarUpdateCard(
   state: AppUpdateState | null | undefined,
@@ -66,18 +71,72 @@ export function sidebarUpdateCard(
   const message = state.message?.trim() ?? "";
   if (state.installMode === "download-page") {
     if (state.status !== "available") return null;
-    return { kind: "download-page", title: "Update available", detail: label, busy: options.busy === "download", blocked: false };
+    return { kind: "download-page", title: DOWNLOAD_PAGE, detail: label, busy: options.busy === "download", blocked: false };
   }
   if (state.status === "installing" || (state.status === "downloaded" && options.busy === "install")) {
-    return { kind: "relaunch", title: "Relaunching…", detail: message.length > 0 ? message : label, busy: true, blocked: false };
+    return { kind: "relaunch", title: RELAUNCHING, detail: message.length > 0 ? message : label, busy: true, blocked: false };
   }
   if (state.status !== "downloaded") return null;
   if (options.hasActiveWork === true) {
-    return { kind: "relaunch", title: "Relaunch to update", detail: "Finish active tasks first", busy: false, blocked: true };
+    return { kind: "relaunch", title: RELAUNCH, detail: ACTIVE_WORK, busy: false, blocked: true };
   }
   // A refused or failed relaunch leaves its reason in the message. After an update that stayed staged, the card says why.
   const held = state.lastAttemptNote?.trim() ?? "";
-  return { kind: "relaunch", title: "Relaunch to update", detail: message.length > 0 ? message : held.length > 0 ? held : label, busy: false, blocked: false };
+  return { kind: "relaunch", title: RELAUNCH, detail: message.length > 0 ? message : held.length > 0 ? held : label, busy: false, blocked: false };
+}
+
+interface ProfileUpdateRow {
+  readonly label: string;
+  readonly right: string;
+  readonly under: string;
+  readonly action: AppUpdateAction | "download-page" | "settings" | null;
+  readonly waiting: boolean;
+}
+
+/** The first Profile item. Only the download page and relaunch also have a card. */
+export function profileUpdateRow(
+  state: AppUpdateState | null | undefined,
+  options: { readonly busy?: AppUpdateAction | null; readonly hasActiveWork?: boolean; readonly error?: string | null } = {},
+): ProfileUpdateRow {
+  const { busy, hasActiveWork } = options;
+  const error = options.error?.trim();
+  const row = (label: string, action: ProfileUpdateRow["action"], right = "", reason = ""): ProfileUpdateRow => {
+    const waiting = action === null || busy != null;
+    return { label, right, under: error || reason, action: waiting ? null : action, waiting };
+  };
+  if (busy === "check" || state?.status === "checking") return row("Checking for updates", null);
+  if (!state) return row("Check for updates", null);
+  const card = sidebarUpdateCard(state, options);
+  const version = state.availableVersion?.trim();
+  const next = version ? `v${version}` : "";
+  const check = state.canCheck ? "check" : null;
+  const download = !state.canDownload ? null : state.installMode === "download-page" ? "download-page" : "download";
+  switch (state.status) {
+    case "idle":
+      return row("Check for updates", check, state.currentVersion.trim() ? `v${state.currentVersion.trim()}` : "");
+    case "current":
+      return row("Check for updates", check, "Up to date");
+    case "available":
+      if (state.installMode === "download-page") {
+        return row(card?.title ?? DOWNLOAD_PAGE, download, card?.detail ?? next);
+      }
+      return row("Download update", download, next);
+    case "downloading":
+      return row("Downloading update", null, `${Math.round(appUpdateProgress(state))}%`);
+    case "downloaded":
+      if (card?.busy || busy === "install") return row(card?.title ?? RELAUNCHING, null);
+      if (card?.blocked ?? hasActiveWork) return row(card?.title ?? RELAUNCH, null, "", card?.detail ?? ACTIVE_WORK);
+      return row(card?.title ?? RELAUNCH, state.canInstall ? "install" : null, next, card?.detail === next ? "" : card?.detail);
+    case "installing":
+      return row(card?.title ?? RELAUNCHING, null);
+    case "error": {
+      const reason = state.message?.trim();
+      if (download === "download-page") return row(DOWNLOAD_PAGE, download, next, reason);
+      return download ? row("Download update", download, next, reason) : row("Check for updates", check, "", reason);
+    }
+    case "unavailable":
+      return row("Updates unavailable", "settings");
+  }
 }
 
 /**

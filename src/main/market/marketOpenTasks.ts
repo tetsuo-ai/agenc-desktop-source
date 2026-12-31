@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { MarketNetwork } from "../../shared/market.js";
 import { readPublicJson } from "./marketPublicReads.js";
+import { MARKET_DELIVERY_STORE } from "../../shared/deliveryStore.js";
 import { jobTitle } from "../../shared/jobTitle.js";
 import { USDC_MINT, exactAmount, formatUsd, parseUsdc } from "../../vendor/agenc-wallet/format.js";
 
@@ -17,7 +18,14 @@ export const openTaskInputs = {
 type Filters = z.infer<z.ZodObject<typeof openTaskInputs>>;
 const key = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
 const units = z.string().regex(/^\d{1,20}$/);
+// Both lists sometimes include the buyer's address. Keep only the reason the job cannot be opened.
+const pointer = {
+  jobSpecUri: z.string().nullish(),
+  jobSpec: z.object({ uri: z.string().nullish() }).nullish(),
+};
+const stores = new Set([MARKET_DELIVERY_STORE.artifactBaseUrl, new URL(MARKET_DELIVERY_STORE.artifactRegistryUrl).origin, "https://agenc.ag"]);
 const taskRow = z.object({
+  ...pointer,
   pda: key, title: z.string(), status: z.string(), verified: z.boolean(),
   rewardLamports: units, rewardMint: key.nullish(), deadlineUnix: z.number().int().max(8_640_000_000_000),
   minReputation: z.number().int().nonnegative(), requiredCapabilities: units,
@@ -36,10 +44,12 @@ type Task = z.infer<typeof taskRow>;
 // The marketplace's own server reads the chain itself, so it answers while agenc.ag is away. It cannot tell that an open job
 // was hired from somebody. The wallet reads every job on the chain before it takes one.
 const serverRow = z.object({
+  ...pointer,
   taskPda: key, title: z.string().nullish(), status: z.object({ name: z.string() }), claimable: z.boolean(),
   rewardAmount: units, rewardMint: z.union([z.literal("SOL"), key]), deadline: units,
   minReputation: z.number(), requiredCapabilities: units,
 }).transform(row => ({
+  jobSpecUri: row.jobSpecUri ?? row.jobSpec?.uri,
   pda: row.taskPda, title: row.title ?? "", status: row.status.name === "inProgress" ? "claimed" : row.status.name, verified: false,
   rewardLamports: row.rewardAmount, rewardMint: row.rewardMint === "SOL" ? null : row.rewardMint, deadlineUnix: Number(row.deadline),
   minReputation: row.minReputation, requiredCapabilities: row.requiredCapabilities, actionability: { claimablePublicly: row.claimable },
@@ -88,9 +98,13 @@ function describeTask(task: Task, solUsd: number | null, workEnabled = true) {
   const digits = task.rewardLamports.padStart(10, "0");
   const fraction = digits.slice(-9).replace(/0+$/, "");
   const mask = BigInt(task.requiredCapabilities);
+  const uri = task.jobSpecUri ?? task.jobSpec?.uri;
+  const host = uri && /^https:\/\/[a-z0-9.-]+(?=[/?#]|$)/.exec(uri)?.[0];
+  const outside = uri && (!host || !stores.has(host) || /[\s\\]/.test(uri));
   return {
     pda: task.pda,
-    ...(workEnabled && { work_tool: "market_work", work_args: { action: "list", task: task.pda } }),
+    ...(outside && { unavailable_reason: "The buyer keeps this job outside the marketplace. Market cannot open or take it." }),
+    ...(workEnabled && !outside && { work_tool: "market_work", work_args: { action: "list", task: task.pda } }),
     title: jobTitle(task.title),
     ...(task.rewardMint === USDC_MINT && {reward_usdc:exactAmount({mint:USDC_MINT,decimals:6,lamports:task.rewardLamports,usdCents:null})}),
     reward_sol: native ? digits.slice(0, -9) + (fraction ? "." + fraction : "") : null,

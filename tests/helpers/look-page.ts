@@ -27,7 +27,7 @@ export const LOOK_THEMES = {
  * An offscreen window has no focus, so `:focus` matches nothing in it. With `focused` its page believes it has.
  */
 export async function measureInLook<T>(fixture: string, themes: Readonly<Record<string, string>> = LOOK_THEMES,
-  options: { disableSecureStorage?: boolean; widths?: readonly number[]; focused?: boolean } = {}): Promise<Record<string, T>> {
+  options: { disableSecureStorage?: boolean; widths?: readonly number[]; height?: number; focused?: boolean } = {}): Promise<Record<string, T>> {
   const directory = await mkdtemp(join(tmpdir(), "agenc-look-page-"));
   try {
     await build({
@@ -69,7 +69,7 @@ export async function measureInLook<T>(fixture: string, themes: Readonly<Record<
             for (const width of widths ?? [null]) {
               if (width !== null) {
                 // The page takes the new width on a later frame: wait for it, so the width queries have run.
-                win.setContentSize(width, 700);
+                win.setContentSize(width, ${options.height ?? 700});
                 await js("for (let frame = 0; frame < 120 && window.innerWidth !== " + width + "; frame++) await new Promise(done => requestAnimationFrame(done));"
                   + "if (window.innerWidth !== " + width + ") throw new Error('The page is ' + window.innerWidth + 'px wide, not " + width + "px.');");
               }

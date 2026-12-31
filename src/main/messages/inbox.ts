@@ -8,7 +8,7 @@ import { SafeError, SendRefused, start, type Session, type Route } from "./proce
 import type { Peer } from "./vault.js";
 import { RequestList } from "./requestList.js";
 import { isReservedName, nickname, sameName } from "./reserved.js";
-import { ContactCodes, ContactMismatch, contactMismatch, cannotCheck, staleSeller, type Comparison, validCode, containsContact, differs, readContactText } from "./contactCode.js";
+import { ContactCodes, ContactMismatch, contactMismatch, pausedChat, cannotCheck, staleSeller, type Comparison, validCode, containsContact, differs, readContactText } from "./contactCode.js";
 import { sellerForName, stillListed, type Seller } from "../market/marketContacts.js";
 import { checkSellerCode, sellerMatches, sellerChanged, sellerBlocked, startSeller, SellerUnavailable, unavailableSeller } from "./seller.js";
 import { wordsForMessage } from "../../shared/strangersWords.js";
@@ -1323,16 +1323,29 @@ export class InboxHost {
         if (pasted) {
           if (this.agent?.peer === peer) this.agent.controller.abort();
           if (repair || s.codes.held(peer) || (s.codes.incomplete(peer) && this.peers.get(peer)?.contactCode !== pasted.code)) {
-            // A second paste can correct a refused first meeting. Never
-            // substitute it for the displayed history of an existing chat.
-            const stillNew = async () => {
+            const existing = async () => {
               const empty = new Set<number>();
-              const chats = directChats(await call("chats"), empty);
-              if (chats.some(c => c.account === peer && (!empty.has(c.chat) || this.accepted(peer))))
-                throw s.codes.mismatch(peer, false, "This chat is paused. Paste their contact text in Contact details.");
+              return directChats(await call("chats"), empty)
+                .find(c => c.account === peer && (!empty.has(c.chat) || this.accepted(peer)));
             };
-            await s.codes.decide(s.call, peer, undefined, repair ? r.text : r.account, () => this.session === s && this.focused() &&
-              !this.peers.get(peer)?.blocked && (s.codes.held(peer) || s.codes.incomplete(peer)), repair ? undefined : stillNew);
+            const valid = () => this.session === s && this.focused() && !this.peers.get(peer)?.blocked &&
+              (s.codes.held(peer) || s.codes.incomplete(peer));
+            const known = !repair && await existing();
+            if (known) {
+              const fresh = contact(await call("chat", { chat: known.chat }));
+              if (fresh.chat !== known.chat || fresh.account !== peer || fresh.closedForIdentity || known.closedForIdentity ||
+                  (this.composing?.peer === peer && this.composing.seller) || !valid())
+                throw new ContactMismatch(peer, pausedChat);
+              await s.codes.decide(s.call, peer, undefined, r.account, valid, "existing");
+              comparison = { account: peer, ...pasted };
+              active = known.chat;
+              break;
+            }
+            // A chat that arrives during a first correction still needs a separate decision.
+            const stillNew = async () => {
+              if (await existing()) throw s.codes.mismatch(peer, false, pausedChat);
+            };
+            await s.codes.decide(s.call, peer, undefined, repair ? r.text : r.account, valid, repair ? undefined : stillNew);
           } else await s.codes.expect(call, peer, pasted.code);
           comparison = { account: peer, ...pasted };
         }

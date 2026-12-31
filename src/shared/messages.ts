@@ -36,6 +36,9 @@ export type Contact = {
   unread: number;
   waiting: number;
 };
+export function personName(c: Pick<Contact, "name" | "account">) {
+  return c.name || c.account.slice(0,7) + "…" + c.account.slice(-4);
+}
 export type Line = {
   id: number;
   mine: boolean;
@@ -86,6 +89,7 @@ export type Inbox =
       touchID?: boolean;
       discoverable?: boolean;
       directMessages?: DirectMessages | null;
+      privacyPending?: true;
       listed?: boolean;
       notice?: string;
       account: string;
@@ -103,11 +107,15 @@ export type MessageSpeech = {
   cancel(): void;
   onInterrupt(stop: () => void): () => void;
 };
-export type MessagesUpdate = { connection: ConnectionState; online?: boolean } | "lock" | "changed" | "settings" | "blocked" | { name: string; account: string };
+export const addressTimeout = 20_000;
+export type MessagesLink = { action: "terms" } | { action: "report"; chat: number };
+export type MessagesUpdate = "address" | "address-ready" | { connection: ConnectionState; online?: boolean } | "lock" | "changed" | "settings" | "blocked" | { name: string; account: string };
 export type MessagesApi = {
   whisper?: MessageSpeech;
   connection: (choice: boolean | "retry") => Promise<boolean | "unsaved">;
-  request: (data: Request) => Promise<Answer>;
+  // Opening another app never needs an inbox refresh.
+  request(data: MessagesLink): Promise<unknown>;
+  request(data: Request): Promise<Answer>;
   subscribe: (f: (status: MessagesUpdate, account?: string) => void) => () => void;
 };
 

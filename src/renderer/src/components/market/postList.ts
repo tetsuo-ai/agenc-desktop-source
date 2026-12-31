@@ -3,7 +3,7 @@ import { acknowledged, MissingAnswer, waitForAnswer } from "../../marketSubmissi
 import { MarketError, marketCall } from "../../market.js";
 import { editBook, type PurchaseBook, type SavedForm } from "./marketDraftStore.js";
 import type { QuotePress } from "./panelQuote.js";
-import { hasSavedPurchase, postedAfterRefresh, validSavedForm } from "./purchaseJournal.js";
+import { hasSavedPurchase, postedAfterRefresh, validSavedForm, whilePosting } from "./purchaseJournal.js";
 import {
   BAD_QUOTE, DEADLINE_PASSED, EXPIRED, balanceProblem, checkedCost, costsMore, postParams, sameReward, totals, usable,
   validCost, type PostCost,
@@ -212,7 +212,7 @@ function refusal(error: unknown) {
   if (!(error instanceof MarketError)) return;
   if (error.code === "NOT_ENOUGH_MONEY") return "The balance is too low.";
   if (error.code === "PRICE_CHANGED") return "The price changed. Check the list again.";
-  if (error.code === "NOT_AVAILABLE") return "Market cannot post this request now.";
+  if (error.code === "NOT_AVAILABLE") return error.message.includes("Nothing was spent.") ? error.message : "Market cannot post this request now.";
 }
 
 function quoteProblem(error: unknown) {
@@ -311,7 +311,7 @@ async function latePost(scope: string, receipt: Receipt, answer: Promise<unknown
 
 export function postAll(scope: string, shown: SavedPosts, current: () => boolean, progress: Progress,
   status: (text: string) => void) {
-  return exclusive(scope, async () => {
+  return exclusive(scope, () => whilePosting(scope, async () => {
     if (shown.pending || !shown.rows.some(row => !row.posted)) throw new ListError(UNCERTAIN);
     const available = (book: PurchaseBook) => {
       if (book.pending) throw new ListError("Check the previous purchase first.");
@@ -411,7 +411,9 @@ export function postAll(scope: string, shown: SavedPosts, current: () => boolean
       if (saved.list.pending) return uncertain;
       if (!same(saved.list, { rows })) throw new ListError(STALE);
       const failed = results.find(result => result && !result.posted);
-      if (failed) return failed.problem!;
+      if (failed) return rows.some(post => post.posted)
+        ? failed.problem!.replace("Nothing was spent.", "Nothing was spent on this request.")
+        : failed.problem!;
       expected = saved.list;
       // Every initial quote can include the same one-time posting record.
       // Its creation makes the remaining quotes invalid, even at a stable rate.
@@ -427,5 +429,5 @@ export function postAll(scope: string, shown: SavedPosts, current: () => boolean
       first = false;
     }
     return ""; // How many are posted stands above Hire, with the way to Jobs.
-  });
+  }));
 }

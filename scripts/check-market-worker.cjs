@@ -1,15 +1,17 @@
 // Exercise the real Jobs tab and approval card against a wallet double. It only
 // replaces the preview's in-memory read/quote methods, never the service.
 // review: the card a Review asks for opens under its row in "Waiting for you".
-module.exports = async function checkWorker({ review, js, place, untilText, panelText, clickText, capture, assert }) {
+module.exports = async function checkWorker({ review, js, place, untilText, panelText, clickText, pressInCard, capture, assert }) {
   // The worker card's main button names its amount when there is one ("Take job, put down $0.90", "Submit result for $0.01").
   const clickWork = async (label) => {
-    let ok = false;
-    for (let i = 0; i < 20 && !ok; i++) {
-      if (i > 0) await new Promise((resolve) => setTimeout(resolve, 100));
-      ok = await js(`const b=[...document.querySelectorAll('.market-approvals button')].find(x=>{const t=x.innerText.trim(); return (t===${JSON.stringify(label)} || t.startsWith(${JSON.stringify(label + ' for ')}) || t.startsWith(${JSON.stringify(label + ', put down ')})) && !x.disabled && x.offsetParent!==null;}); if(!b) return false; b.click(); return true;`);
-    }
-    assert.ok(ok, `no enabled worker button "${label}"`);
+    await pressInCard(async () => {
+      let ok = false;
+      for (let i = 0; i < 20 && !ok; i++) {
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, 100));
+        ok = await js(`const b=[...document.querySelectorAll('.market-approvals button')].find(x=>{const t=x.innerText.trim(); return (t===${JSON.stringify(label)} || t.startsWith(${JSON.stringify(label + ' for ')}) || t.startsWith(${JSON.stringify(label + ', put down ')})) && !x.disabled && x.offsetParent!==null;}); if(!b) return false; b.click(); return true;`);
+      }
+      assert.ok(ok, `no enabled worker button "${label}"`);
+    });
     await new Promise((resolve) => setTimeout(resolve, 300));
   };
   await js(`

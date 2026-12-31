@@ -16482,6 +16482,52 @@ html.theme-glass.theme-dark .app-sidebar .side-primary-item.active {
   color: #747986;
 }
 
+/* The menu grows up from its trigger. Only this first item changes height. */
+.app-sidebar .profile-menu-update {
+  flex: none;
+  align-items: flex-start;
+  padding-block: 9px;
+}
+.app-sidebar .profile-menu-update[aria-disabled="true"] { cursor: default; }
+.app-sidebar .profile-menu-update > svg { stroke-width: 1.35; }
+:root .app-sidebar .profile-menu-item.profile-menu-update[data-ready] > svg { color: var(--ui-accent); }
+.app-sidebar .profile-update-copy { flex: 1; min-width: 0; }
+.app-sidebar .profile-update-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.app-sidebar .profile-update-line > :first-child { flex: none; }
+.app-sidebar .profile-update-detail,
+.app-sidebar .profile-update-reason {
+  color: var(--look-ink-2, var(--ui-text-muted));
+  font-size: var(--look-meta, 0.89em);
+  line-height: var(--look-meta-line, 1.33);
+}
+.app-sidebar .profile-update-detail {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+.app-sidebar .profile-update-detail[data-percent] {
+  flex: 0 0 5ch;
+  font-variant-numeric: tabular-nums;
+}
+.app-sidebar .profile-update-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+@media (forced-colors: active) {
+  .app-sidebar .profile-menu-item:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .app-sidebar .profile-menu-item.profile-menu-update[data-ready] > svg { color: Highlight; }
+}
+
 .app-sidebar .profile-menu-avatar {
   width: 22px;
   height: 22px;

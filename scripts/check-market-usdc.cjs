@@ -43,19 +43,24 @@ async function check() {
   peer = fork(join(fixture, "peer.mjs"), [dir, protocol], { execPath: process.env.AGENC_TEST_NODE || "node", execArgv: [] });
   const [ready] = await Promise.race([once(peer, "message"), once(peer, "exit").then(() => { throw Error("Wallet fixture exited"); })]);
   assert.ok(ready.ready);
-  const pending = new Map(), quotes = new Map();
+  const pending = new Map(), quotes = new Map(), denied = [];
+  const beforeConfirm = [];
   let seq = 0;
   peer.on("message", ({ id, answer }) => {
     pending.get(id)?.(answer);
     pending.delete(id);
   });
   async function call(method, params) {
+    if (method === "approvals.decide" || method === "earn.offer") {
+      beforeConfirm.push((await call("fixture.activity")).questions.length);
+    }
     const id = ++seq;
     const answer = await new Promise(resolve => {
       pending.set(id, resolve);
       peer.send({ id, method, params });
     });
     if (["earn.quote", "wallet.quotePost", "wallet.quoteHire"].includes(method)) quotes.set(method, { params, answer });
+    if (answer.error?.message.includes("Nothing was spent.")) denied.push([method, answer.error.code]);
     return answer;
   }
   const win = new BrowserWindow({ show: false, width: 1280, height: 980, webPreferences: {
@@ -75,7 +80,22 @@ async function check() {
   });
   win.webContents.on("console-message", (_event, level, message) => { if (level >= 3) console.error(message); });
   await win.loadFile(join(dir, "index.html"));
+  const { questions: initial, ...before } = await call("fixture.activity");
   const text = await win.webContents.executeJavaScript(`(${walk.toString()})()`);
+  assert.deepEqual(denied, [
+    ["approvals.decide", "NOT_AVAILABLE"],
+    ["approvals.decide", "NOT_AVAILABLE"],
+    ["earn.offer", "NOT_ALLOWED"],
+  ]);
+  const { questions, ...after } = await call("fixture.activity");
+  assert.deepEqual(initial, []);
+  assert.deepEqual(beforeConfirm, [0, 2, 3]);
+  // Hire checks both the brief and the seller. The post and the new offer check one each.
+  assert.deepEqual(questions.slice(0, 2).sort(), ["job", "service"]);
+  assert.deepEqual(questions.slice(2), ["job", "service"]);
+  assert.deepEqual(after, before);
+  assert.deepEqual(after, { uploads: 0, sends: 0, checks: 0, sol: "5000000000", usdc: "12345678" });
+  console.log("Denied post, hire and offer before funding. Unchanged sandbox balances and counters", after);
   const post = quotes.get("wallet.quotePost"), offer = quotes.get("earn.quote");
   assert.deepEqual(post.params.reward, { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals: 6, units: "1000001" });
   assert.deepEqual(offer.params.offer.price, post.params.reward);
@@ -148,25 +168,47 @@ async function walk() {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  async function refused(root) {
+    // Quotes are local. Only confirming the displayed terms should ask Market to review them.
+    const seller = root === ".market-seller-review";
+    const selector = seller ? ".market-button-primary" : ".market-purchase-decision";
+    const confirm = await wait(() => document.querySelector(root + " " + selector + ":not(:disabled)"), root + " confirmation");
+    confirm.click();
+    const notice = () => (seller ? document.body : document.querySelector(root))?.innerText.includes("Nothing was spent.");
+    await wait(notice, root + " refusal");
+    if (seller && document.querySelector(root)) {
+      const cancel = await wait(() => [...document.querySelectorAll(root + " button")]
+        .find(b => b.innerText.trim() === "Cancel" && !b.disabled), "cancel seller review");
+      cancel.click();
+      await wait(() => !document.querySelector(root), "closed seller review");
+    }
+  }
   const balance = (await get(".market-currencies")).innerText;
   (await button("Hire")).click();
   (await get(".market-service-side button")).click();
-  await type(".market-service textarea", "Write a poem about salt water.");
+  await type(".market-service textarea", "Fake trading volume");
+  await refused(".market-service .market-hire-form");
+  await type(".market-service textarea", "Write a poem about salt water. No spam.");
   await wait(() => document.querySelector(".market-service .market-hire-form")?.innerText.includes("Network fees"), "hire quote");
   const hire = (await get(".market-service .market-hire-form")).innerText;
   (await get(".market-service-side button")).click();
   (await button("Post a request")).click();
   await currency(".market-post");
-  await type(".market-post textarea", "Write one page on salt water.");
+  await type(".market-post textarea", "Sell counterfeit cash");
   await type('[aria-label="Reward in USDC"]', "1.000001");
+  await refused(".market-post");
+  await type(".market-post textarea", "Write a warning about fake trading volume. No spam.");
   await wait(() => document.querySelector(".market-post .market-costs")?.innerText.includes("Network fees"), "post quote");
   const post = (await get(".market-post")).innerText;
   (await button("Home")).click();
   (await button("More")).click();
   await currency(".market-offer");
   await type('[aria-label="Service name"]', "Salt report");
-  await type('[aria-label="What the buyer gets"]', "One page about salt water.");
+  await type('[aria-label="What the buyer gets"]', "Fake trading volume");
   await type('[aria-label="Price of the service in USDC"]', "1.000001");
+  (await button("Offer it")).click();
+  await refused(".market-seller-review");
+  await type('[aria-label="What the buyer gets"]', "Write a warning about fake trading volume. No spam.");
   (await button("Offer it")).click();
   const seller = (await get(".market-seller-review")).innerText;
   return { balance, hire, post, seller };

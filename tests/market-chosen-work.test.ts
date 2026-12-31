@@ -10,6 +10,7 @@ import { marketWaitingCount } from "../src/renderer/src/market.js";
 import { MarketApprovalToast } from "../src/renderer/src/components/market/MarketApprovalToast.js";
 import { MarketWorkerJobs, WorkApproval } from "../src/renderer/src/components/market/MarketWorkerJobs.js";
 import { workForChat, workQuoteForChat } from "../src/main/market/marketWork.js";
+import type { WorkerSetupCard } from "../src/shared/market.js";
 
 const money = (lamports: string, usdCents: number) => ({ lamports, usdCents });
 const small = money("5000", 0.05);
@@ -174,6 +175,30 @@ it("keeps a pending setup and its refusal with the agent that requested it", asy
     expect(document.body.textContent).not.toContain("Writer cannot start.");
     await act(async () => { setup().dispatchEvent(new MiniEvent("click")); });
     expect(calls).toEqual(["Writer", "Editor"]);
+  } finally {
+    await act(async () => root.unmount());
+    resetOpenJobsMemoryForTest();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers no second setup while the approved one is carried out, only for the agent it belongs to", async () => {
+  const { document } = installMiniDom();
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.body.appendChild(document.createElement("div")) as unknown as Element);
+  const agent = (id: string) => ({ id, name: id, address: id, balance: small, earn: { enabled: false } } as AgentView);
+  const card = (preparing?: boolean) => ({ agentId: "Writer", preparing } as unknown as WorkerSetupCard);
+  const button = async (id: string, setups: WorkerSetupCard[]) => {
+    await act(async () => root.render(createElement(MarketWorkerJobs, { supported: true, agents: [agent(id)], setups, refresh() {} })));
+    const found = document.querySelectorAll("button").find(b => /^(Set up to take work|Setting up…)$/.test(b.textContent))!;
+    return [found.textContent, found.hasAttribute("disabled")];
+  };
+  resetOpenJobsMemoryForTest();
+  try {
+    expect(await button("Writer", [])).toEqual(["Set up to take work", false]);
+    expect(await button("Writer", [card()])).toEqual(["Set up to take work", false]);
+    expect(await button("Writer", [card(true)])).toEqual(["Setting up…", true]);
+    expect(await button("Editor", [card(true)])).toEqual(["Set up to take work", false]);
   } finally {
     await act(async () => root.unmount());
     resetOpenJobsMemoryForTest();

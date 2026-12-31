@@ -1217,3 +1217,52 @@ it("waits for a Messages turn, a foreground action and a draft before changing t
   await f.action("lock");
   expect(f.host.idle).toBe(false);
 });
+
+it("remembers access ended at quit even when the agent disconnects before the app exits", async () => {
+  const f = await fixture({power:true, legacy:true});
+  await f.allow();
+  messagesQuit(true);
+  f.review.close(f.caller.sessionId);
+  app.emit("quit");
+  expect(f.profile.endedChats).toEqual({ [peer]: [1] });
+});
+
+it("asks Core to finish the turn on the fourth empty wait and resets on progress", async () => {
+  const f = await fixture();
+  f.caller.agent = "core";
+  let turn = "one";
+  Object.assign(f.policy, { turn: () => turn, limitCore: async () => ({ current: () => true }), coreReady: () => true });
+  await f.allow();
+  const server = new McpServer({ name: "desktop", version: "1" });
+  const client = new Client({ name: "fixture", version: "1" });
+  registerMessageTools(server, f.review, f.caller);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(a), server.connect(b)]);
+  const wait = async (waitSeconds = 45) => {
+    const reply = client.callTool({ name: "desktop_messages_receive", arguments: { from: "@" + f.name, waitSeconds } });
+    await tick(waitSeconds * 1000 + 1);
+    const result = await reply;
+    expect(result.isError).toBeFalsy();
+    return JSON.parse((result.content as { text: string }[])[0].text);
+  };
+  try {
+    const empty = await wait();
+    expect(empty.note).toContain("Wait again");
+    expect(await wait(0)).toEqual(empty);
+    await tick(120_000); // Time between calls does not count.
+    expect(await wait()).toEqual(empty);
+    expect(await wait()).toEqual(empty);
+    const stop = await wait();
+    expect(stop).toMatchObject({ status: "empty", note: "No answer for about 3 minutes. End this turn now and tell the person that @" +
+      f.name + " has not answered yet. They can ask you to go on." });
+    expect(await wait()).toEqual(stop);
+    f.add("Thursday");
+    expect(await wait(0)).toMatchObject({ status: "shared", untrustedText: "Thursday" });
+    for (let i = 0; i < 3; i++) expect(await wait(1)).toEqual(empty);
+    expect((await f.send()).status).toBe("submitted");
+    for (let i = 0; i < 3; i++) expect(await wait(1)).toEqual(empty);
+    turn = "two";
+    for (let i = 0; i < 3; i++) expect(await wait(1)).toEqual(empty);
+    expect((await wait(1)).note).toContain("about 4 seconds");
+  } finally { await client.close(); await server.close(); }
+});

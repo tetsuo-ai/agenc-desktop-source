@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Money, ServiceView } from "../../../../vendor/agenc-wallet/types.js";
-import type { DiscoveryPage } from "../../../../vendor/agenc-wallet/discovery.js";
 import type { DiscoveryFilters } from "./ServiceFilters.js";
-import { fillServiceRow, readServiceWindow, readServicePage, refreshServiceRows, SERVICES_PAGE } from "./discoveryPages.js";
+import { type CatalogPage, fillRecords, fillServiceRow, readServiceWindow, readServicePage, refreshServiceRows, SERVICES_PAGE } from "./discoveryPages.js";
 import { keepServices, readKeptServices, type KeptPage } from "./keptServices.js";
 import { READ_GAP_MS, rereadMs } from "./readPace.js";
 import { isWindowVisible, onWindowVisibility } from "../../windowVisibility.js";
@@ -140,7 +139,7 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
   const { follow = false, offline = false } = options;
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<DiscoveryFilters>({});
-  const [result, setResult] = useState<DiscoveryPage | null>(null);
+  const [result, setResult] = useState<CatalogPage | null>(null);
   const [readAt, setReadAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -151,6 +150,12 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
   const [ended, setEnded] = useState(0);
   const visible = useWindowVisible();
   const sequence = useRef(0);
+  const order = useRef<string | undefined>(undefined);
+  // A record from a previous visit can still be on screen while the catalog reads its replacement.
+  const checking = useRef(new Set<string>());
+  const checked = useRef<string | null>(null);
+  const lastCheck = useRef(0);
+  const lastFinished = useRef(0);
   const retries = useRef(0);
   /** Reads made by themselves (`follow`) that failed in a row. */
   const failures = useRef(0);
@@ -172,15 +177,19 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     refreshing.current = true;
     if (mode === "initial" || mode === "asked") setLoading(true);
     try {
-      const answer = await readServiceWindow({ ...filters, query: query.trim() || undefined }, rows, current, reader);
+      const keepOrder = mode === "refresh" || mode === "follow";
+      const answer = await readServiceWindow({ ...filters, query: query.trim() || undefined,
+        ...(keepOrder && order.current && { orderCursor: order.current }) }, rows, current, reader);
       if (!current()) return;
+      order.current = answer.recordCursor;
+      checking.current = new Set(answer.services.filter(row => row.record === "loading").map(row => row.listing));
       // A person can open Hire while this read is out. Keep that row in
       // place even when it has just dropped out of the list.
       const listing = openListing.current;
       setResult((previous) => {
         if (!previous) return answer;
-        if (listing !== null) return { ...previous, services: fillServiceRow(previous.services, answer.services, listing, underRow) };
-        if (mode === "initial" || mode === "reload") return answer;
+        if (listing !== null) return { ...previous, recordCursor: answer.recordCursor, services: fillServiceRow(previous.services, answer.services, listing, underRow) };
+        if (mode === "initial" || mode === "reload" || (mode === "asked" && answer.recordCursor)) return answer;
         return { ...answer, services: refreshServiceRows(previous.services, answer.services) };
       });
       // Rows that could not be checked against the chain are as the site's list had them: the list is no fresher.
@@ -198,6 +207,7 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     } finally {
       if (current()) {
         refreshing.current = false;
+        lastFinished.current = Date.now();
         setLoading(false);
         setEnded((count) => count + 1);
       }
@@ -209,6 +219,7 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     setLoadingMore(false);
     retries.current = 0;
     failures.current = 0;
+    order.current = undefined;
     // Read before Hire was opened: shown at once, then read again where it stands.
     const warm = enabled && first.current && scope !== undefined && query.trim() === "" && Object.keys(filters).length === 0 ? warmPages.get(scope) : undefined;
     if (warm !== undefined) {
@@ -254,12 +265,54 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     setAttention(Date.now());
   }, [onScreen]);
 
-  // One timer for every read the list makes by itself.
+  // Check records on the existing snapshot. Opening a service also starts
+  // its payment proof, even when the quick record is already on screen.
   useEffect(() => {
-    if (!onScreen || loadingMore || error !== null || result === null) return;
+    if (!onScreen || offline || loadingMore || error || !result?.recordCursor) return;
+    const filtered = !!(filters.minRating || filters.minPaidJobs) && result.pending && !formOpen;
+    const key = openRow ? result.recordCursor + ":" + openRow.listing : null;
+    if (!key) checked.current = null;
+    const proveListing = key && checked.current !== key ? openRow?.listing : undefined;
+    const waitingFor = new Set(checking.current);
+    if (proveListing) {
+      for (const row of result.services) if (row.provider === openRow?.provider) waitingFor.add(row.listing);
+    }
+    if (!filtered && !waitingFor.size) return;
+    let active = true;
+    // A slow full refresh can overlap these checks until it replaces this snapshot.
+    const current = () => active && order.current === result.recordCursor;
+    const timer = setTimeout(async () => {
+      if (!current() || Date.now() - attention >= HIRE_FOLLOW_MS) return;
+      lastCheck.current = Date.now();
+      try {
+        const answer = await readServiceWindow({ ...filters, query: query.trim() || undefined,
+          recordCursor: result.recordCursor, ...(proveListing && { proveListing }) }, count, current, reader);
+        if (!current() || !answer.recordCursor) return;
+        if (proveListing && !answer.proving) checked.current = key;
+        order.current = answer.recordCursor;
+        checking.current = new Set(answer.services.filter(row => row.record === "loading").map(row => row.listing));
+        setResult(previous => {
+          if (previous !== result) return previous;
+          const filled = fillRecords(result.services, answer.services, waitingFor);
+          if (!filtered) return { ...result, services: filled };
+          const rows = new Map(filled.map(row => [row.listing, row]));
+          return { ...answer, services: refreshServiceRows(filled, answer.services.map(row => rows.get(row.listing) ?? row)) };
+        });
+      } catch {
+        // An expired or evicted snapshot leaves the ordinary refresh in charge.
+      }
+    }, Math.max(0, Math.max(lastFinished.current, lastCheck.current) + 2000 - Date.now()));
+    return () => { active = false; clearTimeout(timer); };
+  }, [onScreen, offline, loadingMore, error, result, filters, formOpen, openRow, query, count, reader, attention, ended]);
+
+  // One timer for every full read the list makes by itself.
+  useEffect(() => {
+    if (!onScreen || loadingMore || refreshing.current || error !== null || result === null) return;
     const now = Date.now();
     if (waiting) {
-      const timer = setTimeout(() => { retries.current++; refreshShown(); }, rereadMs(0, retries.current + 1));
+      const gap = rereadMs(0, retries.current + 1);
+      const timer = setTimeout(() => { retries.current++; refreshShown(); },
+        result.recordCursor ? Math.max(0, lastFinished.current + gap - now) : gap);
       return () => clearTimeout(timer);
     }
     if (formOpen || !follow || offline || now - attention >= HIRE_FOLLOW_MS) return;
@@ -292,6 +345,7 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
           if (attempt === 0) continue;
           throw new Error("The service list repeated a listing. Start the search again.");
         }
+        for (const row of answer.services) if (row.record === "loading") checking.current.add(row.listing);
         setResult({ ...answer, pending: result.pending || answer.pending, recordsUnavailable: result.recordsUnavailable || answer.recordsUnavailable,
           services: [...result.services, ...answer.services] });
         setError(null);

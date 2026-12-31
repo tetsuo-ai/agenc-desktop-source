@@ -47,3 +47,22 @@ it("only relays real activations of the static title strip controls", async () =
   handlers.get("show-sidebar")!({ isTrusted: true });
   expect(invoke.mock.calls).toEqual([["messages:window","show-sidebar"]]);
 });
+
+it("requires a user activation for a Messages report on the private request channel", async () => {
+  const { ipcRenderer } = await import("electron");
+  const invoke = vi.fn(async () => {});
+  Object.assign(ipcRenderer, { invoke, on: vi.fn() });
+  vi.stubGlobal("process", Object.create(process, {
+    isMainFrame: { value: true }, sandboxed: { value: true }, contextIsolated: { value: true },
+  }));
+  const userActivation = { isActive: false };
+  vi.stubGlobal("navigator", { userActivation });
+  await import("../../preload/messages.js");
+  const api = expose.mock.calls[0]![1];
+  const request = { action: "report", chat: 1 };
+  await expect(api.request(request)).rejects.toThrow("Press Report");
+  expect(invoke).not.toHaveBeenCalled();
+  userActivation.isActive = true;
+  await api.request(request);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("messages:request", request);
+});

@@ -1354,6 +1354,7 @@ export function installDevMock(): void {
     marketConnections: async () => mockConnectionsState(),
     marketRoomPeer: async () => ({host:null,serving:false}),
     marketRehearse: async () => {throw new Error("Open Desktop to rehearse a service.");},
+    marketReport: async () => { throw new Error("Open Desktop to report this."); },
     // Practice money has no public list. On the pretend mainnet two jobs are open: one in USDC, one in SOL.
     marketPublicTasks: async () => (await window.agenc.marketState(false)).network !== "mainnet"
       ? {ok:true,practice:true,message:"Practice tasks",tasks:[]}

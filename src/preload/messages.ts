@@ -14,7 +14,11 @@ const api: MessagesApi = {
     },
   },
   connection: choice => ipcRenderer.invoke("messages:connection", choice),
-  request: (data) => ipcRenderer.invoke("messages:request", data),
+  request: data => {
+    if (data.action === "report" && !(navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive)
+      return Promise.reject(new Error("Press Report in Messages."));
+    return ipcRenderer.invoke("messages:request", data);
+  },
   subscribe: (notify) => {
     const update = (_event: unknown, kind: MessagesUpdate, account?: string) => notify(kind, account);
     ipcRenderer.on("messages:update", update);

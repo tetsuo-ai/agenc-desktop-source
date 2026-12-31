@@ -207,8 +207,8 @@ main.open > .chat-title {
 .jump[data-going] {animation:jump-away 300ms cubic-bezier(.2,.8,.2,1) both;pointer-events:none}
 @keyframes jump-in { from { opacity:0;transform:translateY(10px) scale(.98) } }
 @keyframes jump-away { to { opacity:0;transform:translateY(16px) scale(.6) } }
-/* After a click only the pointer was used. The frame is for the Tab key. */
-.pane .lines[data-clicked]:focus-visible {outline:none}
+/* Only Tab brings the frame. Space still scrolls after a keyboard return. */
+.pane .lines:is([data-clicked],[data-returned]):focus-visible {outline:none}
 .pane .lines .empty {position:absolute;inset:0;display:grid;place-content:center;margin:0;padding:0 16px;text-align:center}
 .private-preferences > .status {animation-delay:0s}
 .pane .lines .older {display:block;width:fit-content;margin:8px auto 18px;padding:4px 10px;background:none;color:var(--dim);font-size:12.5px;line-height:20px}
@@ -265,6 +265,8 @@ article[data-day]::before {
 /* Its last line ends at the left and starts where the time would stand. */
 .bubble:dir(rtl) .stamp {float:none;justify-content:flex-end;margin-top:1px}
 .stamp > span:not(.mark,[style]):empty {display:none}
+.stamp > span[style]:empty {animation:release-label var(--m-short) var(--glide) var(--m-short) forwards}
+@keyframes release-label {to {min-width:0;margin-right:-5px}}
 .mark {position:relative;flex:none;width:14px;height:14px;margin-left:-1px}
 .mark svg {position:absolute;inset:0;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .mark .alert {fill:currentColor;stroke:var(--ground)}
@@ -400,6 +402,12 @@ main:is(.locked,.enroll) {
   line-height: 1.5;
   letter-spacing: -.07px;
 }
+/* The form is centered by its height at rest, and its top stands still. An answer below the button moves only what comes after it. */
+main:is(.locked,.enroll) > .setup-screen {
+  --rest: 290px;
+  margin-block: max(0px, calc((100dvh - var(--strip-height, 0px)) / 2 - 4vh - 13px - var(--rest) / 2)) auto;
+}
+main:is(.locked,.enroll) > .setup-screen:has(.setup-field) { --rest: 398px }
 .setup-intro { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 22px }
 .setup-intro h1 { font-size: 18px; font-weight: 560; line-height: 24px; letter-spacing: -.46px }
 .setup-details { width: 100%; line-height: 1.55; text-wrap: pretty }
@@ -414,7 +422,12 @@ main:is(.locked,.enroll) {
   content: "i"; font: 600 9px/11px system-ui, sans-serif;
   width: 11px; height: 11px; border: 1px solid currentColor; border-radius: 50%;
 }
-.encryption-notice { color: var(--dim); font-size: 12px; line-height: 1.5; text-wrap: pretty }
+.setup-terms { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line) }
+.setup-terms a { color:var(--ink); text-underline-offset:2px }
+.setup-terms a:hover { text-decoration-thickness:2px }
+.setup-terms a:active { color:var(--dim) }
+.setup-terms + .setup-submit { border:0; margin-top:0; padding-top:0 }
+.encryption-notice,.setup-terms { color: var(--dim); font-size: 12px; line-height: 1.5; text-wrap: pretty }
 .setup-controls { width: 100%; margin: 0; padding: 0; min-width: 0 }
 .setup-field {
   display: grid; grid-template-columns: minmax(0, 1fr) 202px; gap: 8px;
@@ -478,7 +491,7 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
 .setup-submit .status {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; animation: none;
 }
-.setup-controls .error:not(:empty) { position: static; background: transparent; color: light-dark(#ae3232,#ffaaa0) }
+.setup-controls .error:not(:empty) { position: static; padding-inline: 0; background: transparent; color: light-dark(#ae3232,#ffaaa0) }
 @media (max-width:415px) {
   .setup-field { grid-template-columns: minmax(0, 1fr); gap: 6px }
   .setup-submit { grid-template-columns: minmax(0, 1fr) }
@@ -534,7 +547,7 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
 .pane:has(> .setup-screen) {padding:26px 20px max(26px,8vh);position:relative}
 .setup-screen {flex:none}
 /* Room for a message below the form from the start: it appears without moving what stands above it. */
-.pane > .setup-screen {min-height:300px}
+.pane > .setup-screen {min-height:380px;padding-top:40px}
 /* What is known of a contact, in that layout. Nothing here is a warning, so nothing has its colour. */
 .contact-page {display:flex;flex-direction:column;align-items:flex-start;overflow-wrap:anywhere}
 .contact-page .setup-intro {width:100%;margin-bottom:0}
@@ -551,6 +564,7 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
 .contact-page .compare strong {flex:1 1 220px;font-size:12px;font-weight:500;line-height:1.7}
 .contact-page button:not(.tool) {flex:none;min-height:32px;padding:6px 14px;border-radius:8px;font-size:12.5px}
 .contact-page button:not(.tool,.accent) {border-color:var(--line)}
+.contact-end small:empty { display:none }
 .contact-page > button {margin-top:12px}
 .setup-intro {position:relative}
 .exit-new {position:absolute;right:0;top:-2px}
@@ -566,6 +580,10 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
 .account-settings #connection {margin-right:auto;width:8.5em;white-space:nowrap}
 .account-settings #connection.copied {color:var(--ink)}
 .small-nav {display:none}
+/* Without a chat nothing beside the page could show the list again. */
+@media (min-width:680.02px) {
+ main.open[data-thread=false] .hide-list {display:none}
+}
 @media (max-width:680px) {
  main.open[data-thread=false][data-list=true] aside {display:flex}
  main.open[data-thread=false][data-list=true] .pane {display:none}

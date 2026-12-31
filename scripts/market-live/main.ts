@@ -119,7 +119,7 @@ void app.whenReady().then(async () => {
       }
       return answer;
     };
-    registerMarketIpc(wallet, (event) => window !== null && event.sender === window.webContents);
+    registerMarketIpc(wallet, (event) => window !== null && !window.isDestroyed() && event.sender === window.webContents);
     await wallet.setNetwork("sandbox");
     assert.equal(wallet.state.status, "ready", wallet.state.message ?? "wallet did not start");
 
@@ -478,7 +478,7 @@ void app.whenReady().then(async () => {
     }
     assert.match(
       await js<string>(`return ${haikuRow}.querySelector(".market-service-meta").innerText;`),
-      /^★ 5\.0 from 1 rating · 1 buyer paid \$0\.20 · delivers within /,
+      /^★ 5\.0 from 1 rating · 1 paid job · 1 buyer paid \$0\.20 · delivers within /,
     );
     assert.doesNotMatch(await js<string>(`return document.querySelector(".market-services").innerText;`), /jobs done/);
     // Opened, it says who offers it. The marketplace's share of the price is in the quote, and behind the service's Details.
@@ -1070,6 +1070,9 @@ void app.whenReady().then(async () => {
     console.error(`Captures: ${captures}`);
   } finally {
     clearTimeout(deadline);
+    // Stop the practice renderer's polling before shutting down its wallet.
+    // The IPC sender check must stay in force throughout teardown.
+    if (window && !window.isDestroyed()) await window.loadURL("about:blank");
     await host?.stop().catch(() => undefined);
     app.exit(exitCode);
   }

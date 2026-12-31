@@ -90,6 +90,7 @@ function fakeWallet() {
     committed.push(receipt?.id === id || !!receipt?.more?.some(row => row.id === id));
     const failure = await wallet.beforeAnswer(id);
     if (failure === "NOT_ENOUGH_MONEY") return error(failure);
+    if (failure === "words") return { ok: false, error: { code: "NOT_AVAILABLE", message: wordFailure } };
     funded.add(id);
     if (failure === "unknown") return ok({ job: { ...job, status: "problem" } });
     if (failure === "unverified") return ok({ job: { ...job, status: "waiting" } });
@@ -641,6 +642,32 @@ it("shows a non-retryable quote failure and sends nothing", async () => {
   expect(f.decisions).toEqual([]);
   expect(f.list().querySelector("li")!.textContent).toMatch(/could not get a quote/i);
   expect(f.quotes.at(-1)?.request).toBe("Also waiting");
+});
+
+const wordFailure = "Market couldn't check the wording. Nothing was spent. Try again in a moment.";
+
+it("limits the no-spend message to the failed request after another was funded", async () => {
+  const f = await setup();
+  await f.add("A");
+  await f.add("B");
+  f.wallet.beforeAnswer = async id => id === "purchase-4" ? "words" : undefined;
+  await click(f.button("Post all 2"));
+  expect(f.funded.size).toBe(1);
+  expect(f.posted()).toContain("1 request is posted.");
+  expect(f.list().querySelector('[role="status"]')!.textContent).toContain("Nothing was spent on this request.");
+});
+
+it("keeps the word check explanation and the unposted request", async () => {
+  const f = await setup();
+  await f.add("A");
+  await f.add("B");
+  f.wallet.beforeAnswer = async () => "words";
+  await click(f.button("Post all 2"));
+  expect(f.funded.size).toBe(0);
+  expect(f.list().textContent).toContain(wordFailure);
+  f.wallet.beforeAnswer = async () => undefined;
+  await click(f.button("Post all 2"));
+  expect(f.funded.size).toBe(2);
 });
 
 it.each(["NETWORK", "unknown", "different", "unverified", "wrong amount", "NOT_ENOUGH_MONEY"])("stops at the second answer (%s) and never sends it again on its own", async fault => {
@@ -1638,4 +1665,54 @@ it("previews public text locally and keeps private inputs, the draft and the quo
   expect(preview()!.textContent).toContain("Prepare a report");
   expect(f.quotes.at(-1)).toMatchObject({ request: "Prepare a report", acceptance: ["Use headings"] });
   expect(f.decisions).toEqual([]);
+});
+
+it.each([1, 2])("keeps the Check later explanation only with the remaining list (started with %i)", async count => {
+  const f = await setup();
+  await f.add("Check separately");
+  if (count === 2) await f.add("Next request");
+  f.wallet.beforeAnswer = async () => "NETWORK";
+  await click(f.button("Post all " + count));
+  await click(f.button("Check later"));
+  expect(disk.books.get(scope)?.checks).toHaveLength(1);
+  expect(f.decisions).toHaveLength(1);
+  expect(!!f.box.querySelector(".market-post-list")).toBe(count === 2);
+  expect(f.box.textContent.includes("Kept for checking. Only other requests can be posted.")).toBe(count === 2);
+});
+
+it("shows a short review time in list details and keeps the original entry for editing", async () => {
+  const f = await setup();
+  await f.fill("Tiny review");
+  await enter(f.box.querySelector('[id="market-review-window"]')!, "0.000011");
+  await tick();
+  await click(f.button("Add to list"));
+  expect(f.list().textContent).toContain("Time to review · less than a minute");
+  await click(f.button("Edit"));
+  expect(f.box.querySelector('[id="market-review-window"]')!.value).toBe("0.000011");
+});
+
+it("distinguishes a list being posted from a missing confirmation", async () => {
+  const f = await setup();
+  const { purchaseJournal } = await import("../src/renderer/src/components/market/purchaseJournal.js");
+  const attempt = () => purchaseJournal(scope).confirm("hire", "hire:editing", "draft");
+  await f.add("A poster");
+  const reply = Promise.withResolvers<string>();
+  f.wallet.beforeAnswer = () => reply.promise;
+  await click(f.button("Post all 1"));
+  expect.soft(f.list().textContent).toContain("You can hire once Market finishes posting your list.");
+  await expect.soft(attempt()).rejects.toThrow("You can hire once Market finishes posting your list.");
+  await act(async () => reply.resolve("NETWORK"));
+  await expect(attempt()).rejects.toThrow("Check the previous purchase first.");
+  expect(f.decisions).toHaveLength(1);
+});
+
+it("says that the rest waits here when the person leaves Hire while several are posted", async () => {
+  const f = await setup();
+  await f.add("A poster");
+  await f.add("A flyer");
+  const reply = Promise.withResolvers<string>();
+  f.wallet.beforeAnswer = () => reply.promise;
+  await click(f.button("Post all 2"));
+  expect(f.list().textContent).toContain("Stay on Hire until all are posted. If you leave, the rest waits here. You can hire once Market finishes posting your list.");
+  await act(async () => reply.resolve("NETWORK"));
 });

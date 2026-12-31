@@ -167,3 +167,12 @@ it("shows the native decision and checks again before reporting that agent acces
     vi.unstubAllGlobals();
   }
 });
+
+it("points to Replace for an old code even before choosing a marketplace agent", () => {
+  const old = { ...page, state: "other", name: "rivers", oldCode: true } as const;
+  for (const pages of [[old], [old, { ...page, id:"agent2", label:"Ash" }]]) {
+    const row = draw({ pages });
+    expect(row).toMatch(/Pine[^<]*old contact code[^<]*Replace/);
+  }
+  expect(draw({ pages: [old] })).toContain(">Replace<");
+});

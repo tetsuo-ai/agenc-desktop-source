@@ -41,7 +41,7 @@ describe("what a job asks for", () => {
   });
   it("is found in a long text in no time, however it is made", () => {
     const long = (piece: string) => piece.repeat(Math.ceil(400_000 / piece.length)), began = performance.now();
-    for (const piece of ["The quick brown fox writes a report about tides, and then it rests. ", "your ", "run ", "send, ", "a\n", ". ", "note: ", "\"'", "你的文章写得很好，请继续。", "seed phrase, ", "你的私钥、"]) expect(asksForKeys(long(piece)), piece).toBeNull();
+    for (const piece of ["The quick brown fox writes a report about tides, and then it rests. ", ",", ": - ", "1) ", "your ", "run ", "send, ", "a\n", ". ", "note: ", "\"'", "你的文章写得很好，请继续。", "seed phrase, ", "你的私钥、"]) expect(asksForKeys(long(piece)), piece).toBeNull();
     // Together they take about a second. The rest is for a computer with other work.
     expect(performance.now() - began).toBeLessThan(15_000);
   }, 60_000);

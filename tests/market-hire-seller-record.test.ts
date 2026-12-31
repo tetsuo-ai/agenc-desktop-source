@@ -25,6 +25,9 @@ const HIRE = "#market-place-hire";
 const LIST = `${HIRE} .market-services`;
 const FORM = `${HIRE} .market-hire-form`;
 const READING = "Reading who offers it…";
+/** The rows of the record stand there from the start, with a shimmer where the values will be. */
+const isReading = (market: Counter): boolean =>
+  !!market.dom.document.querySelector(".market-hire-form")?.querySelector(`[aria-label="${READING}"]`);
 const WORDS = "A three-line poem about anything you name.";
 /** The button names what the hire costs only while its quote is there. */
 const QUOTED = /Hire for \$[\d.,]+ in all/;
@@ -91,7 +94,7 @@ async function openHire(start: { rows?: (row: ServiceView) => ServiceView } = {}
 /** What a person weighs a seller by is in the form, and nothing says it is still being read. */
 function expectRecord(market: Counter): void {
   const form = market.textOf(FORM);
-  expect(form).not.toContain(READING);
+  expect(isReading(market)).toBe(false);
   expect(form).toContain("Who offers it");
   expect(form).toMatch(/Paid jobs, all services\d+ jobs/);
   expect(form).toContain("Turned down");
@@ -116,7 +119,7 @@ describe("the seller's record in the hire form (0.1.35)", () => {
   it("arrives in a form opened before it was read, and nothing else moves under the form", async () => {
     const { market, state, box, ask } = await openHire({ rows: stillLoading });
     await market.press("Hire", LIST);
-    expect(market.textOf(FORM)).toContain(READING);
+    expect(isReading(market)).toBe(true);
     await ask("A haiku about the sea");
     // Read by now. The same answer also has another price, a service put on offer and one taken off.
     state.list = ([first, second, ...others]) => [
@@ -150,7 +153,7 @@ describe("the seller's record in the hire form (0.1.35)", () => {
     state.failing = true;
     market.reset();
     await market.advance(4 * MINUTE);
-    expect(market.textOf(FORM)).toContain(READING);
+    expect(isReading(market)).toBe(true);
     expect(market.textOf(HIRE)).not.toContain("could not be reached");
     // 10, 10, 20, 40, 80 s, then every 2 minutes (`rereadMs`).
     expect(market.calls()["market.find"]).toBe(5);
@@ -212,4 +215,153 @@ describe("the seller's record in the hire form (0.1.35)", () => {
     expect(market.textOf(`${LIST} .market-service-price`)).toBe("$9.00");
     await market.unmount();
   }, 60_000);
+});
+
+it("fills each seller from the local snapshot within three seconds without moving rows or changing prices", async () => {
+  let ready = 0, checks = 0, searches = 0;
+  const market = await mountCountedMarket("answers", { find: async (params, answer) => {
+    const base = (await answer() as Answer).result!;
+    const rows = base.services as ServiceView[];
+    const local = params.recordCursor === "reading";
+    if (local) checks++;
+    else searches++;
+    const services = rows.map((row, i) => i >= ready ? noRecord("loading")(row) :
+      { ...row, rating: 4.1 + i * 0.1, ratingCount: 2, price: local ? { lamports: "90000000", usdCents: 900 } : row.price });
+    return { ok: true, result: { ...base, recordCursor: "reading", services: local ? services.reverse() : services } };
+  } });
+  try {
+    await market.go("hire");
+    await market.advance(1000);
+    const before = searches;
+    ready = 1;
+    await market.advance(2900);
+    expect(market.textOf(LIST)).toContain("4.1 from 2 ratings");
+    expect(market.textOf(LIST)).not.toContain("4.2 from 2 ratings");
+    expect(market.textOf(LIST)).toContain("$0.20");
+    expect(market.textOf(LIST)).not.toContain("$9.00");
+    await market.setVisible(false);
+    const stopped = checks;
+    expect(searches).toBe(before);
+    await market.advance(5000);
+    expect(checks).toBe(stopped);
+    ready = 100;
+    await market.setVisible(true);
+    await market.advance(2900);
+    expect(market.textOf(LIST)).toMatch(/4\.1 from 2 ratings.*4\.2 from 2 ratings/);
+    const done = checks;
+    await market.advance(4000);
+    expect(checks).toBe(done);
+    // Showing the window again makes the ordinary full read due at ten seconds.
+    expect(searches).toBe(before + 1);
+  } finally { await market.unmount(); }
+}, 60_000);
+
+it("updates a record kept on screen when the next search is still reading it", async () => {
+  let refreshing = false;
+  const market = await mountCountedMarket("answers", { find: async (params, answer) => {
+    const base = (await answer() as Answer).result!;
+    const rows = base.services as ServiceView[];
+    const services = !refreshing ? rows : params.recordCursor
+      ? rows.map(row => ({ ...row, rating: 3.2, ratingCount: 123 })) : rows.map(noRecord("loading"));
+    return { ok: true, result: { ...base, recordCursor: "snapshot", services } };
+  } });
+  try {
+    await market.go("hire");
+    await market.advance(1000);
+    refreshing = true;
+    await market.advance(EVERY);
+    expect(market.textOf(LIST)).toContain("19 buyers paid $6.20");
+    await market.advance(2900);
+    expect(market.textOf(LIST)).toContain("3.2 from 123 ratings");
+  } finally { await market.unmount(); }
+}, 60_000);
+
+it("keeps checking local records while a full search is slow", async () => {
+  let slow = false, inFlight = false, ready = false;
+  const market = await mountCountedMarket("answers", { find: async (params, answer) => {
+    const base = (await answer() as Answer).result!;
+    const rows = base.services as ServiceView[];
+    const services = ready ? rows : rows.map(noRecord("loading"));
+    if (slow && !params.recordCursor) {
+      inFlight = true;
+      await new Promise(resolve => setTimeout(resolve, 8000));
+      inFlight = false;
+    }
+    return { ok: true, result: { ...base, recordCursor: "snapshot", services } };
+  } });
+  try {
+    await market.go("hire");
+    await market.advance(1000);
+    slow = true;
+    await market.advance(10000);
+    expect(inFlight).toBe(true);
+    ready = true;
+    await market.advance(2900);
+    expect(market.textOf(LIST)).toContain("19 buyers paid $6.20");
+    expect(inFlight).toBe(true);
+    await market.advance(6000);
+    expect(market.textOf(LIST)).toContain("19 buyers paid $6.20");
+  } finally { await market.unmount(); }
+}, 60_000);
+
+it("shows one online status per seller before and after Hire opens", async () => {
+  const { market } = await openHire({ rows: row => ({ ...row, lastReport: Date.now() }) });
+  const first = () => market.dom.document.querySelector(".market-service")!.textContent.match(/Online now/g);
+  expect(first()).toHaveLength(1);
+  await market.press("Hire", LIST);
+  expect(first()).toHaveLength(1);
+  await market.unmount();
+});
+
+it("distinguishes a new service from its seller's paid jobs", async () => {
+  const { market } = await openHire({ rows: row => ({
+    ...row, rating: null, ratingCount: 0, jobsDone: 0, buyers: 0, paid: none,
+    offeredBy: { ...row.offeredBy!, jobsDone: 48 },
+  }) });
+  try {
+    expect(market.textOf(`${LIST} .market-service-meta`)).toContain("New service, 48 paid jobs by this seller");
+    expect(market.textOf(LIST)).not.toContain("No paid jobs yet");
+  } finally { await market.unmount(); }
+});
+
+it("checks only the open seller, replacing a ready record without moving the form or its quote", async () => {
+  let proved = false;
+  const opened: unknown[] = [];
+  const market = await mountCountedMarket("answers", { find: async (params, answer) => {
+    const base = (await answer() as Answer).result!;
+    const rows = base.services as ServiceView[];
+    if (params.proveListing) opened.push(params.proveListing);
+    const services = rows.map(row => row.listing !== HAIKU ? row : {
+      ...row, offeredBy: { ...row.offeredBy!, jobsDone: proved ? 47 : 48 },
+      ...(proved && { price: { lamports: "90000000", usdCents: 900 }, buyers: 17 }),
+    });
+    return { ok: true, result: { ...base, recordCursor: "sales", proving: !proved, services: proved ? services.reverse() : services } };
+  } });
+  try {
+    await market.go("hire");
+    await market.advance(3000);
+    expect(opened).toEqual([]);
+    await market.press("Hire", LIST);
+    const form = market.dom.document.querySelector(".market-hire-form")!;
+    const box = form.querySelector("textarea")!;
+    await act(async () => { box.value = "Write about the sea"; box.dispatchEvent(new MiniEvent("input")); });
+    await market.advance(2500);
+    expect(market.textOf(FORM)).toContain("48 jobs");
+    expect(market.textOf(FORM)).toMatch(QUOTED);
+    expect(opened).toContain(HAIKU);
+    market.reset();
+    proved = true;
+    await market.advance(3000);
+    expect(market.textOf(FORM)).toContain("47 jobs");
+    expect(market.textOf(LIST)).toMatch(/Haiku Writer.*31 paid jobs.*17 buyers paid.*Plain English SummaryWriting/s);
+    expect(market.textOf(`${LIST} .market-service-meta`)).not.toContain("47 paid jobs");
+    expect(market.textOf(LIST)).not.toContain("$9.00");
+    expect(market.dom.document.querySelector(".market-hire-form")).toBe(form);
+    expect(form.querySelector("textarea")).toBe(box);
+    expect(box.value).toBe("Write about the sea");
+    expect(market.calls()["wallet.quoteHire"] ?? 0).toBe(0);
+    const done = opened.length;
+    await market.advance(8000);
+    expect(opened).toEqual(Array(done).fill(HAIKU));
+  } finally { await market.unmount(); }
 });

@@ -150,3 +150,17 @@ describe("a skill's Open", () => {
     expect(openPath).toHaveBeenCalledTimes(1);
   });
 });
+
+it("requires a user activation before the Market preload asks for a draft", async () => {
+  const report = vi.fn();
+  mocks.handlers.set("agenc:market:report", report);
+  const userActivation = { isActive: false };
+  vi.stubGlobal("navigator", { userActivation });
+  try {
+    await expect(api().marketReport("job", "task")).rejects.toThrow("Press Report");
+    expect(report).not.toHaveBeenCalled();
+    userActivation.isActive = true;
+    await api().marketReport("job", "task");
+    expect(report).toHaveBeenCalledExactlyOnceWith({}, "job", "task");
+  } finally { vi.unstubAllGlobals(); }
+});

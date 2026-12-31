@@ -88,7 +88,8 @@ function answerWords(job: JobView, approve: boolean): string {
   if (submission(job)) return SENT;
   switch (job.status) {
     case "declined": return "Not approved. Nothing was spent.";
-    case "failed": return "The job did not start. Check Jobs.";
+    case "failed": return job.statusText?.includes("Nothing was spent.")
+      ? marketMessage(job.statusText) : "The job did not start. Check Jobs.";
     case "problem": return "There was a problem. Check Jobs.";
     case "refunded": return "This job was refunded. Check Jobs.";
     case "paid": return "This job was already paid. Check Jobs.";
@@ -99,8 +100,9 @@ function answerWords(job: JobView, approve: boolean): string {
   return answer + " Follow it under Jobs.";
 }
 
-function Places({ children, selection, data, opening, network, offline, practiceAvailable, chatAgentId, projects, agentPlaces, onNotice, refresh }: {
+function Places({ children, banner, selection, data, opening, network, offline, practiceAvailable, chatAgentId, projects, agentPlaces, onNotice, refresh }: {
   readonly children: ReactNode;
+  readonly banner: ReactNode;
   selection?: PublicSelection;
   readonly data: MarketData | null;
   readonly opening: string;
@@ -250,6 +252,7 @@ function Places({ children, selection, data, opening, network, offline, practice
       {/* What stands inside a tab is only its name. Something new is said beside it. */}
       <MarketStatus text={count > 0 ? `${count} waiting in Notifications` : ""} />
       {children}
+      {place !== "notifications" && banner}
       {/* Keep drafts, opened jobs and approval cards mounted across tab changes. */}
       <div className="market-place" role="tabpanel" id="market-place-home" aria-labelledby="market-tab-home" hidden={place !== "home"}>
         {data ? <MarketHome data={data} practice={practice} practiceAvailable={practiceAvailable} chatAgentId={chatAgentId} projects={projects} places={agentPlaces} fee={search.fee}
@@ -277,6 +280,8 @@ function Places({ children, selection, data, opening, network, offline, practice
             <p>Approvals, deliveries and reminders will appear here.</p>
           </div>
         )}
+        {/* A short answer coming and going must never shift another row under the pointer. */}
+        {place === "notifications" && banner}
       </div>
     </>
   );
@@ -370,6 +375,16 @@ export function MarketPane({ projects = [] }: { readonly projects?: readonly Mar
   const showPlaces = host.status !== "unavailable" && host.status !== "error" && (panel !== null || loadError === null);
   const opening = switching === "sandbox" ? "switching to practice money" : switching === "mainnet" ? "leaving practice" : "opening market";
 
+  const banner = notice !== null && (
+    <div className="market-banner">
+      <span aria-hidden="true">{notice.text}</span>
+      <button type="button" className="market-close" aria-label="Dismiss" onClick={() => keepMarketNotice(null)}>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 3l8 8M11 3l-8 8" />
+        </svg>
+      </button>
+    </div>
+  );
   const messages = (
     <>
       {limitLine && !practice ? (
@@ -403,16 +418,6 @@ export function MarketPane({ projects = [] }: { readonly projects?: readonly Mar
           .map(job => <button key={job.id} type="button" className="market-link" onClick={() => selectMarketJob({ role: "working", jobId: job.id })}>
             Open {jobTitle(job.title)}</button>)}
       </div>}
-      {notice !== null && (
-        <div className="market-banner">
-          <span aria-hidden="true">{notice.text}</span>
-          <button type="button" className="market-close" aria-label="Dismiss" onClick={() => keepMarketNotice(null)}>
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-              <path d="M3 3l8 8M11 3l-8 8" />
-            </svg>
-          </button>
-        </div>
-      )}
     </>
   );
 
@@ -439,10 +444,10 @@ export function MarketPane({ projects = [] }: { readonly projects?: readonly Mar
       </header>
       {/* A line that comes with its words is often not read out. This one is always there, and only its words change. */}
       <MarketStatus text={notice?.text} event={notice} />
-      {!showPlaces && messages}
+      {!showPlaces && <>{messages}{banner}</>}
       {showPlaces ? (
         <ReviewLimit.Provider value={!standIn && (host.agencLimitReached === true || host.refreshesSlower === true)}>
-          <Places selection={selection} key={host.network} data={panel} opening={opening} network={network}
+          <Places banner={banner} selection={selection} key={host.network} data={panel} opening={opening} network={network}
             offline={offline} practiceAvailable={host.practiceAvailable} chatAgentId={host.agentId} projects={projects} agentPlaces={host.places ?? NO_PLACES}
             onNotice={keepMarketNotice} refresh={refresh}>
             {messages}

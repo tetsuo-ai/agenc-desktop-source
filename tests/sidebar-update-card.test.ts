@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppUpdateState } from "../src/shared/appUpdates.js";
-import { sidebarUpdateCard } from "../src/renderer/src/appUpdatePresentation.js";
+import { profileUpdateRow, sidebarUpdateCard } from "../src/renderer/src/appUpdatePresentation.js";
 
 const base: AppUpdateState = {
   revision: 1, status: "idle", currentVersion: "0.1.6", availableVersion: null,
@@ -44,7 +44,7 @@ describe("sidebar update card", () => {
 
   it("opens the download page for a copy that installs by hand", () => {
     const page = { ...base, status: "available" as const, availableVersion: "0.1.7", canDownload: true, installMode: "download-page" as const };
-    expect(sidebarUpdateCard(page)).toEqual({ kind: "download-page", title: "Update available", detail: "v0.1.7", busy: false, blocked: false });
+    expect(sidebarUpdateCard(page)).toEqual({ kind: "download-page", title: "Download from agenc.ag", detail: "v0.1.7", busy: false, blocked: false });
     expect(sidebarUpdateCard(page, { busy: "download" })).toMatchObject({ busy: true });
     // Active work does not matter: nothing restarts.
     expect(sidebarUpdateCard(page, { hasActiveWork: true })).toMatchObject({ blocked: false });
@@ -64,7 +64,7 @@ describe("sidebar update card", () => {
     // No prompt on this desktop: the update continues from the download page.
     expect(sidebarUpdateCard({ ...base, status: "available", availableVersion: "0.1.7", canDownload: true, installMode: "download-page",
       downloadsAutomatically: false, message: "This desktop cannot ask for the administrator password. Download AgenC 0.1.7 from agenc.ag." }))
-      .toEqual({ kind: "download-page", title: "Update available", detail: "v0.1.7", busy: false, blocked: false });
+      .toEqual({ kind: "download-page", title: "Download from agenc.ag", detail: "v0.1.7", busy: false, blocked: false });
     // A package discarded for a new download is not one click from done.
     expect(sidebarUpdateCard({ ...base, status: "available", availableVersion: "0.1.7", canDownload: true, message: "Download it again." })).toBeNull();
   });
@@ -93,6 +93,57 @@ describe("sidebar update card", () => {
         const card = sidebarUpdateCard(state, options);
         expect(`${card?.title} ${card?.detail}`).not.toContain(emDash);
       }
+    }
+  });
+});
+
+describe("profile update row", () => {
+  const available: AppUpdateState = { ...base, status: "available", availableVersion: "0.1.7", canDownload: true };
+  const ready: AppUpdateState = { ...available, status: "downloaded", canDownload: false, canInstall: true };
+  const downloading = (percent: number): AppUpdateState => ({
+    ...available, status: "downloading", canDownload: false, progress: { percent, transferred: 0, total: 0, bytesPerSecond: 0 },
+  });
+  const failed: AppUpdateState = { ...available, status: "error", message: "Download failed." };
+
+  it.each<[
+    string, AppUpdateState | null, string, string, string, string | null, boolean?,
+  ]>([
+    ["loading", null, "Check for updates", "", "", null],
+    ["idle", base, "Check for updates", "v0.1.6", "", "check"],
+    ["checking", { ...base, status: "checking" }, "Checking for updates", "", "", null],
+    ["current", { ...base, status: "current" }, "Check for updates", "Up to date", "", "check"],
+    ["available", available, "Download update", "v0.1.7", "", "download"],
+    ["download page", { ...available, installMode: "download-page" }, "Download from agenc.ag", "v0.1.7", "", "download-page"],
+    ["downloading", downloading(42.8), "Downloading update", "43%", "", null],
+    ["downloaded", ready, "Relaunch to update", "v0.1.7", "", "install"],
+    ["held", { ...ready, lastAttemptNote: "Still in use." }, "Relaunch to update", "v0.1.7", "Still in use.", "install"],
+    ["refused", { ...ready, message: "Close tabs.", lastAttemptNote: "Older." }, "Relaunch to update", "v0.1.7", "Close tabs.", "install"],
+    ["active work", ready, "Relaunch to update", "", "Finish active tasks first", null, true],
+    ["installing", { ...ready, status: "installing", message: "Please wait." }, "Relaunching…", "", "", null],
+    ["retry download", failed, "Download update", "v0.1.7", "Download failed.", "download"],
+    ["retry download page", { ...failed, installMode: "download-page" }, "Download from agenc.ag", "v0.1.7", "Download failed.", "download-page"],
+    ["retry check", { ...failed, canDownload: false }, "Check for updates", "", "Download failed.", "check"],
+    ["unavailable", { ...base, status: "unavailable", message: "See General." }, "Updates unavailable", "", "", "settings"],
+    ["blank version", { ...available, availableVersion: "  " }, "Download update", "", "", "download"],
+    ["unknown progress", downloading(NaN), "Downloading update", "0%", "", null],
+    ["error without version", { ...failed, availableVersion: null, canDownload: false }, "Check for updates", "", "Download failed.", "check"],
+    ["older preload", { ...available, installMode: undefined }, "Download update", "v0.1.7", "", "download"],
+  ])("%s", (_name, state, label, right, under, action, hasActiveWork) => {
+    expect(profileUpdateRow(state, { hasActiveWork })).toEqual({ label, right, under, action, waiting: action === null });
+  });
+
+  it("uses the call error even when the controller has no new state", () => {
+    for (const state of [null, base, available, failed, ready]) {
+      expect(profileUpdateRow(state, { error: " Connection lost. " }).under).toBe("Connection lost.");
+    }
+  });
+
+  it("waits for calls and respects the controller's action flags", () => {
+    expect(profileUpdateRow(base, { busy: "check" })).toMatchObject({ label: "Checking for updates", waiting: true });
+    expect(profileUpdateRow(ready, { busy: "install" })).toMatchObject({ label: "Relaunching…", waiting: true });
+    expect(profileUpdateRow(available, { busy: "download" })).toMatchObject({ action: null, waiting: true });
+    for (const state of [{ ...base, canCheck: false }, { ...available, canDownload: false }, { ...ready, canInstall: false }]) {
+      expect(profileUpdateRow(state)).toMatchObject({ action: null, waiting: true });
     }
   });
 });

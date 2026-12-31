@@ -51,7 +51,8 @@ const cancels = () => dom.document.querySelectorAll("button")
   .filter(node => node.textContent.trim() === "Cancel and get the price back" && node.closest("[disabled]") === null).length;
 
 /** Mount just the panel so each change can be checked against the list reads. */
-async function show(job: JobView, host: Partial<MarketHostState> = {}, others: JobView[] = []) {
+async function show(job: JobView, host: Partial<MarketHostState> = {}, others: JobView[] = [], notifications = false) {
+  const { WaitingForYou } = await import("../src/renderer/src/components/market/WaitingForYou.js");
   const { useMarketPanel } = await import("../src/renderer/src/market.js");
   const { MarketJobs } = await import("../src/renderer/src/components/market/MarketJobs.js");
   const { createMockMarket } = await import("../src/renderer/src/devMockMarket.js");
@@ -131,6 +132,9 @@ async function show(job: JobView, host: Partial<MarketHostState> = {}, others: J
     shown.trouble = loadError;
     shown.data = data;
     shown.refresh = refresh;
+    if (notifications) return createElement(WaitingForYou, {
+      data, refresh, onNotice() {}, onLook() {}, open() {}, async onDecide() {}, async onDecideOffer() {},
+    });
     return data && createElement(MarketJobs, {
       data, role: job.role, onRole() {}, focusJobId: null, onFocused() {}, onFindSomeone() {}, refresh,
     });
@@ -279,25 +283,27 @@ it("keeps all cards held on wake until the new full read, then only jobs changed
 it("uses the timer only while visible, applies a covered event once and catches up on return", async () => {
   const { state, reads, emit, fresh } = await show(waiting());
   state.job = deliveredJob();
-  await advance(60_000);
+  await advance(10_000);
   expect(row()).toContain("Delivered");
-  expect(reads).toEqual({ buying: 2, working: 2, overview: 1 });
+  expect(reads).toEqual({ buying: 2, working: 1, overview: 1 });
+  await advance(50_000);
+  expect(reads).toEqual({ buying: 3, working: 2, overview: 1 });
   Object.assign(dom.document, { hidden: true });
   state.job = { ...state.job, status: "paid", statusText: "Paid to the provider.", canApprove: false };
   for (let i = 0; i < 10; i++) await emit();
   await advance(2_000);
   expect(row()).toContain("Paid to the provider.");
   await advance(120_000);
-  expect(reads).toEqual({ buying: 3, working: 3, overview: 1 });
+  expect(reads).toEqual({ buying: 4, working: 3, overview: 1 });
   expect(fresh).toEqual([true]);
   Object.assign(dom.document, { hidden: false });
   await act(async () => { dom.document.dispatchEvent(new MiniEvent("visibilitychange")); });
-  expect(reads.buying).toBe(4);
+  expect(reads.buying).toBe(5);
   expect(fresh).toEqual([true, true]);
   await emit();
   await act(async () => root.render(null));
   await advance(1_000_000);
-  expect(reads.buying).toBe(4);
+  expect(reads.buying).toBe(5);
 });
 
 it("opens while covered and handles unfocused events with background polling off", async () => {
@@ -1020,4 +1026,29 @@ it.each(["manifest", "hash"] as const)("keeps the file line but discards a previ
   expect(buttonNamed(dom, "result.md")).toBeDefined();
   expect(manifest.querySelectorAll("pre").map(pre => pre.textContent)).toEqual(["The message."]);
   expect(parts).toEqual(["text", "result.md"]);
+});
+
+it.each(["waiting", "working"] as const)("checks for delivery while %s, even without a job event or a fast panel timer", async status => {
+  const { state, reads } = await show({ ...waiting(), status }, {}, [], true);
+  await advance(1);
+  state.job = deliveredJob();
+  const delivered = Date.now();
+  const ready = () => dom.document.body.textContent.includes("Plain English Summary is ready");
+  while (!ready() && Date.now() - delivered < 65_000) await advance(250);
+  expect(ready()).toBe(true);
+  expect(Date.now() - delivered).toBeLessThanOrEqual(10_000);
+  expect(reads).toEqual({ buying: 2, working: 1, overview: 1 });
+});
+
+it("waits ten seconds after a slow delivery check and lets the ordinary panel read cover the next one", async () => {
+  const { state, reads } = await show({ ...waiting(), status: "working" }, { refreshSeconds: { marketPanel: 20, settingsOverview: 20 } }, [], true);
+  state.delay = 1_000;
+  await advance(9_999);
+  expect(reads.buying).toBe(1);
+  await advance(1_001);
+  expect(reads).toEqual({ buying: 2, working: 1, overview: 1 });
+  await advance(9_999);
+  expect(reads.buying).toBe(2);
+  await advance(1);
+  expect(reads).toEqual({ buying: 3, working: 2, overview: 2 });
 });

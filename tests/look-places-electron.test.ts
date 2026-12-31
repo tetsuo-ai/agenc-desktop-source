@@ -154,6 +154,8 @@ it("moves nothing in the Hire list when it says how old it is", async () => {
         await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
         // The first drawing asks for the font. Measured before it is there, the lines are those of another one.
         await document.fonts.ready;
+        // This page has no saved forms to read, and the line that says so comes a moment later. Only then is it complete.
+        for (let frame = 0; frame < 600 && !place.querySelector('.market-error'); frame++) await new Promise(done => requestAnimationFrame(done));
         return ['.market-hire-top', '.market-hire-note', '.market-services'].map(name => place.querySelector(name).getBoundingClientRect().top);
       };
       const fresh = await at(now, money), old = await at(now - 14 * 60_000, money);

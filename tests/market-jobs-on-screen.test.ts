@@ -226,3 +226,93 @@ it.each([["winner", "Winner ·"], ["release", "Share released ·"], ["reject", "
   expect(text.split(words)).toHaveLength(2);
   expect(text.split("Submitted ·")).toHaveLength(2);
 });
+
+const openFirst = () => act(async () => { rows()[0]!.querySelector("button")!.dispatchEvent(new MiniEvent("click")); });
+
+it.each(["paid", "refunded"] as const)("shows the ruling from the opened job in the heading too (%s)", async status => {
+  const job = { ...deliveredJob(), status: "in_review", statusText: "Disputed.", canApprove: false,
+    canRefund: false, previewTruncated: status === "paid", turnDown: { disputable: true, disputed: true, disputeEndsAt: null, bond: null } } as JobView;
+  const settled = { ...job, status, statusText: "The reviewers decided.", turnDown: null, previewTruncated: false };
+  await show([job], () => ({ ok: true, result: { job: settled } }));
+  await openFirst();
+  expect(rows()[0]!.querySelector(".market-status")!.textContent).toBe(status);
+  expect(rows()[0]!.textContent).not.toMatch(/disputed|reviewers rule by/i);
+});
+
+it("reads a just delivered job on opening, even at the hire timestamp", async () => {
+  const job = deliveredJob();
+  const reply = Promise.withResolvers<unknown>();
+  const row = { ...job, updatedAt: job.createdAt, result: null };
+  const calls = await show([row], () => reply.promise);
+  await move(rows()[0]!, true);
+  await wait(150);
+  expect(rows()[0]!.textContent).toContain("Reading the delivery");
+  expect(rows()[0]!.textContent).not.toContain("has not been read");
+  expect(calls).toContain("jobs.get " + job.id);
+  await act(async () => reply.resolve({ ok: true, result: { job } }));
+  expect(rows()[0]!.textContent).toContain(job.result!.text);
+});
+
+it("offers release on a shortened contest when only the release flag changed", async () => {
+  const row = { ...deliveredJob(), kind: "request", canApprove: false, result: null, previewTruncated: true,
+    contestReleaseOpen: false, terms: { contest: { maxEntries: 2, releaseAt: Math.floor(Date.now() / 1000) + 2 } } } as JobView;
+  const entry = { id: "one", hash: "a", worker: "worker", recipient: "recipient", dataHex: "", text: "A poem.",
+    uri: null, status: "submitted", submittedAt: 1_800_000_000 };
+  const read = (job: JobView) => ({ ok: true, result: { job: { ...job, previewTruncated: false, contestEntries: [entry] } } });
+  await show([row], () => read(row));
+  await move(rows()[0]!, true);
+  await wait(150);
+  expect(buttonNamed(dom, "Pay this winner")).toBeDefined();
+  await wait(2_000);
+  expect(buttonNamed(dom, "Pay this winner")).toBeUndefined();
+  const released = { ...row, contestReleaseOpen: true };
+  await show([released], () => read(released));
+  expect(buttonNamed(dom, "Release this share")).toBeDefined();
+});
+
+it("leaves paid contest entries at rest for ten idle seconds", async () => {
+  const { ContestEntries } = await import("../src/renderer/src/components/market/ContestEntries.js");
+  const { Profiler } = await import("react");
+  const draws = vi.fn();
+  const job = { ...deliveredJob(), status: "paid", contestEntries: [{ id: "one", status: "winner", worker: "winner",
+    hash: "a", text: "Done.", submittedAt: 1_800_000_000 }] } as JobView;
+  await act(async () => root.render(createElement(Profiler, { id: "contest", onRender: draws },
+    createElement(ContestEntries, { job, refresh() {} }))));
+  draws.mockClear();
+  for (let second = 0; second < 10; second++) await wait(1000);
+  expect(draws).not.toHaveBeenCalled();
+});
+
+it("checks a new refundable row once when the last answer lacked the cost, even with a newer clock", async () => {
+  const row = { ...deliveredJob(), status: "waiting", result: null, canApprove: false, canRefund: true,
+    refundQuote: "The price comes back.", updatedAt: 1 } as JobView;
+  const read = vi.fn(() => ({ ok: true, result: { job: { ...row, canRefund: false, refundQuote: undefined,
+    refundUnread: true, updatedAt: 8 } } }));
+  await show([row], read);
+  await openFirst();
+  await show([{ ...row }], read);
+  expect(read).toHaveBeenCalledTimes(1);
+  const next = { ...row, updatedAt: 2 };
+  await show([next], read);
+  await show([{ ...next }], read);
+  await wait(120_000);
+  expect(read).toHaveBeenCalledTimes(2);
+  const priced = { ...next, firstRecordCost: row.price };
+  await show([priced], () => ({ ok: true, result: { job: priced } }));
+  expect(buttonNamed(dom, "Cancel and get the price back")!.hasAttribute("disabled")).toBe(false);
+  const taken = { ...priced, canRefund: false, refundQuote: undefined };
+  await show([taken], () => ({ ok: true, result: { job: taken } }));
+  expect(buttonNamed(dom, "Cancel and get the price back")).toBeUndefined();
+});
+
+it("drops the old first record charge when the row changes at the same time", async () => {
+  const row = { ...deliveredJob(), status: "waiting", result: null, canApprove: false, canRefund: true,
+    firstRecordCost: deliveredJob().price, refundQuote: "The price comes back." } as JobView;
+  await show([row], () => ({ ok: true, result: { job: row } }));
+  await openFirst();
+  expect(rows()[0]!.textContent).toContain("Your first cancel or turn-down");
+  const next = { ...row, firstRecordCost: null };
+  const calls = await show([next], () => ({ ok: true, result: { job: next } }));
+  expect(calls).toEqual(["jobs.get " + row.id]);
+  expect(rows()[0]!.textContent).not.toContain("Your first cancel or turn-down");
+});

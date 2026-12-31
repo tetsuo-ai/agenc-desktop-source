@@ -56,7 +56,8 @@ export function MarketApprovalToast({
   approvals = approvals.filter((approval) => !onScreen(approval.id));
   offerAsks = offerAsks.filter((ask) => ask.underWay !== true && !onScreen(ask.id, ask));
   workAsks = workAsks.filter((quote) => quote.expiresAt > Date.now() && !onScreen(quote.id));
-  workerSetup = workerSetup.filter((card) => !onScreen(workerSetupChatId(card.agentId)));
+  // A setup whose yes is being carried out asks for nothing any more.
+  workerSetup = workerSetup.filter((card) => card.preparing !== true && !onScreen(workerSetupChatId(card.agentId)));
   const first = approvals[0];
   const firstAsk = first === undefined && onDecideOffer !== undefined ? offerAsks[0] : undefined;
   const work = !first && !firstAsk ? workAsks[0] : undefined;

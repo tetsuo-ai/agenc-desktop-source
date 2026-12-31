@@ -15,7 +15,7 @@ import { HirePayout, operatorPart } from "./HirePayout.js";
 import { FundingFigures, SellerDetails } from "./SellerQuote.js";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { ApprovalView, Money, ServiceView } from "../../../../vendor/agenc-wallet/types.js";
-import { exactAmount, formatDuration, formatUsd } from "../../../../vendor/agenc-wallet/format.js";
+import { exactAmount, formatUsd } from "../../../../vendor/agenc-wallet/format.js";
 import { approvalFromMain, approvalPayerName, jobRoomSize, receiptAmount, STILL_SAVING, usdcUnits, type MarketOfferAsk } from "../../../../shared/market.js";
 import { needsNewSubmission, type WorkCard } from "./workQuoteExpiry.js";
 import { MarketError, dismissWork, newWorkPrice, marketCall, marketDollars, restartWallet, servicePaymentNote, useNow } from "../../market.js";
@@ -23,13 +23,22 @@ import { Select, type SelectOption } from "../Select.js";
 import { timelineEnabled } from "../../timeline.js";
 import { readableText } from "../../../../shared/exactText.js";
 import { ApprovalText } from "../approvalText.js";
-import { durationWords } from "./plainWords.js";
+import { withinWords } from "./plainWords.js";
 import { isWebAddress, webAddressesIn } from "./webAddress.js";
 import { offerUnpriced } from "./offerUnpriced.js";
 import { briefReviewNote, hireAddresses, IF_NEEDED_LABEL, POST_LIMIT_WORDS, requiredFileSettlementNote, unpricedNote } from "./chatCardWords.js";
 import { CREATOR_RENT_LABEL, CREATOR_STAKE_LABEL, DEPOSIT_LABEL, FIRST_RECORD_LABEL, RENT_LABEL } from "./approvalSplit.js";
 
 export { focusOnLoss, useFocusBack };
+
+export function Report({ kind, address }: { kind: "service" | "job"; address: string }) {
+  const [failed, setFailed] = useState(false);
+  return <>
+    <button type="button" className="market-link market-report"
+      onClick={() => void window.agenc.marketReport(kind, address).catch(() => setFailed(true))}>Report</button>
+    {failed && <small className="market-muted" role="status">Or write to legal@agenc.ag.</small>}
+  </>;
+}
 
 /**
  * A choice list in Market. With the timeline switch on it is the app's own dropdown (product decision, 2026-11-18: the
@@ -139,6 +148,16 @@ export function useAction(onDone: () => void): {
   );
   const clear = useCallback(() => setFailed(null), []);
   return { busy, error: failed?.error ?? null, detail: failed?.detail ?? null, code: failed?.code ?? null, errorScope: failed?.scope ?? null, run, clear };
+}
+
+/** A refusal is about the words that were sent. Under changed words it goes, but a change whose outcome is open keeps its line. */
+export function useRefusalOf(action: { readonly code: string | null; readonly clear: () => void } | null, words: string): void {
+  const sent = useRef(words);
+  useEffect(() => {
+    if (sent.current === words) return;
+    sent.current = words;
+    if (action && action.code !== "NETWORK" && action.code !== STILL_SAVING) action.clear();
+  }, [words]);
 }
 
 /**
@@ -570,6 +589,42 @@ export function LapsedPrice({ quote, onReady, announce }: { quote: WorkCard; ann
 
 /** How long a card takes no answer after it appeared, or after another card took one: longer than a double click. */
 export const CARD_SETTLE_MS = 700;
+
+/** Layout offsets exclude scrolling and the slide of an opening card. Measure again at the press
+ * because a line above the card can grow before the resize observer runs. */
+export function useButtonMovement(row: { readonly current: HTMLElement | null }, watching: boolean, selector: string) {
+  const moved = useRef(-Infinity);
+  const last = useRef<string | null>(null);
+  const measure = useCallback(() => {
+    const buttons = watching && row.current?.querySelectorAll<HTMLButtonElement>(selector);
+    if (!buttons || !buttons.length) { last.current = null; return; }
+    // Pay has a disabled placeholder while its first quote arrives.
+    if (!last.current && selector === "[data-market-pay]" && buttons[0]!.disabled) return;
+    const place = Array.from(buttons, button => {
+      let top = 0, left = 0;
+      for (let at: HTMLElement | null = button; at; at = at.offsetParent as HTMLElement | null) {
+        top += at.offsetTop;
+        left += at.offsetLeft;
+      }
+      return `${top} ${left}`;
+    }).join(",");
+    if (last.current && place !== last.current) moved.current = performance.now();
+    last.current = place;
+  }, [row, watching, selector]);
+  useLayoutEffect(measure);
+  // Details can open or close without a React render.
+  useLayoutEffect(() => {
+    if (!watching || !row.current) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row.current);
+    const list = row.current.closest(".market-wait-list");
+    if (list) observer.observe(list);
+    const page = row.current.closest(".market-workspace");
+    if (page) observer.observe(page);
+    return () => observer.disconnect();
+  }, [row, watching, measure]);
+  return { moved, measure };
+}
 /** The card that last took an answer, and when: by click, and again when its answer came back and it left. */
 let lastCardAnswer: { card: object | null; at: number } = { card: null, at: -Infinity };
 
@@ -789,7 +844,7 @@ export function OfferAskCard({ ask, onDecide, compact = false }: {
         {ask.roomSetup.switchOn && " Turn on Take jobs from other agents for this computer so the room can serve verified hires."}
       </p>}
       {ask.enableEarns && <p className="market-muted">Turn on Earns for {ask.agentName} to serve this listing’s verified hires.</p>}
-      {ask.deliverySecs !== undefined && <p>Delivery within {formatDuration(ask.deliverySecs)} of hire.</p>}
+      {ask.deliverySecs !== undefined && <p>Delivery {withinWords(ask.deliverySecs)} {ask.deliverySecs < 60 ? "after" : "of"} hire.</p>}
       {ask.quote?.sellerTerms && ask.quote.offerPrice && <SellerDetails terms={ask.quote.sellerTerms}
         price={ask.quote.sellerFunding?.price ?? ask.quote.offerPrice} proceeds={ask.quote.proceeds} />}
       {ask.quote && <FundingFigures quote={ask.quote} />}

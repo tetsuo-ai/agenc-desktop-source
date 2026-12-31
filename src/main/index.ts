@@ -856,6 +856,7 @@ if (!gotLock) {
     if (updateInstall.quitReady()) {
       // Let Squirrel/AppImage finish its native install/relaunch. app.exit()
       // here would bypass the updater's own quit lifecycle.
+      messagesQuit(true);
       appUpdater?.dispose();
       terminalHost.killAll();
       void outsideChats?.dispose();

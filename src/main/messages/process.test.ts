@@ -578,3 +578,19 @@ it("reports a permanent login refusal from events and answers, ignoring stale st
   p.abort.abort();
   expect(report.mock.calls.flat()).toEqual(["signedOut","signedOut","waiting","waiting","waiting","online"]);
 });
+
+it("drops every queued receipt check on Lock, including a rescheduled check", async () => {
+  vi.useFakeTimers();
+  setup.unanswered = vi.fn(() => 3000);
+  const p = await helper(false, "onion:127.0.0.1:4141");
+  const session = await p.ready();
+  for (let id = 1; id <= 3; id++) {
+    const queued = session.call("send");
+    if (id === 1) await vi.advanceTimersByTimeAsync(12_000);
+    p.reply({ id, result: {} });
+    await queued;
+  }
+  expect(vi.getTimerCount()).toBe(3);
+  p.abort.abort();
+  expect(vi.getTimerCount()).toBe(0);
+});

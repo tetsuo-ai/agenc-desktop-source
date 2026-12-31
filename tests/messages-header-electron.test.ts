@@ -56,6 +56,32 @@ it("keeps the chat and window tools on one row with either sidebar position", as
   expect(result.dark).toBe(27);
 }, 20_000);
 
+it("never leaves a wide window without its conversations beside a page without a chat", async () => {
+  const html = readFileSync(new URL("../src/renderer/messages.html", import.meta.url), "utf8");
+  const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
+  const result = await measureInLook(String.raw`
+    import "./src/renderer/src/messages/messages.css";
+    window.measure = async () => {
+      document.body.innerHTML = ${JSON.stringify(body)};
+      const person = {chat:1, account:"peer", name:"Ana", unread:0,
+        waiting:0, verified:true, safety:"123", changed:false, stopped:"", checkingDevice:false, lines:[]};
+      window.messages = {
+        subscribe() {},
+        async request() { return {ok:true, inbox:{state:"open",account:"me",online:true,history:"7",
+          current:null,contacts:[person],restored:false}}; }
+      };
+      await import("./src/renderer/src/messages/index.ts");
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const width = s => Math.round(document.querySelector(s).getBoundingClientRect().width);
+      const seen = [innerWidth > 680, width("aside") > 150, width(".hide-list")];
+      // A narrow window hid the list, then somebody made it wide.
+      document.querySelector(".hide-list").click();
+      return [...seen, width("aside") > 150];
+    };
+  `, { dark: "theme-dark tl-look" });
+  expect(result.dark).toEqual([true, true, 0, true]);
+}, 20_000);
+
 it("gives the native pane the same top edge when the shell adds its sidebar toggle", async () => {
   const result = await measureInLook(String.raw`
     import React from "react";

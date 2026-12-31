@@ -1,7 +1,7 @@
-import type { WorkerJobView } from "../../../../vendor/agenc-wallet/types.js";
+import type { KeptWorkPage } from "./openJobsMemory.js";
 import { marketMessage } from "../../market.js";
 
-type WorkPage = { jobs: WorkerJobView[]; next: number | null; held: WorkerJobView | null; relisted?: boolean };
+type WorkPage = Pick<KeptWorkPage, "jobs" | "next" | "held" | "leftOut"> & { relisted?: boolean };
 
 /**
  * "Show more jobs" adds the next page to the jobs shown. When the wallet no
@@ -10,7 +10,9 @@ type WorkPage = { jobs: WorkerJobView[]; next: number | null; held: WorkerJobVie
  */
 export function nextWorkPage<P extends WorkPage>(previous: P | null, next: P, offset: number): P {
   if (offset <= 0 || !previous || next.held || next.relisted === true) return next;
-  return { ...next, jobs: [...previous.jobs, ...next.jobs.filter(j => !previous.jobs.some(p => p.task === j.task))] };
+  const leftOut = previous.leftOut?.filter(row => !next.jobs.some(job => job.task === row.task) &&
+    !next.leftOut?.some(other => other.task === row.task));
+  return { ...next, ...(leftOut?.length && { leftOut: [...leftOut, ...(next.leftOut ?? [])] }), jobs: [...previous.jobs, ...next.jobs.filter(j => !previous.jobs.some(p => p.task === j.task))] };
 }
 
 /**

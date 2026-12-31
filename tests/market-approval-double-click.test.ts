@@ -8,6 +8,7 @@ import { measureInLook } from "./helpers/look-page";
 
 type Decided = Array<[string, boolean]>;
 interface Result {
+  readonly moved: { distances: number[]; early: Decided; later: Decided };
   readonly toastDouble: Decided; readonly toastSlow: Decided; readonly listDouble: Decided; readonly declineDouble: Decided;
   readonly offerDouble: Decided; readonly afterAMoment: Decided; readonly underPointer: Decided; readonly sameSpot: boolean;
 }
@@ -21,6 +22,7 @@ beforeAll(async () => {
     // The floating card's own stylesheet, which the app always loads: fixed over the page and 360px wide.
     import "./src/renderer/market.css";
     import { MarketApprovalToast } from "./src/renderer/src/components/market/MarketApprovalToast";
+    import { WaitingList } from "./src/renderer/src/components/market/WaitingForYou";
     import { ApprovalCard } from "./src/renderer/src/components/market/parts";
     window.measure = async () => {
       const usd = n => ({ lamports: String(n * 100000), usdCents: n });
@@ -105,6 +107,39 @@ beforeAll(async () => {
         out.underPointer = [...decided];
         root.unmount();
       }
+      // Three arrivals, then the first card is answered elsewhere. Press before ResizeObserver can run.
+      {
+        const root = createRoot(document.getElementById("root"));
+        const decisions = [];
+        const draw = ids => flushSync(() => root.render(<div className="market-workspace" style={{ overflowAnchor: "none" }}><WaitingList rows={ids.map(id => ({
+          key: id, title: id, meta: [], note: null, action: { label: "Review", details:
+            <ApprovalCard approval={approval(id, id)} onDecide={async yes => { decisions.push([id, yes]); }} /> }
+        }))} /></div>));
+        const ids = ["first", "keep"];
+        draw(ids);
+        flushSync(() => document.querySelectorAll(".market-wait-more")[1].click());
+        await sleep(900);
+        const yes = document.querySelector(".market-wait-row.open .market-purchase-decision");
+        const no = yes.nextElementSibling;
+        const distances = [];
+        for (const id of ["one", "two", "three", null]) {
+          const before = centre(yes);
+          if (id) ids.unshift(id);
+          else ids.splice(ids.indexOf("first"), 1);
+          draw(ids);
+          distances.push(Math.round(centre(yes).y - before.y));
+          yes.click();
+          no.focus({ preventScroll: true });
+          no.click();
+          await sleep(250);
+        }
+        const early = [...decisions];
+        await sleep(550);
+        no.click();
+        await sleep(20);
+        out.moved = { distances, early, later: decisions };
+        root.unmount();
+      }
       return out;
     };
   `, { dark: "theme-dark" });
@@ -138,4 +173,11 @@ it("takes the next card's own yes once it has been on screen for a moment", () =
 
 it("a card that has only just appeared takes no answer yet", () => {
   expect(result.underPointer).toEqual([]);
+});
+
+it("takes neither answer while new rows or another answer move an open notification", () => {
+  const { distances, early, later } = result.moved;
+  expect(distances.every(d => Math.abs(d) > 20)).toBe(true);
+  expect(early).toEqual([]);
+  expect(later).toEqual([["keep", false]]);
 });

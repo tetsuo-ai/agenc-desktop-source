@@ -1190,6 +1190,7 @@ export class BrowserPane {
       if (target === null) { item.cancel(); return; }
       item.setSavePath(target);
       item.once("done", (_doneEvent, state) => {
+        this.#saves.done(target);
         if (state === "completed") { this.#downloads.push(target); downloads.push(target); }
       });
     };

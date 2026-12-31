@@ -108,7 +108,7 @@ it("keeps the seller's own sign inside the card on a failed read without enablin
     await act(async () => { buttonNamed(dom, service.name)!.dispatchEvent(new MiniEvent("click")); });
     const card = document.querySelector(".market-service-details")!;
     expect(card.textContent).toContain("Could not verify the provider exchange.");
-    expect(card.textContent).toContain("Online now, starts within a minute");
+    expect(card.textContent).toContain("Online now, starts in less than a minute");
     expect(document.body.textContent).not.toContain("Send public question");
     expect(readInquiries).toHaveBeenCalledTimes(1);
   } finally {
@@ -212,10 +212,10 @@ it("says under a service that its seller is online only while the last report is
     return document.body.textContent;
   };
   try {
-    for (const lastReport of [undefined, null, now - 18 * 3_600_000]) expect(await line(lastReport)).toBe("delivers within an hour");
-    expect(await line(now - 60_000)).toBe("Online now \u00b7 delivers within an hour");
+    for (const lastReport of [undefined, null, now - 18 * 3_600_000]) expect(await line(lastReport)).toBe("delivers within 1 hour");
+    expect(await line(now - 60_000)).toBe("Online now \u00b7 delivers within 1 hour");
     await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
-    expect(document.body.textContent).toBe("delivers within an hour");
+    expect(document.body.textContent).toBe("delivers within 1 hour");
   } finally {
     await act(async () => root.unmount());
   }

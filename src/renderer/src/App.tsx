@@ -139,7 +139,7 @@ import { clearBlockRunsForSession } from "./components/Markdown.js";
 import { AgentsPane } from "./components/AgentsPane.js";
 import { SessionMenu } from "./components/SessionMenu.js";
 import { editQueuedMessage, type QueuedMessage } from "./components/QueuedMessages.js";
-import { Sidebar } from "./components/Sidebar.js";
+import { Sidebar, SidebarUpdates } from "./components/Sidebar.js";
 import { useArchiveUndo } from "./components/ArchiveUndo.js";
 import { RoutinesPane, type RoutineEditorState } from "./components/routines/RoutinesPane.js";
 import { MarketBoundary } from "./components/market/MarketBoundary.js";
@@ -5103,15 +5103,12 @@ export function App({
   // early returns below; the records themselves are derived after them.
   const runningSessionsRef = useRef<Readonly<Record<string, boolean>>>({});
   const attentionSessionsRef = useRef<Readonly<Record<string, "input" | "done">>>({});
-  const openUpdatesSettings = useCallback(() => {
-    setSettingsSection("general");
-    setView("settings");
+  const openMessagesView = useCallback(() => {
+    setSearchOpen(false);
+    setGlobalPicker(false);
+    setSessionMenuAt(null);
+    setView("messages");
   }, []);
-  // The sidebar card's two actions; stable so the memoized sidebar keeps still.
-  const installAppUpdate = appUpdate.install;
-  const downloadAppUpdate = appUpdate.download;
-  const relaunchToUpdate = useCallback(() => { void installAppUpdate(); }, [installAppUpdate]);
-  const openUpdateDownloadPage = useCallback(() => { void downloadAppUpdate(); }, [downloadAppUpdate]);
   const openSidebarSettings = useCallback(() => {
     setSettingsSection("general");
     setView("settings");
@@ -6130,18 +6127,14 @@ export function App({
       ? null
       : snapshot.sessions.find((session) => session.sessionId === state.activeSessionId)?.cwd ?? null;
   const sidebar = (
+    <SidebarUpdates.Provider value={appUpdate}>
       <Sidebar
         collapsed={railCollapsed}
         status={snapshot.status}
         sessions={visibleSessions}
         activeSessionId={view === "main" ? state.activeSessionId : null}
         personName={settings.personName}
-        appUpdate={appUpdate.state}
-        appUpdateBusy={appUpdate.busy}
         hasActiveWork={hasActiveWork}
-        onOpenUpdates={openUpdatesSettings}
-        onRelaunchToUpdate={relaunchToUpdate}
-        onOpenUpdateDownloadPage={openUpdateDownloadPage}
         onOpenSettings={openSidebarSettings}
         avatarImage={avatarSrc(avatarChoice)}
         sessionMeta={sessionMeta}
@@ -6161,7 +6154,7 @@ export function App({
         marketWaiting={waitingCount(marketApprovals, Date.now())}
         onOpenMarket={openMarketView}
         messagesActive={view === "messages"}
-        onOpenMessages={() => { setSearchOpen(false); setGlobalPicker(false); setSessionMenuAt(null); setView("messages"); }}
+        onOpenMessages={openMessagesView}
         onSelectSession={selectSidebarSession}
         onTerminateSession={terminateSession}
         onNewSession={newSidebarSession}
@@ -6177,6 +6170,7 @@ export function App({
         onOpenSearch={openSearch}
         onReconnect={retryConnection}
       />
+    </SidebarUpdates.Provider>
   );
   return (
     <ModifiedSend.Provider value={settings.modifiedSend}>

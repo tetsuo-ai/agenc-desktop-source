@@ -52,6 +52,17 @@ interface HarnessResult {
   readonly installing: CardSnapshot & { readonly callsAfterClick: { readonly relaunch: number; readonly page: number } };
   readonly downloadPage: CardSnapshot & { readonly callsAfterClick: { readonly relaunch: number; readonly page: number } };
   readonly hiddenStates: Readonly<Record<string, { readonly card: boolean; readonly profileIndicator: boolean }>>;
+  readonly menu: {
+    readonly before: number[];
+    readonly blocked: number[];
+    readonly after: number[];
+    readonly reason: string;
+    readonly blockedClick: boolean;
+    readonly percentWidths: number[];
+    readonly quiet: boolean;
+    readonly sessionReads: number;
+    readonly longVersionFits: boolean;
+  };
   readonly appearances: readonly Appearance[];
   readonly captureDirectory: string;
 }
@@ -70,7 +81,7 @@ async function runHarness(): Promise<HarnessResult> {
           import React from "react";
           import { createRoot } from "react-dom/client";
           import { flushSync } from "react-dom";
-          import { Sidebar } from "./src/renderer/src/components/Sidebar.tsx";
+          import { Sidebar, SidebarUpdates } from "./src/renderer/src/components/Sidebar.tsx";
           Object.defineProperty(window, "agenc", { value: { platform: "darwin", revealFolder: async () => {}, clipboardWrite: async () => {} } });
           window.localStorage.clear();
           const calls = { relaunch: 0, page: 0 };
@@ -79,21 +90,26 @@ async function runHarness(): Promise<HarnessResult> {
             releaseDate: null, checkedAt: null, progress: null, message: null, canCheck: true, canDownload: false,
             canInstall: false, installMode: "in-app", automaticChecks: true, downloadsAutomatically: true };
           const downloaded = { ...base, revision: 2, status: "downloaded", availableVersion: "0.1.7", canCheck: false, canInstall: true };
+          let sessionReads = 0;
           const props = {
-            collapsed: false, status: "connected", sessions: [{ sessionId: "alpha", cwd: "/work/alpha", createdAt: "2026-09-01" }],
+            collapsed: false, status: "connected", sessions: [{ get sessionId() { sessionReads++; return "alpha"; }, cwd: "/work/alpha", createdAt: "2026-09-01" }],
             activeSessionId: "alpha", avatarImage: "",
             sessionMeta: { alpha: { title: "Alpha task", group: "alpha" } }, runningSessions: {}, attentionSessions: {},
             knownWorkspaces: ["/work/alpha"], onMetaChange: noop, onForkSession: noop, onOpenSettings: noop,
-            onOpenUpdates: noop, onOpenPlugins: noop, pluginsActive: false, onOpenProfileSettings: noop,
+            onOpenPlugins: noop, pluginsActive: false,
             onSelectSession: noop, onTerminateSession: noop, onNewSession: noop,
             onNewSessionIn: noop, onProjectFocused: noop, onToggleSidebar: noop, showWindowNavigation: false,
             canGoBack: false, canGoForward: false, onGoBack: noop, onGoForward: noop, searchActive: false,
             onOpenSearch: noop, onReconnect: noop,
-            onRelaunchToUpdate: () => { calls.relaunch++; }, onOpenUpdateDownloadPage: () => { calls.page++; },
           };
+          const actions = { check: noop, install: () => { calls.relaunch++; }, download: () => { calls.page++; } };
           const root = createRoot(document.getElementById("root"));
           const render = (appUpdate, extra = {}) => flushSync(() => root.render(
-            <div className="app"><Sidebar {...props} appUpdate={appUpdate} {...extra} /></div>));
+            <div className="app">
+              <SidebarUpdates.Provider value={{ ...actions, state: appUpdate, busy: null, error: null }}>
+                <Sidebar {...props} {...extra} />
+              </SidebarUpdates.Provider>
+            </div>));
           const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const card = () => document.querySelector(".sidebar-update-card");
           const snapshot = () => {
@@ -182,6 +198,51 @@ async function runHarness(): Promise<HarnessResult> {
               }
               return result;
             },
+            menu: async () => {
+              render(downloaded);
+              document.querySelector(".profile-trigger").click();
+              await settle();
+              await document.fonts.ready;
+              const item = () => document.querySelector(".profile-menu-update");
+              const edges = () => [...document.querySelectorAll(".profile-menu-item")].map(el => el.getBoundingClientRect().top);
+              const before = edges();
+              render(downloaded, { hasActiveWork: true });
+              const blocked = edges();
+              const reason = item().querySelector(".profile-update-reason").textContent;
+              const installs = calls.relaunch;
+              item().focus();
+              item().click();
+              await settle();
+              const blockedClick = calls.relaunch === installs && item() === document.activeElement &&
+                item().matches("[aria-disabled=true]:not(:disabled)");
+              render(downloaded);
+              const after = edges();
+              const progress = percent => {
+                render({ ...base, status: "downloading", progress: { percent } });
+                const detail = item().querySelector(".profile-update-detail");
+                if (detail.textContent !== percent + "%" || detail.scrollWidth > detail.clientWidth) throw Error("Missing progress");
+                return detail.getBoundingClientRect().width;
+              };
+              const initial = progress(1);
+              const live = document.querySelector(".profile-menu-wrap > [role=status][aria-live=polite]");
+              const observer = new MutationObserver(() => {});
+              observer.observe(live, { childList: true, characterData: true, subtree: true });
+              sessionReads = 0;
+              const percentWidths = [initial, progress(43), progress(100)];
+              const reads = sessionReads;
+              const quiet = live.textContent === "Downloading update" && !observer.takeRecords().length;
+              observer.disconnect();
+              render({ ...base, status: "available", availableVersion: "0.1.7-" + "long".repeat(50),
+                installMode: "download-page", canDownload: true });
+              const label = item().querySelector(".profile-update-line > span");
+              const detail = item().querySelector(".profile-update-detail");
+              const longVersionFits = label.textContent === "Download from agenc.ag" &&
+                label.getBoundingClientRect().right <= detail.getBoundingClientRect().left &&
+                detail.scrollWidth > detail.clientWidth && item().scrollWidth <= item().clientWidth;
+              document.querySelector(".profile-trigger").click();
+              await settle();
+              return { before, blocked, after, reason, blockedClick, percentWidths, quiet, sessionReads: reads, longVersionFits };
+            },
             appearance: async (theme) => {
               document.documentElement.className = theme;
               render(downloaded);
@@ -259,6 +320,7 @@ async function runHarness(): Promise<HarnessResult> {
           const downloadPage = await run("downloadPage");
           await capture("card-download-page-light");
           const hiddenStates = await run("hiddenStates");
+          const menu = await run("menu");
           const appearances = [];
           // Windows paints the page itself; Linux paints the app shell over a
           // transparent window. Neither has anything showing through.
@@ -269,7 +331,7 @@ async function runHarness(): Promise<HarnessResult> {
             }
           }
           process.stdout.write("CARD_RESULT:" + JSON.stringify({ downloaded, clickCalls, keyboardCalls, blocked, refused, installing,
-            downloadPage, hiddenStates, appearances, captureDirectory: process.env.CARD_CAPTURES }) + "\n");
+            downloadPage, hiddenStates, menu, appearances, captureDirectory: process.env.CARD_CAPTURES }) + "\n");
           app.quit();
         } catch (error) { process.stderr.write(String(error && error.stack ? error.stack : error)); app.exit(1); }
       });
@@ -333,7 +395,7 @@ describe("sidebar update card", () => {
       light: false,
     });
     expect(result.downloadPage).toMatchObject({
-      present: true, title: "Update available", detail: "v0.1.7", external: true, aboveAccountRow: true, profileIndicator: false,
+      present: true, title: "Download from agenc.ag", detail: "v0.1.7", external: true, aboveAccountRow: true, profileIndicator: false,
       callsAfterClick: { relaunch: 3, page: 1 }, light: false,
     });
     expect(result.hiddenStates).toEqual({
@@ -348,6 +410,17 @@ describe("sidebar update card", () => {
     for (const snapshot of [result.downloaded, result.blocked, result.refused, result.installing, result.downloadPage]) {
       expect(snapshot.text).not.toContain(emDash);
     }
+    const { menu } = result;
+    expect(menu.before).toHaveLength(4);
+    expect(menu.blocked[0]).toBeLessThan(menu.before[0]);
+    expect(menu.blocked.slice(1)).toEqual(menu.before.slice(1));
+    expect(menu.after).toEqual(menu.before);
+    expect(menu.reason).toBe("Finish active tasks first");
+    expect(menu.blockedClick).toBe(true);
+    expect(new Set(menu.percentWidths).size).toBe(1);
+    expect(menu.quiet).toBe(true);
+    expect(menu.sessionReads).toBe(0);
+    expect(menu.longVersionFits).toBe(true);
     expect(result.appearances).toHaveLength(8);
     for (const appearance of result.appearances) {
       expect(contrast(appearance.title.color, appearance.title.background), appearance.theme).toBeGreaterThanOrEqual(4.5);

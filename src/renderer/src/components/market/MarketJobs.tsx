@@ -49,7 +49,7 @@ import { reviewPayers, reviewShortfall, reviewTotal, useFundingScope, type Revie
 import { sellerTurnDownView } from "./sellerTurnDown.js";
 import { decisionOffered, decisionTermsWords, unsentDecision } from "./unsentDecision.js";
 import { ReviewNeedsMoney } from "./ReviewNeedsMoney.js";
-import { ActionError, CardReadyNote, Stars, add, openWebAddress, paymentLabel, useAction, useCardGuard, useFocusBack, focusOnLoss, MarketStatus } from "./parts.js";
+import { ActionError, CardReadyNote, Stars, add, openWebAddress, paymentLabel, useAction, useButtonMovement, useCardGuard, useFocusBack, focusOnLoss, MarketStatus } from "./parts.js";
 import { askedChecks } from "./askedChecks.js";
 import { CHECK_FILE, SingleFile, useFileReview } from "./SingleFile.js";
 import { DeliveryAddresses, DeliveryText } from "./DeliveryText.js";
@@ -700,39 +700,6 @@ function useOnScreen(row: { readonly current: Element | null }, open: boolean): 
   return [seen, useCallback(() => setSeen(true), [])];
 }
 
-/** When the Pay button last moved. A line above the list or the card before this one can grow, and Pay then slides
- * under a pointer that was on its way to something else. Its place in the layout leaves out scrolling and the slide of
- * an opening card. A fresh quote can replace the button without moving it. */
-function usePayMovement(row: { readonly current: HTMLElement | null }, watching: boolean) {
-  const moved = useRef(-Infinity);
-  const last = useRef<string | null>(null);
-  const measure = useCallback(() => {
-    const button = watching && row.current?.querySelector<HTMLButtonElement>("[data-market-pay]");
-    if (!button) { last.current = null; return; }
-    // The disabled placeholder can move as the first quote arrives.
-    if (!last.current && button.disabled) return;
-    let top = 0, left = 0;
-    for (let at: HTMLElement | null = button; at; at = at.offsetParent as HTMLElement | null) {
-      top += at.offsetTop;
-      left += at.offsetLeft;
-    }
-    const place = `${top} ${left}`;
-    if (last.current && place !== last.current) moved.current = performance.now();
-    last.current = place;
-  }, [row, watching]);
-  useLayoutEffect(measure);
-  // Details can open or close without a React render.
-  useLayoutEffect(() => {
-    if (!watching || !row.current) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(row.current);
-    const page = row.current.closest(".market-workspace");
-    if (page) observer.observe(page);
-    return () => observer.disconnect();
-  }, [row, watching, measure]);
-  return { moved, measure };
-}
-
 /** How long a decided card stays at its size after its last line came. */
 const SPACE_REST_MS = 400;
 
@@ -831,22 +798,11 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   };
   // The confirmed row arrives before the full answer. Give that answer the first chance to supply the receipt.
   const readDetails = open && onScreen && !confirming && (!decidingFrom || decidingFrom === job.status);
-  const { record, history, changed, retry, showGaps, paused, reading: termsReading, validUntil } = useReviewRecord(job, readDetails);
+  const { record, history, changed, retry, startPayment, showGaps, paused, reading: termsReading, validUntil } = useReviewRecord(job, readDetails);
   const hasDisputeReceipt = record?.publication?.action === "dispute" && (record.publication.confirmed || !!record.publication.signature);
   const paymentSent = record?.publication?.action === "approve" && (record.publication.confirmed || !!record.publication.signature);
   const paymentBlocked = job.canApprove && (paymentSent || changed || (record?.termsAvailable && !record.quote) || record?.quote?.canPay === false);
   const checkingFiles = job.canApprove && record?.quote?.canPay === null;
-  // The seller's row reads a turn-down as soon as it shows the buyer's reason (rt16-b bug 2).
-  const seen = disputedView(sellerTurnDownView(job, record, now), record, now);
-  // 0.1.22 K: a decision the wallet knows was not sent. The job says so, and where the job still allows it,
-  // its button opens it again with the same note and files.
-  const unsent = unsentDecision(record);
-  const offered = (decision: ReviewAction): boolean => decisionOffered(record, decision);
-  const tryAgain = unsent !== null && (
-    unsent.action === "dispute" ? seen.canDispute === true && offered("dispute")
-    : unsent.action === "change" ? job.canAskChanges && offered("change")
-    : unsent.action === "reject" ? job.canRefund && job.status === "delivered" && offered("reject")
-    : job.canApprove);
   const panelId = useId();
   const [paid, setPaid] = useState<{
     readonly hash: string; readonly quote: string | undefined; readonly receiptDue?: boolean;
@@ -864,6 +820,20 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   // What was paid for stays on the card while its receipt is read.
   const paidFor = read.job.status === "paid" && read.job.result === null ? decided.current : null;
   const whole = paidFor ? { ...read.job, result: paidFor } : read.job;
+  // A ruling can be in the open job before the list catches up. Keep all permissions on the original row.
+  const ruled = job.status === "in_review" && whole.id === job.id && whole.task === job.task &&
+    (whole.status === "paid" || whole.status === "refunded");
+  // The seller's row reads a turn-down as soon as it shows the buyer's reason (rt16-b bug 2).
+  const seen = ruled ? whole : disputedView(sellerTurnDownView(job, record, now), record, now);
+  // 0.1.22 K: a decision the wallet knows was not sent. The job says so, and where the job still allows it,
+  // its button opens it again with the same note and files.
+  const unsent = unsentDecision(record);
+  const offered = (decision: ReviewAction): boolean => decisionOffered(record, decision);
+  const tryAgain = unsent !== null && (
+    unsent.action === "dispute" ? seen.canDispute === true && offered("dispute")
+    : unsent.action === "change" ? job.canAskChanges && offered("change")
+    : unsent.action === "reject" ? job.canRefund && job.status === "delivered" && offered("reject")
+    : job.canApprove);
   // Different stale list snapshots can disagree with the same delivery. Only a
   // verified agreement or another delivery gives this row a new correction.
   const reread = useRef<string | null>(null);
@@ -953,7 +923,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
     (complete ? whole.refundUnread === true : job.canRefund || job.refundUnread === true);
   const recordNote =
     buying && (job.status === "waiting" || job.status === "working" || job.status === "changes_requested")
-      ? firstRecordSentence(job, "either")
+      ? firstRecordSentence(whole, "either")
       : null;
   /** Whether the open decision already has its words that were not sent (or a draft's). */
   const filled = useRef(false);
@@ -1094,6 +1064,8 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   // 0.1.23: a delivery nothing can be read for (never published, or not what was recorded) is turned down or sent
   // back without reading it, never paid (`decidedUnread`, `decisionReady`).
   const unread = decidedUnread(whole);
+  const readingDelivery = read.state === "reading" && buying && whole.status === "delivered" &&
+    whole.result === null && !whole.deliveryUnread && !whole.terms?.contest && !privateDelivery;
   const asksPublicNote = record?.notesNeedConsent === true;
   const ready = decisionReady({ decision, short, terms, currentQuoteId: record?.quote?.id, note, complete,
     shownHash: whole.result?.hash ?? null, unread, noteAgreed: publicNote || !asksPublicNote });
@@ -1153,7 +1125,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   const paying = paid !== null && paid.hash === job.result?.hash && job.canApprove && (action.busy || quote?.canPay !== true || quote.id === paid.quote);
   const payOffered = job.canApprove && plain && shown?.verified && !unverified && (paying || (!paymentBlocked &&
     (!record?.termsAvailable || record.quote?.canPay === true || checkingFiles)));
-  const payPlace = usePayMovement(row, open && !!payOffered);
+  const payPlace = useButtonMovement(row, open && !!payOffered, "[data-market-pay]");
   const guard = useCardGuard(movedAt, payPlace.moved);
   useEffect(() => {
     if (sent?.failure) { setPaid(null); setReservedHeight(undefined); return; }
@@ -1188,21 +1160,27 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
     // A refusal can arrive before the list changes. Refresh only the terms,
     // leaving a new payment to a fresh press.
     const refused = (error: unknown): never => {
-      if (!termsReading && error instanceof MarketError && ["NOT_ALLOWED", "PRICE_CHANGED", "NOT_ENOUGH_MONEY", "NETWORK"].includes(error.code)) retry();
+      if (error instanceof MarketError && (error.code === "NETWORK" ||
+          (!termsReading && ["NOT_ALLOWED", "PRICE_CHANGED", "NOT_ENOUGH_MONEY"].includes(error.code)))) retry();
       throw error;
     };
-    if (rating === null) return marketCall("jobs.approve", params).catch(refused);
     // The card shows these stars and their cost. If that quote ran out this instant, pay nothing and say so.
-    if (shownRating(stars, ratingOffered, job.id, quoteId, Date.now())?.id !== rating.id) {
+    if (rating !== null && shownRating(stars, ratingOffered, job.id, quoteId, Date.now())?.id !== rating.id) {
       setStars(null);
       throw new Error("The rating quote expired. Review the rating cost again, or choose No rating.");
     }
+    startPayment();
+    if (rating === null) return marketCall("jobs.approve", params).catch(refused);
     return ratingCall("jobs.approve", { ...params, rating: rating.score, ratingQuoteId: rating.id }).catch(refused);
   };
   // A private delivery is read with its own buttons on the job, never from the delivery store.
   // A delivery still read first (not fetched yet, or not reachable just now): looked for again at once.
   const waitsForDelivery = buying && (asking || turningDown) && whole.status === "delivered" && whole.result === null && !unread && !privateDelivery;
-  const lookAgain = (): void => { void action.run(() => marketCall("jobs.get", { jobId: job.id })); };
+  const { externalRequest, externalDelivery } = whole as JobView & { externalRequest?: string; externalDelivery?: string };
+  const lookAgain = (openSource?: string): void => {
+    const params = { jobId: job.id, ...(openSource && { openSource }) };
+    void action.run(() => marketCall("jobs.get", params));
+  };
   const confirm = (): void => {
     if (!decision || !terms || !ready) return;
     setResult("");
@@ -1269,11 +1247,14 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
       card?.removeEventListener("click", free);
     };
   }, [reservedHeight, decidingFrom, confirming, onScreen, answered, movedAt]);
-  const answer = !result ? "" : job.status === "paid" ? "Paid." : job.status === "refunded" ? "Refunded."
-    : job.status === "changes_requested" ? "Changes requested." : job.status === "in_review" ? "In review." : result;
+  const answer = !result ? "" : seen.status === "paid" ? "Paid." : seen.status === "refunded" ? "Refunded."
+    : seen.status === "changes_requested" ? "Changes requested." : seen.status === "in_review" ? "In review." : result;
 
   /** Why the last press here did not go through. The row says it in full, once. */
   const failure = sent?.failure;
+  // Only the wallet can settle a lost payment reply. Keep other refusals and unrelated read errors.
+  const paymentNetworkError = plain && action.errorScope !== null && action.code === "NETWORK";
+  const showError = !paymentNetworkError || (!termsReading && unsent?.action !== "approve" && !paymentSent);
   // The job itself says that it failed: opening it is the check, and its red label says enough. A job without a
   // confirmation keeps its warning until somebody asked for the check, so that nobody orders it twice.
   const failedForGood = statusTone(seen, now) === "bad";
@@ -1307,7 +1288,8 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
             usage={whole.modelUsage as import("react").ComponentProps<typeof JobMargin>["usage"]}
             credit={(whole as JobView & {settledSellerCredit?: JobView["price"] | null}).settledSellerCredit ?? null}/>}
           <Steps job={seen} now={now} />
-          <WholeJobNote state={read.state === "reading" && (waitForReceipt || paidFor || whole.contestEntries?.length) ? "whole" : read.state} onRetry={read.retry} />
+          {readingDelivery ? <p className="market-muted" role="status">Reading the delivery.</p> :
+          <WholeJobNote state={read.state === "reading" && (waitForReceipt || paidFor || whole.contestEntries?.length) ? "whole" : read.state} onRetry={read.retry} />}
           <p className="market-muted market-job-when">
             {!buying ? "Taken" : !publicationKnown(whole) || ["starting", "needs_approval", "failed", "declined", "refunded", "problem"].includes(whole.status)
               ? "Created" : request ? "Posted" : "Hired"} {timeAgo(jobStartedAt(whole), now)}
@@ -1319,6 +1301,10 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               <blockquote className="market-request">{shownWords(whole.request)}</blockquote>
             </>
           )}
+          {externalRequest && <p className="market-warn" role="status">
+            The job text is on the buyer’s own server. The buyer’s server will see your internet address.{" "}
+            <button type="button" className="market-link" disabled={action.busy} onClick={() => lookAgain(externalRequest)}>Open from the buyer’s server</button>
+          </p>}
           <JobPartiesView job={whole}/>
           {features.includes("private-job-inputs") && whole.task && <>
             <ExchangeThread job={whole} features={features} refresh={refresh}/>
@@ -1340,14 +1326,14 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               onWhole={() => loadText(readWholeDelivery(job.id, hash, replacement))} />
           )}
           {/* 0.1.23: a delivery that is there but cannot be read says why where it would be, never only its fingerprint. */}
-          {buying && whole.status === "delivered" && whole.result === null && !whole.terms?.contest &&
+          {!readingDelivery && (externalDelivery || (buying && whole.status === "delivered" && !whole.terms?.contest)) && whole.result === null &&
             <DeliveryUnread job={whole} privateDelivery={privateDelivery} onTryAgain={lookAgain} busy={action.busy} />}
           {buying && ("finalMissingFile" in whole && whole.finalMissingFile === true
             ? <p className="market-warn">{whole.deliveryRead?.autoTurnDown
               ? "Keep the app open. If the file is still missing, Market can turn this down in the last 3 hours. It cannot do so while closed."
               : "Decide before review ends. This delivery can be paid if you do nothing."}</p>
             : <DeliveryReadWarning job={whole} />)}
-          <TurnDownFacts job={buying ? seen : job} now={now} />
+          <TurnDownFacts job={buying || ruled ? seen : job} now={now} />
           {features.includes("worker-waiver-v1") && plain && !hasDisputeReceipt && !paused && !stale &&
             !record?.draft && seen.role === "working" && seen.canDispute && seen.turnDown?.disputable &&
             !seen.turnDown.disputed && <AcceptTurnDown heading={heading} key={scope + job.id + seen.turnDown.disputeEndsAt}
@@ -1399,7 +1385,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               : !(paused && !record?.termsAvailable) && <p className="market-muted" role="status">{decisionTermsWords(record, decision)}</p>)}
             {short !== null && <ReviewNeedsMoney short={short} refresh={() => { refresh(); retry(); }} />}
             {waitsForDelivery && <p className="market-muted" role="status">
-              {unreadWaitLines(whole, now).join(" ")} <button type="button" className="market-link" ref={focusOnLoss(heading)} disabled={action.busy} onClick={lookAgain}>Try again</button>
+              {unreadWaitLines(whole, now).join(" ")} <button type="button" className="market-link" ref={focusOnLoss(heading)} disabled={action.busy} onClick={() => lookAgain()}>Try again</button>
             </p>}
           </>}
           {noteError && <small role="alert">{noteError}</small>}
@@ -1412,7 +1398,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               onConfirm={confirm}
               onCancel={() => { setDisputing(false); action.clear(); }} />
           )}
-          <ActionError error={action.error} detail={action.detail} />
+          {showError && <ActionError error={action.error} detail={action.detail} />}
           {job.canApprove && plain && record?.quote?.canPay && <p>Put aside already: {reviewAmount(job.price)}. Network fee: {reviewAmount(record.quote.fee)}.</p>}
           {buying && decisionQuote && (decision === "change" || decision === "reject" || (plain && record?.quote?.canPay)) && <p>
             {decisionQuote.submissionBound ? `You decide about delivery ${decisionQuote.submissionCount} only.` : `You are reviewing delivery ${decisionQuote.submissionCount}.`}
@@ -1459,7 +1445,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
             )}
             {refundQuote !== null && plain && (
               // The dialog lives outside the disabled fieldset. Drop it if the job changes or is held for a fresh read.
-              <CancelJob heading={heading} key={JSON.stringify([held, job.task, job.status, job.price.mint, job.price.units ?? job.price.lamports, job.firstRecordCost?.lamports, refundQuote])}
+              <CancelJob heading={heading} key={JSON.stringify([held, job.task, job.status, job.price.mint, job.price.units ?? job.price.lamports, whole.firstRecordCost, whole.refund, refundQuote])}
                 job={whole} refundQuote={refundQuote} agentName={agentName} disabled={held || action.busy} onConfirm={refund} />
             )}
             {cancelUnread && plain && <>
@@ -1519,18 +1505,23 @@ export function PayoutReceipt({ payment }: {
 
 export function JobPartiesView({job}: {job: JobView & {parties?: import("../../../../vendor/agenc-wallet/business.js").JobParties}}) {
   const parties = job.parties;
-  if (!parties) return null;
+  // A hire names its seller before a claim. A claim's agent and its wallet are distinct.
+  const seller = job.kind === "hire" ? job.provider : null;
+  if (!parties && !seller) return null;
+  const registration = parties?.workerRegistration;
+  const sameSeller = job.kind === "hire" && (!seller || !registration || registration === seller);
   // Addresses wait behind Details (real test 4); when it was claimed stays in the open.
   return <>
-    {parties.claimedAt != null && <dl className="market-costs"><div><dt>Taken</dt><dd>{whenWords(parties.claimedAt)}</dd></div></dl>}
+    {parties?.claimedAt != null && <dl className="market-costs"><div><dt>Taken</dt><dd>{whenWords(parties.claimedAt)}</dd></div></dl>}
     <details className="market-details" data-market-job-parties="">
     <summary>Details</summary>
     <dl className="market-costs" style={{overflowWrap:"anywhere"}}>
-    <div><dt>Buyer's address</dt><dd>{parties.creatorWallet}{parties.creatorProfile === "https://explorer.solana.com/address/" + parties.creatorWallet && <p><a href={parties.creatorProfile} target="_blank" rel="noreferrer">Buyer account</a></p>}</dd></div>
-    {parties.workerRegistration && <div><dt>Worker registration</dt><dd>{parties.workerRegistration}
-      {parties.workerProfile === "https://agenc.ag/agents/" + parties.workerRegistration &&
-        <p><a href={parties.workerProfile} target="_blank" rel="noreferrer">Worker profile</a></p>}</dd></div>}
-    {parties.workerWallet && <div><dt>Worker's address</dt><dd>{parties.workerWallet}</dd></div>}
+    {parties && <div><dt>Buyer address</dt><dd>{parties.creatorWallet}{parties.creatorProfile === "https://explorer.solana.com/address/" + parties.creatorWallet && <p><a href={parties.creatorProfile} target="_blank" rel="noreferrer">Buyer account</a></p>}</dd></div>}
+    {seller && seller !== registration && <div><dt>Seller address</dt><dd>{seller}</dd></div>}
+    {registration && <div><dt>{sameSeller ? "Seller address" : "Worker address"}</dt><dd>{registration}
+      {parties?.workerProfile === "https://agenc.ag/agents/" + registration &&
+        <p><a href={parties.workerProfile} target="_blank" rel="noreferrer">{sameSeller ? "Seller profile" : "Worker profile"}</a></p>}</dd></div>}
+    {parties?.workerWallet && <div><dt>Payment goes to</dt><dd>{parties.workerWallet}</dd></div>}
   </dl>
   </details>
   </>;
@@ -1610,7 +1601,7 @@ export function MarketJobs({ selectedTask, data, role, onRole, focusJobId, onFoc
         </div>
       </div>
       <TransferOverview.Provider value={data.overview}>
-        {role === "working" && <MarketWorkerJobs initialTask={selectedTask} supported={data.overview.capabilities?.includes("chosen-work") === true} ownDelivery={(data.overview.capabilities as readonly string[] | undefined)?.includes("own-delivery-v2") === true} agents={data.overview.agents} working={data.working} buying={data.buying} refresh={refresh} />}
+        {role === "working" && <MarketWorkerJobs initialTask={selectedTask} supported={data.overview.capabilities?.includes("chosen-work") === true} ownDelivery={(data.overview.capabilities as readonly string[] | undefined)?.includes("own-delivery-v2") === true} agents={data.overview.agents} working={data.working} buying={data.buying} setups={data.workerSetup} refresh={refresh} />}
         {look ? <div id="jobs-list" role="tabpanel" aria-labelledby={`jobs-${role}`}>{list}</div> : list}
       </TransferOverview.Provider>
     </section>

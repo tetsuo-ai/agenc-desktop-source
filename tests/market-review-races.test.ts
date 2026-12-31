@@ -1060,3 +1060,53 @@ it("does not pay if the delivery changes while the display proof is being prepar
   await act(async () => { proof.resolve(new ArrayBuffer(32)); });
   expect(paid).toEqual([]);
 });
+
+it.each(["unsent", "unknown", "signed", "unread", "refused"])("uses only the current wallet record for a lost approval reply (%s)", async outcome => {
+  const { MarketJobs } = await import("../src/renderer/src/components/market/MarketJobs.js");
+  const job = { ...deliveredJob(), id: "payment-" + outcome };
+  const lost = "Market did not answer. Check Jobs or USDC credits on Home before trying again.";
+  const notSent = "The payment was not sent. Try again.";
+  const refused = "The balance is too low.";
+  const check = Promise.withResolvers<void>();
+  let asked = false;
+  dom.window.agenc = {
+    timeline: true,
+    marketCall: async (method: string) => {
+      if (method === "jobs.approve") {
+        asked = true;
+        return { ok: false, error: outcome === "refused" ? { code: "NOT_ENOUGH_MONEY", message: refused } : { code: "NETWORK", message: lost } };
+      }
+      if (method !== "jobs.reviewRecord") throw Error(method);
+      if (asked) await check.promise;
+      if (asked && outcome === "unread") return { ok: false, error: { code: "NETWORK", message: lost } };
+      const quote = { id: "pay", deliveryHash: job.result!.hash, submissionCount: 1, actions: ["reject"], fee: job.price, canPay: true };
+      // The previous attempt never left. Its answer cannot describe a second press.
+      const publication = { action: "approve", confirmed: false, hashes: [],
+        ...(!asked || outcome === "unsent" || outcome === "refused" ? { notSent: true } : outcome === "signed" ? { signature: "Sig123" } : {}) };
+      return { ok: true, result: { quote, termsAvailable: true, entries: [], historyAvailable: true, publication } };
+    },
+  };
+  await act(async () => root.render(createElement(MarketJobs, {
+    data: { overview: { agents: [] }, buying: [job], working: [] } as never,
+    role: "buying", onRole() {}, focusJobId: null, onFocused() {}, onFindSomeone() {}, refresh() {},
+  })));
+  const body = dom.document.body;
+  expect(body.textContent).toContain(notSent);
+  await advance(1000);
+  await act(async () => { dom.document.querySelectorAll("button").find(b => b.textContent.startsWith("Approve and pay"))!.dispatchEvent(new MiniEvent("click")); });
+  expect(asked).toBe(true);
+  expect.soft(body.textContent).not.toContain(notSent);
+  expect.soft(body.textContent).not.toContain(lost);
+  await act(async () => check.resolve());
+  if (outcome === "refused") expect(body.textContent).toContain(refused);
+  else if (outcome === "unsent") {
+    expect(body.textContent).toContain(notSent);
+    expect(body.textContent).not.toContain(lost);
+  } else {
+    expect(body.textContent).not.toContain(notSent);
+    if (outcome === "signed") {
+      expect(body.textContent).toContain("Waiting for the network to confirm · Sig123");
+      expect(body.textContent).not.toContain(lost);
+    } else expect(body.textContent).toContain(lost);
+  }
+});

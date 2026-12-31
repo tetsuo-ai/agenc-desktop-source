@@ -876,3 +876,14 @@ it.each([true, false])("stops a deletion if the device is removed during consent
   expect(f.write).not.toHaveBeenCalled();
   expect(f.vault.exists()).toBe(true);
 });
+
+it("flags only a different code for this account, without publishing or revealing either code", async () => {
+  const old = { ...mine, code: "s".repeat(43) };
+  const f = fixture([agent("Pine", old), agent("Ash", { ...other, code: old.code }), agent("Elm", mine)]);
+  await f.host.resume();
+  const view = await f.listing.read();
+  expect(view.pages.filter(p => p.oldCode).map(p => p.label)).toEqual(["Pine"]);
+  for (const code of [mine.code, old.code]) expect(JSON.stringify(view)).not.toContain(code);
+  expect(f.calls).not.toContain("agents.setContact");
+  expect(native.question).not.toHaveBeenCalled();
+});

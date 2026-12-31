@@ -18,7 +18,7 @@ import { sendingWords } from "./takeWords.js";
  * is behind "More", and most people never need it.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ActivityView,
   AgentView,
@@ -31,7 +31,7 @@ import { isOutsideAgentScope, receiptAmount, usdcUnits, validListingPeriod } fro
 import { UNREAD_BALANCE, balancesBusy, balanceUnread, dayText, dollarsText, marketBalanceTotal, marketCall, marketDollars, marketMessage, openTakeJobsSettings, parseDollars, serviceWords, timeAgo, type MarketData } from "../../market.js";
 import { CurrencyChoice, UsdcInput, useNewPrice } from "./CurrencyChoice.js";
 import { exactAmount, formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
-import { ActionError, CopyButton, DollarInput, MarketSelect, Sheet, isZero, plainDollars, useAction, useFocusBack, MarketStatus, focusOnLoss } from "./parts.js";
+import { ActionError, CopyButton, DollarInput, MarketSelect, Sheet, isZero, plainDollars, useAction, useRefusalOf, useFocusBack, MarketStatus, focusOnLoss } from "./parts.js";
 import { useOfferEditQuote } from "./offerEditQuote.js";
 import { QrCode } from "./QrCode.js";
 import { AgencLogo } from "../AgencLogo.js";
@@ -40,7 +40,8 @@ import { ConnectChoices, ConnectionSetting, connectionFor, outsideWhere, useMark
 import { RestoreBackup } from "./RestoreBackup.js";
 import { RoomPeer } from "./RoomPeer.js";
 import { SellerTermsEditor, useSellerTerms } from "./SellerTermsEditor.js";
-import { SellerReviewCard, useSellerReview, type ReviewSeller } from "./SellerQuote.js";
+import { NEW_OFFER, SellerReviewCard, useSellerReview, type ReviewSeller } from "./SellerQuote.js";
+import { OfferRenewal } from "./OfferRenewal.js";
 import { setEarning, waitsForFundingApproval, offerStatusLine, useFundingTotal } from "../../market.js";
 
 /** A project the person works in: its folder and the name the sidebar shows for it. */
@@ -915,11 +916,14 @@ function olderLimits(agent: AgentView): string | null {
 const MAX_OFFERS = 10;
 
 type Run = (work: () => Promise<unknown>) => Promise<boolean>;
+type OfferFailure = { readonly error: string | null; readonly detail: string | null; readonly code: string | null; readonly clear: () => void };
 
 /** One service the agent offers: what it says, its price, and whether it is on offer. */
-function OfferSetting({ heading, agentId, offer, wordsCost, fundingTotal, disabled, run, review, earnsOn, earnsBlocked, failure, modelLine = null }: {
+function OfferSetting({ heading, agentId, agentName, refresh, offer, wordsCost, fundingTotal, disabled, run, review, earnsOn, earnsBlocked, failure, modelLine = null }: {
   readonly heading: React.RefObject<HTMLElement | null>;
   readonly agentId: string;
+  readonly agentName: string;
+  readonly refresh: () => void;
   readonly offer: OfferView;
   /** Which AI model its paid jobs run on, or what to fix for them (`usePaidJobModel`). */
   readonly modelLine?: string | null;
@@ -932,7 +936,7 @@ function OfferSetting({ heading, agentId, offer, wordsCost, fundingTotal, disabl
   readonly run: Run;
   readonly earnsOn: boolean;
   readonly earnsBlocked: string | null;
-  readonly failure: { error: string | null; detail: string | null; code: string | null } | null;
+  readonly failure: OfferFailure | null;
 }) {
   const [summary, setSummary] = useState(offer.summary);
   const [editedPrice, setPrice] = useState<string | null>(null);
@@ -940,6 +944,7 @@ function OfferSetting({ heading, agentId, offer, wordsCost, fundingTotal, disabl
   const originalPrice = usdc ? editableUsdc(offer.price) : offer.price.usdCents === null ? "" : dollarsText(offer.price.usdCents);
   const price = editedPrice ?? originalPrice;
   const editor = useSellerTerms(offer);
+  useRefusalOf(failure, JSON.stringify([summary, editor.terms]));
   const priceCents = usdc ? null : parseDollars(price);
   const amount = usdc ? parseUsdc(price) : editor.native ? { lamports: editor.native } :
     editedPrice === null && /^[1-9][0-9]*$/.test(offer.price.lamports) ? { lamports: offer.price.lamports } : priceCents ? { usdCents: priceCents } : null;
@@ -959,6 +964,7 @@ function OfferSetting({ heading, agentId, offer, wordsCost, fundingTotal, disabl
       <div>
         <span>{offer.name}</span>
         <small>{offerStatusLine(offer, fundingTotal)}</small>
+        {earnsOn && <OfferRenewal agentId={agentId} agentName={agentName} offer={offer} now={Date.now()} refresh={refresh} disabled={disabled} />}
         {modelLine !== null && offer.wanted && <small className="market-offer-model">{modelLine}</small>}
         {wordsPrice !== null && (
           <small className="market-words-cost">Saving new words costs {wordsPrice} for the marketplace&apos;s safety check, and that does not come back.</small>
@@ -992,14 +998,15 @@ function OfferSetting({ heading, agentId, offer, wordsCost, fundingTotal, disabl
             {resumeProblem && <p className="market-warn">{resumeProblem}</p>}
           </div>
         )}
-        {failure && <ActionError {...failure} />}
+        {failure && <ActionError error={failure.error} detail={failure.detail} code={failure.code} />}
       </div>
     </div>
   );
 }
 
 /** Offer a new service: a name, a sentence and a price. */
-function NewOfferSetting({ heading, usdcEnabled, needsUsdc, agentId, first, earning, offerCost, disabled, review }: {
+function NewOfferSetting({ heading, usdcEnabled, needsUsdc, agentId, first, earning, offerCost, disabled, review, failure }: {
+  readonly failure: OfferFailure | null;
   readonly heading: React.RefObject<HTMLElement | null>;
   readonly agentId:string;
   readonly review: ReviewSeller;
@@ -1017,6 +1024,7 @@ function NewOfferSetting({ heading, usdcEnabled, needsUsdc, agentId, first, earn
   const price = useNewPrice(usdcEnabled, dollarsText(50));
   const { usdc, value, edit } = price;
   const editor = useSellerTerms(undefined, usdc);
+  useRefusalOf(failure, JSON.stringify([name, summary, editor.terms]));
   const priceCents = usdc ? null : parseDollars(value);
   const amount = usdc ? usdcEnabled && parseUsdc(value) : editor.native ? { lamports: editor.native } : priceCents ? { usdCents: priceCents } : null;
   const offer = (): void => {
@@ -1055,6 +1063,7 @@ function NewOfferSetting({ heading, usdcEnabled, needsUsdc, agentId, first, earn
           disabled={disabled || name.trim().length === 0 || summary.trim().length === 0 || !amount || !!editor.problem} onClick={offer}>
           Offer it
         </button>
+        {failure && <ActionError error={failure.error} detail={failure.detail} code={failure.code} />}
       </div>
     </div>
   );
@@ -1177,6 +1186,9 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
   const fundingTotal = useFundingTotal(agent);
   const seller = useSellerReview(agent.id, action.run);
   const reviewing = action.busy || seller.review !== null;
+  // The question about a service stands where it was asked for, not at the top of a long section.
+  const about = more && seller.review && "offer" in seller.review.action ? seller.review.action.offerId ?? NEW_OFFER : null;
+  const question = <SellerReviewCard origin={heading} flow={seller} agentName={agent.name} disabled={action.busy} />;
   const panelId = useId();
 
   const giving = transferAmount(usdc, give);
@@ -1192,7 +1204,8 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
   const limited = earningNote(earning, practice, practiceAvailable, earningState);
   // A switch that is already on can always be switched off.
   const cannotEarn = earning === "off" && !agent.earn.enabled;
-  const serviceError = offers.some(offer => offer.id === action.errorScope);
+  const canOffer = !agent.earn.retired && earning !== "off" && offers.filter((offer) => offer.wanted).length < MAX_OFFERS;
+  const serviceError = action.errorScope === NEW_OFFER ? canOffer : offers.some(offer => offer.id === action.errorScope);
   const older = olderLimits(agent);
   const listed = (BUDGET_CHOICES as readonly number[]).includes(agent.budgetCents);
   // Where this agent is the one that pays: one project's chats, or every
@@ -1312,8 +1325,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
           </button>
         </div>
       </div>
-      <SellerReviewCard origin={heading} flow={seller} agentName={agent.name} disabled={action.busy} />
-      {!more && <ActionError error={action.error} detail={action.detail} code={action.code} />}
+      {about === null && question}
       {otherBudget && (
         <div className="market-agent-panel">
           <div className="market-setting">
@@ -1405,13 +1417,16 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
           {!retired && earning !== "off" && <JobExtras agentId={agent.id} disabled={action.busy} />}
           {timelineEnabled() && !retired && earning !== "off" && <JobWorkerSetting agentId={agent.id} disabled={action.busy} />}
           {!retired && offers.map((offer) => (
-            <OfferSetting heading={heading} key={JSON.stringify([offer.id, offer.price.mint, offer.price.lamports, offer.summary, offer.terms])} agentId={agent.id} offer={offer} wordsCost={marketDollars(agent.earn.wordsCost)}
-              fundingTotal={fundingTotal} disabled={reviewing} run={action.run} review={seller.start} modelLine={paidModel}
-              earnsOn={agent.earn.enabled} earnsBlocked={cannotEarn ? limited ?? "Taking paid jobs is off." : null}
-              failure={action.errorScope === offer.id ? action : null} />
+            <Fragment key={JSON.stringify([offer.id, offer.price.mint, offer.price.lamports, offer.summary, offer.terms])}>
+              <OfferSetting heading={heading} agentId={agent.id} offer={offer} wordsCost={marketDollars(agent.earn.wordsCost)}
+                agentName={agent.name} refresh={refresh} fundingTotal={fundingTotal} disabled={reviewing} run={action.run} review={seller.start} modelLine={paidModel}
+                earnsOn={agent.earn.enabled} earnsBlocked={cannotEarn ? limited ?? "Taking paid jobs is off." : null}
+                failure={action.errorScope === offer.id ? action : null} />
+              {about === offer.id && question}
+            </Fragment>
           ))}
-          {!retired && earning !== "off" && offers.filter((offer) => offer.wanted).length < MAX_OFFERS && (
-            <NewOfferSetting heading={heading} usdcEnabled={data.overview.usdcEnabled} agentId={agent.id}
+          {canOffer && (
+            <NewOfferSetting failure={action.errorScope === NEW_OFFER ? action : null} heading={heading} usdcEnabled={data.overview.usdcEnabled} agentId={agent.id}
               needsUsdc={usdcUnits(data.overview.main.usdcBalance) === 0n && usdcUnits(agent.usdcBalance) === 0n}
               review={seller.start}
               first={offers.length === 0}
@@ -1420,6 +1435,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
               disabled={reviewing}
             />
           )}
+          {about === NEW_OFFER && question}
           <StopEarningSetting heading={heading} agent={agent} disabled={action.busy} run={action.run} />
           {!serviceError && <ActionError error={action.error} detail={action.detail} code={action.code} />}
         </div>

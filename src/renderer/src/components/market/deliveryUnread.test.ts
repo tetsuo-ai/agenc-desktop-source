@@ -5,10 +5,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { decidedUnread, deliveryReadWarning } from "../../../../shared/deliveryUnread.js";
+import { decidedUnread, deliveryReadWarning, unreadChatWords } from "../../../../shared/deliveryUnread.js";
 import { DELIVERY_UNREAD_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { approveBlocked } from "./approveBlocked.js";
-import { DeliveryReadWarning, deliveryUnreadLines, unreadWaitLines } from "./DeliveryUnread.js";
+import { DeliveryReadWarning, DeliveryUnread, deliveryUnreadLines, unreadWaitLines } from "./DeliveryUnread.js";
 
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
 const job = { canAskChanges: true, canRefund: true, autoApproveAt: NOW + 15 * 3_600_000 } as const;
@@ -101,4 +101,18 @@ it("explains why a provider file is too large and still allows a decision", () =
     "If nobody reviews it, it is paid in 15 hours.",
   ]);
   expect(decidedUnread(large)).toBe(true);
+});
+
+it("offers one press for an outside file, keeps the clock and gives a chat the same warning", () => {
+  const outside = { ...job, role: "buying", status: "delivered", result: null,
+    deliveryUnread: "external", externalDelivery: "a".repeat(64) } as unknown as JobView;
+  const html = renderToStaticMarkup(createElement(DeliveryUnread, { job: outside, onTryAgain: () => { throw Error("automatic read"); } }));
+  expect(html).toContain("will see your internet address");
+  expect(html.match(/<button/g)).toHaveLength(1);
+  expect(html).toContain("Open from");
+  expect(html).not.toContain("href=");
+  expect(html).toContain("If nobody reviews it");
+  expect(html).not.toMatch(/missing|Nothing can be read/);
+  expect(decidedUnread(outside)).toBe(true);
+  expect(unreadChatWords(["draft_rejection"], "external")).toContain("will see your internet address");
 });

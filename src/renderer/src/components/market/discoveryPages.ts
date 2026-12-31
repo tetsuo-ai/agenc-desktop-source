@@ -3,11 +3,27 @@ import { MarketError, marketCall } from "../../market.js";
 import type { ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 
 export const SERVICES_PAGE = 50;
+/** A snapshot can check the seller behind an open service without refreshing the list. */
+export type CatalogPage = DiscoveryPage & { recordCursor?: string; proving?: boolean };
+type CatalogQuery = DiscoveryQuery & { recordCursor?: string; orderCursor?: string; proveListing?: string };
 type Read = (params: DiscoveryQuery) => Promise<DiscoveryPage>;
 
 /** The seller's record, as a whole. */
 const recordOf = ({ record, offeredBy, rating, ratingCount, jobsDone, paid, paidUsdc, buyers }: ServiceView) =>
   ({ record, offeredBy, rating, ratingCount, jobsDone, paid, paidUsdc, buyers });
+/** Fill records alone. A local check can never change a quote, the terms or a row's position. */
+export function fillRecords(shown: ServiceView[], fresh: readonly ServiceView[], waiting: ReadonlySet<string>) {
+  const byId = new Map(fresh.map(row => [row.listing, row]));
+  const filled = shown.map(row => {
+    const next = byId.get(row.listing);
+    if (!next || next.provider !== row.provider || next.specHashHex !== row.specHashHex
+      || next.record === "loading" || !waiting.has(row.listing)
+      || (row.record === "ready" && next.record !== "ready")) return row;
+    return { ...row, ...recordOf(next) };
+  });
+  return filled.some((row, i) => row !== shown[i]) ? filled : shown;
+}
+
 /** What the provider wrote about the service, as a whole. */
 const wordsOf = ({ details, summary, description, tags, inputs, outputs, terms, supplier }: ServiceView & { readonly supplier?: unknown }) =>
   ({ details, summary, description, tags, inputs, outputs, terms, supplier });
@@ -67,15 +83,17 @@ export async function readServicePage(params: DiscoveryQuery, current: () => boo
 }
 
 /** Refresh page one first, then use its snapshot for the rest. One outstanding page per search. */
-export async function readServiceWindow(query: DiscoveryQuery, rows: number, current: () => boolean, read?: Read) {
+export async function readServiceWindow(query: CatalogQuery, rows: number, current: () => boolean, read?: Read): Promise<CatalogPage> {
   const first = await readServicePage({ ...query, limit: SERVICES_PAGE }, current, read);
   const services = [...first.services];
   const seen = new Set(services.map(row => row.listing));
+  let proving = !!(first as CatalogPage).proving;
   let pending = !!first.pending;
   let recordsUnavailable = !!first.recordsUnavailable;
   while (services.length < Math.min(first.total, rows)) {
     if (!first.cursor) throw new MarketError("NOT_AVAILABLE", DISCOVERY_UPDATE);
-    const page = await readServicePage({ ...query, limit: SERVICES_PAGE, offset: services.length, cursor: first.cursor }, current, read);
+    const page = await readServicePage({ ...query, ...(query.recordCursor && { recordCursor: first.cursor }),
+      limit: SERVICES_PAGE, offset: services.length, cursor: first.cursor }, current, read);
     if (page.services.length === 0 || page.cursor !== first.cursor || page.total !== first.total) {
       throw new MarketError("BAD_REQUEST", "The results changed. Search again.");
     }
@@ -83,9 +101,10 @@ export async function readServiceWindow(query: DiscoveryQuery, rows: number, cur
       if (seen.has(row.listing)) throw new MarketError("BAD_REQUEST", "The results changed. Search again.");
       seen.add(row.listing);
     }
+    proving ||= !!(page as CatalogPage).proving;
     pending ||= !!page.pending;
     recordsUnavailable ||= !!page.recordsUnavailable;
     services.push(...page.services);
   }
-  return { ...first, services, pending, recordsUnavailable };
+  return { ...first, services, pending, recordsUnavailable, ...(proving && { proving }) };
 }

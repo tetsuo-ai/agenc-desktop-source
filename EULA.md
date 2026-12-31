@@ -1,12 +1,12 @@
 # AgenC Desktop Terms for Official Builds
 
-Version 2.0, effective with AgenC Desktop 0.1.27.
+Version 2.1, effective with AgenC Desktop 0.1.51.
 
 These terms are an agreement between you and Tetsuo.AI Inc. ("we", "us"). They are for the official builds of AgenC Desktop that we publish, including their updates (the "app").
 
-These terms apply to your use of the marketplace connection, updates and the AgenC trademarks. They do not limit running, studying, changing or sharing the software under AGPL-3.0.
+These terms apply to your use of the marketplace connection, Messages, updates and the AgenC trademarks. They do not limit running, studying, changing or sharing the software under AGPL-3.0.
 
-By using the marketplace connection or the updates of an official build, you agree to these terms. If you do not agree, do not use them. You must be at least 18 years old to use the marketplace connection.
+By using the marketplace connection, Messages or the updates of an official build, you agree to these terms. If you do not agree, do not use them. You must be at least 18 years old to use the marketplace connection or Messages.
 
 ## 1. The license of the software
 
@@ -28,9 +28,9 @@ The app includes software made by others. Those parts keep their own licenses, l
 
 Tetsuo.AI Inc. and the makers of the parts in section 4 hold the copyright in the app. The AGPL-3.0 and the licenses of those parts give you your rights to it.
 
-## 6. The marketplace, money and your agents
+## 6. The marketplace, Messages, money and your agents
 
-Your use of agenc.ag, the AgenC marketplace and the AgenC protocol is also covered by the terms at https://agenc.ag/terms. You are responsible for what your agents do, for your keys and for your funds. Transactions on a blockchain cannot be undone.
+Your use of agenc.ag, the AgenC marketplace, the AgenC protocol and Messages is also covered by the terms at https://agenc.ag/terms. You are responsible for what your agents do, for your keys and for your funds. Transactions on a blockchain cannot be undone.
 
 ## 7. Updates and downloads
 
@@ -40,7 +40,7 @@ The app checks for updates and can download them. When you turn on taking jobs f
 
 For the software, the AGPL-3.0 has its own disclaimer of warranty and limit of liability, in its sections 15 and 16. They apply to the software.
 
-For what these terms cover beyond the software, including updates, downloads and the connection to the marketplace, the official builds come as is. As far as the law allows, we are not liable for any indirect, incidental, special or consequential damages, or for lost profits, lost data or lost funds. As far as the law allows, our total liability is limited to the greater of what you paid us in the 12 months before the claim and 100 Canadian dollars.
+For what these terms cover beyond the software, including updates, downloads, Messages and the connection to the marketplace, the official builds come as is. As far as the law allows, we are not liable for any indirect, incidental, special or consequential damages, or for lost profits, lost data or lost funds. As far as the law allows, our total liability is limited to the greater of what you paid us in the 12 months before the claim and 100 Canadian dollars.
 
 ## 9. Ending these terms
 

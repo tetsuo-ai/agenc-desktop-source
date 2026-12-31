@@ -12,6 +12,7 @@ section.market-supplier-settings > h4 { margin: 0; }
 .market-seller-editor label { display: grid; gap: .25rem; min-width: 0; }
 .market-seller-editor .market-text { width: 100%; min-width: 0; }
 .market-seller-details dd { overflow-wrap: anywhere; }
-.market-seller-review { max-width: 100%; }
+/* It comes into view where it was asked for, clear of the bar that stays at the top. */
+.market-seller-review { max-width: 100%; scroll-margin: 64px 0 16px; }
 
 .market-toast:has(.market-seller-details) { max-height: calc(100vh - 80px); overflow-y: auto; }

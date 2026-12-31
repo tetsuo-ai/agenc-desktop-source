@@ -95,20 +95,37 @@ it("marks a send that lasts with a clock and a sent line with one check, in the 
       chat.lines.at(-1).state = "sent";
       await change();
       out.behind.still = place() === behind;
-      // Without a connection the words say where it is. They fit into a very short line, and nothing moves when they go.
+      // Compare three queued lines with an equally short line that never waited.
+      document.documentElement.classList.add("tl-motion");
       online = false;
-      line(true, "queued");
-      chat.lines.at(-1).text = "ok";
-      await change();
+      for (const state of ["sent", "queued", "queued", "queued"]) {
+        line(true, state);
+        chat.lines.at(-1).text = "ok";
+      }
+      await change(400);
+      const bubbles = [...lines.querySelectorAll(".bubble")].slice(-4);
+      const widths = () => bubbles.map(b => b.getBoundingClientRect().width);
+      const [natural, wide] = widths();
+      const bottom = () => bubbles.at(-1).getBoundingClientRect().bottom;
+      const end = bottom();
       const waiting = place(), clock = last(".mark svg");
       out.queued = { marks: marks(), words: words() };
       online = true;
       await change();
       const between = place() === waiting && last(".mark svg") === clock;
-      chat.lines.at(-1).state = "sent";
+      for (const item of chat.lines.slice(-3)) item.state = "sent";
       await change();
       out.queued.still = between && place() === waiting;
+      const seen = [];
+      for (let start = performance.now(); performance.now() - start < 500;) {
+        await new Promise(requestAnimationFrame);
+        seen.push([widths().at(-1), bottom()]);
+      }
+      out.queued.settled = widths().every(width => width === natural) &&
+        seen.some(([width]) => width > natural + 1 && width < wide - 1) &&
+        seen.every(([, y]) => Math.abs(y - end) < 1);
       out.queued.then = words() + marks();
+      document.documentElement.classList.remove("tl-motion");
       for (const state of ["unsure", "failed"]) { line(true, state); await change(); out[state] = words() + " " + marks(); }
       const mark = () => !!q(".contact .badge");
       const incoming = async () => { line(false, "received"); chat.unread++; chat.readThrough = chat.lines.at(-1).id; await change(); };
@@ -131,7 +148,7 @@ it("marks a send that lasts with a clock and a sent line with one check, in the 
     sending: { atOnce: "", words: "", said: "Not sent yet", late: "waiting", still: true },
     sent: { marks: "sent", words: "", said: "Sent", still: true },
     behind: { atOnce: "", words: "", said: "Not sent yet", late: "waiting", still: true },
-    queued: { marks: "waiting", words: "Queued on this device", still: true, then: "sent" },
+    queued: { marks: "waiting", words: "Queued on this device", still: true, settled: true, then: "sent" },
     unsure: "Unconfirmed alert",
     failed: "Failed alert",
     unread: { reading: false, read: true, above: true, back: false },
@@ -349,3 +366,103 @@ it("takes a letter typed after a click among the lines, without a frame around t
     keyboard: { frame: true, space: false, letter: true },
   });
 }, 30_000);
+
+it("leaves the conversation frame for keyboard entry after Escape from Details", async () => {
+  const result = await measureInLook(String.raw`
+    window.measure = async () => {
+      document.body.innerHTML = "<main></main>";
+      const chat = { chat: 1, account: "peer", name: "lena", unread: 0, waiting: 0, verified: true, safety: "123",
+        request: true, changed: false, stopped: "", checkingDevice: false, readThrough: null, lines: [] };
+      let update;
+      window.messages = {
+        subscribe(f) { update = f; },
+        async request() { return structuredClone({ ok: true, inbox: { state: "open", account: "me", online: true,
+          history: "forever", current: chat, contacts: [chat], restored: false } }); }
+      };
+      await import("./src/renderer/src/messages/index.ts");
+      const check = async () => {
+        await new Promise(done => setTimeout(done, 100));
+        document.querySelector(".details-trigger").click();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+        const lines = document.querySelector(".lines");
+        const frame = () => document.activeElement === lines && getComputedStyle(lines).outlineStyle;
+        const returned = frame();
+        document.querySelector(".details-trigger").focus();
+        lines.focus({ focusVisible: true });
+        return [returned, frame()];
+      };
+      const request = await check();
+      chat.request = false;
+      chat.stopped = "Paused";
+      update("changed");
+      return [request, await check()];
+    };
+  `, { chat: "" }, { focused: true });
+  expect(result.chat).toEqual([["none", "solid"], ["none", "solid"]]);
+}, 30_000);
+
+it("keeps both centered forms in place when an error appears", async () => {
+  const result = await measureInLook(String.raw`
+    window.measure = async () => {
+      document.body.innerHTML = "<main></main>";
+      let registered = false;
+      window.messages = {
+        subscribe() {},
+        async request(req) {
+          if (req.action === "start") return { ok:true, inbox:{ state:"locked", mode:"new" } };
+          if (req.action === "signup" && registered) return { ok:true, inbox:{ state:"open", account:"me",
+            history:"forever", current:null, online:true, contacts:[], restored:false } };
+          registered = true;
+          return { ok:false, error:req.action === "signup" ? "Choose another name." :
+            "No account found with that name or ID, or this person accepts messages only from contacts. Check the spelling." };
+        }
+      };
+      await import("./src/renderer/src/messages/index.ts");
+      const wait = () => new Promise(done => setTimeout(done, 350));
+      await wait();
+      const submit = () => document.querySelector(".setup-submit .accent").click();
+      const next = () => document.querySelector(".setup-controls").nextElementSibling;
+      const button = () => document.querySelector(".setup-submit").getBoundingClientRect().bottom;
+      const measure = async () => {
+        const input = document.querySelector(".setup-field input");
+        // No empty place waits under the button for words that may never come.
+        const close = !next() || next().getBoundingClientRect().top - button() < 40;
+        input.value = "river";
+        input.dispatchEvent(new Event("input"));
+        const top = input.getBoundingClientRect().top;
+        submit();
+        await wait();
+        const error = document.querySelector(".error");
+        return close && input.isConnected && !!error.textContent &&
+          Math.abs(input.getBoundingClientRect().top - top) < 1 &&
+          (!next() || next().getBoundingClientRect().top >= error.getBoundingClientRect().bottom);
+      };
+      const signup = await measure();
+      submit();
+      await wait();
+      return [signup, await measure()];
+    };
+  `, { dark: "theme-dark tl-look" }, { focused:true });
+  expect(result.dark).toEqual([true,true]);
+}, 20_000);
+
+it("keeps the light signup title and first field at their original positions with Terms above the buttons", async () => {
+  const result = await measureInLook(String.raw`
+    window.measure = async () => {
+      document.documentElement.dataset.messagesTheme = "light:original:look:flat";
+      const strip = document.createElement("div");
+      strip.id = "window-strip";
+      document.body.replaceChildren(strip, document.createElement("main"));
+      window.messages = { subscribe() {}, async request() { return { ok:true, inbox:{ state:"locked", mode:"new" } }; } };
+      await import("./src/renderer/src/messages/index.ts");
+      await new Promise(done => requestAnimationFrame(done));
+      await document.fonts.ready;
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const terms = document.querySelector('a[href="https://agenc.ag/terms"]');
+      const buttons = box(".setup-submit button");
+      return [innerWidth, innerHeight, box("h1").top, box(".setup-field input").top,
+        terms?.textContent, terms?.getBoundingClientRect().bottom <= buttons.top, buttons.bottom < innerHeight];
+    };
+  `, { light: "tl-look" }, { widths: [760], height: 600 });
+  expect(result["light 760"]).toEqual([760, 600, 112, 158, "Terms", true, true]);
+}, 20_000);

@@ -727,12 +727,39 @@ describe("a balance Market could not read", () => {
 });
 
 describe("a service's line in Hire after the person's own job", () => {
+  it("holds the next row and the request field still as the seller record fills in and changes", async () => {
+    const result = await runPage("seller-record-size", String.raw`
+      import { ServiceMeta, ProviderFacts } from "./src/renderer/src/components/market/ServiceDetails.tsx";
+      const root = mount(null);
+      const positions = (width, jobs) => {
+        const row = { ...service("Writing"), record: jobs == null ? "loading" : "ready",
+          paid: usd(0), buyers: 0, deliverySecs: 3600, offeredBy: jobs == null ? null : {
+            since: 1780000000000, jobsDone: jobs, buyers: 32, paid: usd(12345678), deposit: usd(100),
+            turnedDown: 0, disputesLost: null, otherServices: [{ listing: "b", name: "Another writing service" }],
+          } };
+        const el = React.createElement;
+        flushSync(() => root.render(el("div", { style: { width, containerType: "inline-size" } },
+          el(ServiceMeta, { service: row }),
+          el("div", { className: "market-hire-form" }, el(ProviderFacts, { service: row, onListing() {} }),
+            el("textarea", { id: "request" })),
+          el("div", { id: "next" }, "Another service"))));
+        return ["next", "request"].map(id => document.getElementById(id).getBoundingClientRect().top);
+      };
+      window.__RESULT = Promise.resolve({ sizes: [340, 800].map(w => [null, 48, 1].map(n => positions(w, n))) });
+    `);
+    expect(result.error).toBeUndefined();
+    for (const [loading, quick, proved] of result.sizes as number[][][]) {
+      expect(quick).toEqual(loading);
+      expect(proved).toEqual(loading);
+    }
+  }, 60_000);
+
   it("says the job was paid and rated once the wallet does, read again where the row stands", async () => {
     const result = await runPage("record-after-job", RECORD_AFTER_OWN_JOB);
     expect(result.error).toBeUndefined();
-    expect(result.before).toBe("Not rated yet · No paid jobs yet · delivers within an hour");
+    expect(result.before).toBe("Not rated yet · No paid jobs yet · delivers within 1 hour");
     expect(result.findsBefore).toBe(1);
-    expect(result.after).toBe("★ 5.0 from 1 rating · 1 buyer paid $0.20 · delivers within an hour");
+    expect(result.after).toBe("★ 5.0 from 1 rating · 1 paid job · 1 buyer paid $0.20 · delivers within 1 hour");
     // In place: the list never went back to its loading rows.
     expect(result.skeleton).toBe(false);
     expect(result.findsAfter).toBe(2);
@@ -839,3 +866,88 @@ it("reviews expired and underfunded seller quotes again and submits the approved
     offer: { name: "Notes", summary: "An edit", price: { lamports: "2000001" }, enableEarns: true, setupId: expect.stringMatching(/^[0-9a-f-]{36}$/) } }]]);
   expect(result).toMatchObject({ completed: 1, closed: true });
 }, 60000);
+
+it("keeps both notification buttons in place when Sent appears and goes", async () => {
+  const result = await runPage("notification-positions", String.raw`
+    import { MarketPane } from "./src/renderer/src/components/market/MarketPane.tsx";
+    import { keepMarketPlace, keepMarketNotice } from "./src/renderer/src/components/market/openJobsMemory.ts";
+    import { SENT } from "./src/renderer/src/marketSubmissions.ts";
+    keepMarketPlace({ place: "notifications", role: "buying" });
+    const jobs = ["Moon", "Sun"].map(title => ({ id: title, role: "buying", kind: "hire", title, agentId: "",
+      price: usd(10), status: "delivered", statusText: "Delivered.", canApprove: true, autoApproveAt: null,
+      createdAt: Date.now(), updatedAt: Date.now(), result: null, request: title, acceptance: [] }));
+    window.agenc = {
+      marketState: async () => ({ status: "ready", network: "sandbox", message: null }),
+      onMarketState: () => () => {}, onMarketEvent: () => () => {}, marketOfferAsks: async () => [],
+      marketCall: async (method, params) => ({ ok: true, result: ({
+        overview: { network: "sandbox", capabilities: [], agents: [], held: usd(0), solUsd: 100, offline: false,
+          main: { address: "buyer", balance: usd(5000), balanceKnown: true, spent: usd(0) }, backup: { at: 1, upToDate: true } },
+        "approvals.page": { entries: [] }, "jobs.list": { jobs: params?.role === "buying" ? jobs : [] },
+        "activity.list": { activity: [] }, "market.find": { services: [], total: 0, fee: null },
+      })[method] ?? null }),
+    };
+    window.__RESULT = (async () => {
+      mount(<MarketPane/>);
+      await settle(1000);
+      const positions = () => [...document.querySelectorAll(".market-wait-actions .market-button")].map(b => b.getBoundingClientRect().top);
+      out.before = positions();
+      keepMarketNotice(SENT, "submitted");
+      await settle(300);
+      out.shown = document.querySelector(".market-banner")?.innerText.includes(SENT);
+      out.during = positions();
+      document.querySelector(".market-banner .market-close").click();
+      await settle(300);
+      out.after = positions();
+      return out;
+    })();
+  `);
+  expect(result.shown).toBe(true);
+  expect(result.before).toHaveLength(2);
+  expect(result.during).toEqual(result.before);
+  expect(result.after).toEqual(result.before);
+}, 60_000);
+
+it("shows Sent below a long list of notifications without scrolling", async () => {
+  const result = await runPage("notification-long-list", String.raw`
+    import { MarketPane } from "./src/renderer/src/components/market/MarketPane.tsx";
+    import { keepMarketPlace, keepMarketNotice } from "./src/renderer/src/components/market/openJobsMemory.ts";
+    import { SENT } from "./src/renderer/src/marketSubmissions.ts";
+    keepMarketPlace({ place: "notifications", role: "buying" });
+    const jobs = Array.from({ length: 36 }, (_, i) => "Job " + (i + 1)).map(title => ({ id: title, role: "buying", kind: "hire", title, agentId: "",
+      price: usd(10), status: "delivered", statusText: "Delivered.", canApprove: true, autoApproveAt: null,
+      createdAt: Date.now(), updatedAt: Date.now(), result: null, request: title, acceptance: [] }));
+    window.agenc = {
+      marketState: async () => ({ status: "ready", network: "sandbox", message: null }),
+      onMarketState: () => () => {}, onMarketEvent: () => () => {}, marketOfferAsks: async () => [],
+      marketCall: async (method, params) => ({ ok: true, result: ({
+        overview: { network: "sandbox", capabilities: [], agents: [], held: usd(0), solUsd: 100, offline: false,
+          main: { address: "buyer", balance: usd(5000), balanceKnown: true, spent: usd(0) }, backup: { at: 1, upToDate: true } },
+        "approvals.page": { entries: [] }, "jobs.list": { jobs: params?.role === "buying" ? jobs : [] },
+        "activity.list": { activity: [] }, "market.find": { services: [], total: 0, fee: null },
+      })[method] ?? null }),
+    };
+    window.__RESULT = (async () => {
+      mount(<MarketPane/>);
+      await settle(1000);
+      const lower = () => { const r = document.querySelector(".market-banner").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, in: r.bottom <= innerHeight && r.top >= innerHeight - 90 }; };
+      const first = () => document.querySelector(".market-wait-actions .market-button").getBoundingClientRect().top;
+      out.rows = document.querySelectorAll(".market-wait-actions .market-button").length;
+      const before = first();
+      keepMarketNotice(SENT, "submitted");
+      await settle(300);
+      out.seen = lower();
+      out.moved = first() - before;
+      const mark = document.querySelector(".market-banner"), box = mark.getBoundingClientRect();
+      out.top = mark.contains(document.elementFromPoint(box.left + 40, box.top + box.height / 2));
+      out.ground = getComputedStyle(mark).backgroundColor;
+      return out;
+    })();
+  `);
+  // The first page of the list: more rows than the window has room for.
+  expect(result.rows).toBe(12);
+  expect(result.moved).toBe(0);
+  expect(result.seen.in).toBe(true);
+  expect(result.top).toBe(true);
+  // Rows run on below it: its ground must cover them.
+  expect(result.ground).not.toMatch(/(rgba\([^)]*, 0?\.\d+\)|\/ 0?\.\d+\))/);
+}, 60_000);

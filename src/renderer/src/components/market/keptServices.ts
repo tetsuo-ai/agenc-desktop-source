@@ -55,6 +55,6 @@ export async function keepServices(scope: string, { page, at }: KeptPage): Promi
   if (scope !== KEPT || page.services.length === 0) return;
   // A cursor belongs to a search the wallet still remembers. A later start does not have it, so nothing more is offered
   // below these rows until the list is read again.
-  const { cursor: _cursor, ...rest } = page;
+  const { cursor: _cursor, recordCursor: _records, ...rest } = page as DiscoveryPage & { recordCursor?: string };
   await inStore("readwrite", (store) => store.put({ form: FORM, page: { ...rest, total: page.services.length }, at }, scope)).catch(() => {});
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 import { openWebAddress, plural } from "./parts.js";
 
@@ -8,9 +9,10 @@ function otherServicesLine(count: number | undefined): string {
   return `${plural(count, "other service", "other services")} from this provider`;
 }
 
-export function ServiceIdentity({ service, onProvider }: {
+export function ServiceIdentity({ service, onProvider, report }: {
   service: ServiceView;
   onProvider: (id: string) => void;
+  report?: ReactNode;
 }) {
   const others = service.offeredBy?.otherServiceCount;
   return <div className="market-service-ids">
@@ -22,6 +24,9 @@ export function ServiceIdentity({ service, onProvider }: {
     </details>
     {(others ?? 0) > 3 &&
       <button type="button" className="market-link" onClick={() => onProvider(service.provider)}>See all services from this provider</button>}
-    {service.listingUrl && <button type="button" className="market-link" onClick={() => openWebAddress(service.listingUrl!)}>Open listing on agenc.ag</button>}
+    {(service.listingUrl || report) && <div className="market-listing-links">
+      {service.listingUrl && <button type="button" className="market-link" onClick={() => openWebAddress(service.listingUrl!)}>Open listing on agenc.ag</button>}
+      {report}
+    </div>}
   </div>;
 }

@@ -7,6 +7,7 @@ import { isReservedName, sameName } from "./reserved.js";
 export const cannotCheck = "This version of Messages cannot check contacts. Update AgenC and try again.";
 export const stillConnecting = "Messages is still connecting. Try again in a moment.";
 export const sellerChanged = "This Messages name now belongs to another account.";
+export const pausedChat = "This chat is paused. Paste their contact text in Contact details.";
 const changedContact = "This contact has a new identity. Check it in Contact details.";
 export const staleSeller = "This seller's public contact has changed.";
 export type Comparison = { account: string; name: string; code: string; market?: boolean };
@@ -354,7 +355,7 @@ export class ContactCodes {
   // Only Contact details can supply a displayed chat and reopen it.
   async decide(raw: Call, account: string, displayed: {
       safety: string; changed: boolean; closedForIdentity?: boolean; reopen(): Promise<void>;
-    } | undefined, pasted: string | undefined, current: () => boolean, stillNew?: () => Promise<void>) {
+    } | undefined, pasted: string | undefined, current: () => boolean, opening?: "existing" | (() => Promise<void>)) {
     const call = this.bound(raw, account);
     const before = this.peers.get(account);
     const saved = before?.contactCode;
@@ -371,12 +372,17 @@ export class ContactCodes {
     }
 
     const contact = readContactText(pasted);
+    // New conversation may repeat a simple check, never replace a key, reopen
+    // closed history or turn a Market comparison into a personal one.
+    const existing = opening === "existing";
+    if (existing && (before?.marketName || before?.pendingMarket || before?.replacing || (saved && saved !== contact.code)))
+      throw new ContactMismatch(account, pausedChat);
     const resolve = async () => {
-      if (stillNew) await stillNew();
+      if (typeof opening === "function") await opening();
       const found = await call("find_person", { nickname: contact.name }) as Person;
       if (found?.account !== account) throw this.mismatch(account, false, wrongAccount);
       // The lookup itself can change the local key, flags and safety number.
-      const lookup = displayed ? await this.lookup(raw, account) : undefined;
+      const lookup = displayed || existing ? await this.lookup(raw, account) : undefined;
       const person = await call("person", { account }) as Person;
       if (!current() || person?.account !== account || person.is_removed === true)
         throw new SafeError("The contact changed. Check again.");
@@ -386,12 +392,12 @@ export class ContactCodes {
         if (lookup.account !== account || lookup.is_removed === true ||
             (lookup.nickname !== undefined && !sameName(lookup.nickname, contact.name)))
           throw this.mismatch(account, false, wrongAccount);
-        if (lookup.code !== contact.code) throw this.mismatch(account);
+        if (lookup.code !== contact.code) throw this.mismatch(account, false, existing ? pausedChat : contactMismatch);
       } else if (lookup === null) {
         if (!before?.replacing && contact.code === saved) throw this.mismatch(account);
       } else {
         // Preserve the single correction of a failed first meeting.
-        if (stillNew && person.code !== null && (person.code !== contact.code || person.has_new_identity !== false))
+        if (opening && person.code !== null && (person.code !== contact.code || person.has_new_identity !== false))
           throw this.mismatch(account);
         if (!saved || person.code !== saved) this.observe(account, person, false, contact.code);
       }
@@ -399,9 +405,12 @@ export class ContactCodes {
     };
 
     const first = await resolve();
+    if (existing && (!first.lookup || first.lookup.has_new_identity === true ||
+        first.person.has_new_identity !== false || first.person.code !== contact.code))
+      throw new ContactMismatch(account, pausedChat);
     const replacing = displayed && (first.lookup === null || first.lookup?.has_new_identity === true ||
       first.person.has_new_identity === true || displayed.changed || displayed.closedForIdentity || before?.replacing);
-    const correcting = !displayed && (saved ? saved !== contact.code : stillNew && this.held(account));
+    const correcting = !displayed && !existing && (saved ? saved !== contact.code : opening && this.held(account));
     if (correcting && saved && await this.unchanged(raw, account, saved)) throw this.mismatch(account);
     if (replacing || correcting) {
       if (!await this.peers.confirmReplacement?.(account, contact.name, this.signal) || !current())

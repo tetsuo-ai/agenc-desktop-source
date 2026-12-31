@@ -910,3 +910,14 @@ it.each(["post", "hire"])("removes a %s shortfall when the quoted balance is fun
   expect(panel.querySelector("textarea")!.value).toBe("Wait for funding");
   expect(f.decisions()).toHaveLength(1);
 });
+
+it("says what is offered before it asks for the brief, also with an empty balance", async () => {
+  const f = await browser();
+  await f.open(scope, true, "0");
+  const form = await f.hire(0);
+  const fields = form.children;
+  const brief = form.querySelector(".market-textarea")!;
+  expect(fields.indexOf(form.querySelector(".market-service-details")!)).toBeGreaterThanOrEqual(0);
+  expect(fields.indexOf(form.querySelector(".market-service-details")!)).toBeLessThan(fields.indexOf(form.querySelector(".market-provider")!));
+  expect(fields.indexOf(form.querySelector(".market-provider")!)).toBeLessThan(fields.indexOf(brief));
+});

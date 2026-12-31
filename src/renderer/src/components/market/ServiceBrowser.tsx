@@ -15,7 +15,7 @@ import { ServiceSummary, ServiceDetails, ServiceMeta, categoryLabel, hireable } 
 import { ServiceIdentity } from "./ServiceIdentity.js";
 import { MessageSeller, useSellers } from "./MessageSeller.js";
 import { ServiceFilters } from "./ServiceFilters.js";
-import { MarketSelect, useFocusBack } from "./parts.js";
+import { MarketSelect, Report, useFocusBack } from "./parts.js";
 import { SERVICES_PAGE } from "./discoveryPages.js";
 import { HIRE_STALE_MS, type ServiceSearch } from "./useServices.js";
 
@@ -239,6 +239,8 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
             const selected = open && agreement?.question.message.listing === service.listing ? agreement : undefined;
             const buyer = selected && agents.find(a => a.address === selected.question.message.buyer);
             const owner = own.get(service.listing) ?? null;
+            const report = walletScope?.startsWith("mainnet:") && !owner && !agents.some(agent => agent.address === service.provider)
+              ? <Report kind="service" address={service.listing} /> : null;
             const category = categoryLabel(service.category);
             const inquiries = open && inquiryFor && agents.length > 0
               ? <ProviderQuestions service={service} agents={agents} preferred={chatAgentId} inquiryFor={inquiryFor} selected={selectAgreement} />
@@ -254,12 +256,13 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                     </span>
                     {/* Opened, the whole description is right below; the short one would only repeat its start. */}
                     {!open && <ServiceSummary service={service} />}
-                    <ServiceMeta service={service} />
+                    <ServiceMeta service={service} open={open} />
                     {!owner && <MessageSeller seller={sellers.get(service.provider)} agents={agents} />}
                     {/* The listing's address only behind Details (rt6 tester A 2e: "ID 97f1ZFH…SktS6" in the open). */}
                     <details className="market-details market-id-details"><summary>Details</summary>
                     <button type="button" className="market-link market-id" aria-label={`Open ${service.name} on the marketplace`}
                       title={service.listing} onClick={() => viewListing(service.listing)}>ID {service.listing.slice(0, 7)}…{service.listing.slice(-5)}</button>
+                    {!open && report}
                     </details>
                   </div>
                   <div className="market-service-side">
@@ -280,18 +283,19 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                 </div>
                 {open && !hireable(service) && <div className="market-hire-form">
                   {service.state && service.state !== "active" && <p className="market-muted">This listing is {service.state}.</p>}
-                  <ServiceDetails service={service} inquiries={inquiries} /><ServiceIdentity service={service} onProvider={viewProvider} />
+                  <ServiceDetails service={service} inquiries={inquiries} /><ServiceIdentity service={service} onProvider={viewProvider} report={report} />
                 </div>}
                 {open && journal?.ready && confirmHire && hireable(service) && (selected && buyer && !supportsListingAgreement
                   ? <InquiryCheckout agreement={selected} service={service} inquiries={inquiries} buyer={buyer} maxPriceCents={search.filters.maxPriceCents}
-                      key={journal.epoch} shown={shown} paused={journal.busy} form={journal.form(slot)}
+                      key={journal.epoch} shown={shown} paused={journal.busy || !!list?.posting} form={journal.form(slot)}
                       confirm={confirmHire} onHired={onHired} /> :
                   <Hire main={main} offline={offline} rpcBusy={rpcBusy}
                     key={journal.epoch}
                     form={journal.form(slot)}
                     shown={shown}
-                    paused={journal.busy}
+                    paused={journal.busy || !!list?.posting}
                     inquiries={inquiries}
+                    report={report}
                     listingAgreement={selected}
                     service={service}
                     maxPriceCents={search.filters.maxPriceCents}

@@ -1,6 +1,8 @@
-import { createElement } from "react";
+import { buttonNamed, installMiniDom, MiniEvent } from "./helpers/mini-dom.js";
+import { ServiceBrowser } from "../src/renderer/src/components/market/ServiceBrowser.js";
+import { act, createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JobTerms } from "../src/vendor/agenc-wallet/types";
 import type { ChildHireView } from "../src/vendor/agenc-wallet/child-hire";
 import { USDC_MINT } from "../src/vendor/agenc-wallet/format";
@@ -81,4 +83,50 @@ describe("a rating the agent's daily budget cannot cover", () => {
     (globalThis as { window?: unknown }).window = { agenc: { marketCall: async () => ({ ok: false, error: { code: "NETWORK", message: "Other." } }) } };
     await expect(ratingCall("jobs.approve", {})).rejects.toThrow("Other.");
   });
+});
+
+it("puts Terms beside the first Connect and skips later connections", async () => {
+  const dom = installMiniDom();
+  const openExternal = vi.fn(async () => {});
+  dom.window.agenc = { openExternal };
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.document.body as unknown as Element);
+  const claude: MarketConnectionView = { id:"claude-code", label:"Claude Code", installed:true, version:"2", cannotConnect:null,
+    connected:false, lastUsedAt:null, connectSentence:"Adds Market.", disconnectSentence:"Removes Market.", note:null, undoSentence:null };
+  const draw = async (agents: MarketConnectionView[]) => {
+    const api = { agents, busy:false, error:null, connect:vi.fn(), disconnect:vi.fn(), undo:vi.fn() };
+    await act(async () => root.render(createElement(ConnectChoices, { api, onDone() {} })));
+  };
+  try {
+    await draw([claude]);
+    expect(dom.document.body.textContent).not.toContain("Terms");
+    await act(async () => { buttonNamed(dom, "Claude Code")!.dispatchEvent(new MiniEvent("click")); });
+    const row = dom.document.querySelector(".market-connect-confirm")!;
+    expect(row.textContent).toContain("By connecting you agree to the Terms and confirm that you are 18 or older.");
+    const link = row.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://agenc.ag/terms");
+    expect(link.textContent).toBe("Terms");
+    link.dispatchEvent(new MiniEvent("click"));
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://agenc.ag/terms");
+    await draw([claude, {...claude, id:"codex", connected:true}]);
+    expect(row.textContent).not.toContain("Terms");
+    await draw([{...claude, reconnectReason:"Connect again."}]);
+    expect(row.textContent).not.toContain("Terms");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("ends service details with Report only for somebody else's service", () => {
+  const services = ["mine","theirs","alsoMine"].map(listing => ({ listing, name:listing, provider:listing === "alsoMine" ? "SamAddress" : "Provider", category:null, summary:null, price:money(20), deliverySecs:null }));
+  const search = { services, total:services.length, fee:null, loading:false, loadingMore:false, error:null, query:"", filters:{}, hold() {}, readAt:null,
+    reload() {}, setQuery() {}, setFilters() {}, more() {}, refreshNow() {}, nextOffset:services.length, pending:false, recordsUnavailable:false };
+  const agents = [{name:"Sam", address:"SamAddress", earn:{offers:[{ listing:"mine" }]}}];
+  const props = { walletScope:"mainnet:main", search, agents, chatAgentId:null, postCost:null, onHired() {}, refresh() {}, Hire:()=>null, Post:()=>null };
+  const html = renderToStaticMarkup(createElement(ServiceBrowser, props as unknown as ComponentProps<typeof ServiceBrowser>));
+  const details = html.match(/<details[^>]*>.*?<\/details>/g)!;
+  expect(details[0]).not.toContain("Report");
+  expect(details[1]).toContain(">Report</button>");
+  expect(details[2]).not.toContain("Report");
 });

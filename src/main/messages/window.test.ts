@@ -14,6 +14,7 @@ vi.mock("../secureStorage.js",()=>({secureStorage:{
 }}));
 
 const mocks = vi.hoisted(() => ({
+  external: vi.fn(), report: vi.fn(),
   checkSeller: vi.fn(),
   copyContact: vi.fn(),
   information: vi.fn(),
@@ -24,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   blockFromChat: vi.fn(),
   count: vi.fn(),
   resume: vi.fn(),
+  account: vi.fn(),
+  cancelResume: vi.fn(),
   stayLocked: vi.fn(),
   pause: vi.fn(),
   dispose: vi.fn(),
@@ -42,6 +45,7 @@ vi.mock("electron", async () => {
   return {
     app: mocks.app = Object.assign(new EventEmitter(), { isPackaged: false, getPath: () => "unused" }),
     powerMonitor: mocks.power = new EventEmitter(),
+    shell: { openExternal: mocks.external },
     ipcMain: { handle: mocks.ipc },
     dialog: { showMessageBox: mocks.information },
     BrowserWindow: { getFocusedWindow: mocks.front },
@@ -62,14 +66,18 @@ vi.mock("electron", async () => {
 });
 vi.mock("./managed.js", () => ({
   ManagedInbox: class {
+    reportDraft = mocks.report;
     checkSeller = mocks.checkSeller;
     copyContact = mocks.copyContact;
     handle = mocks.handle;
     blockFromChat = mocks.blockFromChat;
     resume = mocks.resume;
+    get openAccount() { return mocks.account(); }
+    cancelResume = mocks.cancelResume;
     stayLocked = mocks.stayLocked;
     count = mocks.count;
     pause = mocks.pause;
+    quitting = vi.fn();
     dispose = mocks.dispose;
     constructor(setup: unknown, notify: (kind: "changed" | "lock") => void, focused: () => boolean) {
       mocks.construct(setup);
@@ -1282,14 +1290,18 @@ async function bindInbox(platform: NodeJS.Platform = "linux") {
     ({ call: async method => values[method] ?? null, stop() {} }));
   const setup = { route: () => "direct" as const, home: "unused", path: "unused",
     pins: { ...pins, descriptor: createHash("sha256").update("test").digest("hex") } };
-  const host = new ManagedInbox(setup, mocks.notify, mocks.focused, launch, vault as never, async () => {}, platform);
+  const prepare = vi.fn(async () => {});
+  const host = new ManagedInbox({ ...setup, report: mocks.construct.mock.calls[0][0].report },
+    mocks.notify, mocks.focused, launch, vault as never, prepare, platform);
   mocks.handle.mockImplementation((request, samePage) => host.handle(request, samePage));
   mocks.count.mockImplementation(() => host.count());
   mocks.pause.mockImplementation(drain => host.pause(drain));
-  mocks.resume.mockImplementation(() => host.resume());
+  mocks.resume.mockImplementation(account => host.resume(account));
+  mocks.account.mockImplementation(() => host.openAccount);
+  mocks.cancelResume.mockImplementation(() => host.cancelResume());
   mocks.stayLocked.mockImplementation(() => host.stayLocked());
   mocks.dispose.mockImplementation(() => host.dispose());
-  return { host, launch, vault };
+  return { host, launch, vault, values, prepare };
 }
 
 async function touchPane() {
@@ -1637,3 +1649,166 @@ it("binds local removal to the same visit and returns only the setup page across
   await tick(5000);
   expect(mocks.resume).toHaveBeenCalledTimes(resumes);
 });
+
+it("only the focused private page can open the fixed Terms or ask to report a chat", async () => {
+  const { attach } = fixture();
+  const { wc, invoke, event } = attach();
+  mocks.external.mockResolvedValue(undefined);
+  mocks.report.mockReturnValue("mailto:legal@agenc.ag?subject=fixture");
+  const terms = { action:"terms", url:"https://example.org" };
+  const report = { action:"report", chat:4, name:"unexpected" };
+  wc.isFocused.mockReturnValue(false);
+  for (const request of [terms, report]) {
+    await invoke(event, request);
+    await expect(invoke({...event, senderFrame:{}}, request)).rejects.toThrow();
+  }
+  expect(mocks.external).not.toHaveBeenCalled();
+  expect(mocks.report).not.toHaveBeenCalled();
+  wc.isFocused.mockReturnValue(true);
+  await invoke(event, terms);
+  await invoke(event, report);
+  expect(mocks.external.mock.calls).toEqual([["https://agenc.ag/terms"], ["mailto:legal@agenc.ag?subject=fixture"]]);
+  expect(mocks.report).toHaveBeenCalledExactlyOnceWith(4);
+  expect(mocks.handle).not.toHaveBeenCalled();
+});
+
+it.each(["Hide", "Show it"])("marks only the address pause for %s and ends the old helper and questions", async choice => {
+  const f = await addressFixture();
+  try {
+    mocks.information.mockResolvedValue({ response: 1 });
+    if (choice === "Hide") await f.change(false);
+    const { host, vault, launch } = await bindInbox();
+    const { Conversations } = await import("./conversations.js");
+    const parent = f.parent as unknown as Electron.BrowserWindow;
+    const chats = new Conversations({ valid: () => true, restrictToAsk: async () => true }, () => parent);
+    host.bindConversations(chats);
+    await host.resume();
+    await tick();
+    const owner = vault.read().owner!;
+    const pin = { owner, peer: "friend", chat: 1, sender: "me", safety: "fixed", verified: true };
+    const question = chats.begin("question", new AbortController());
+    chats.pendingShares.set("handoff", pin);
+    for (const id of ["handoff", "allowed"]) chats.add({ sessionId: id, parent, label: id, agent: "core",
+      contact: id, pin: { ...pin, chat: id === "allowed" ? 2 : 1 }, cursor: 3, controller: new AbortController() });
+    const signal = launch.mock.calls[0][3];
+    f.wc.send.mockClear();
+    expect(await f.change(choice === "Hide")).toBe(true);
+    expect(f.wc.send).toHaveBeenCalledWith("messages:update", "address", owner);
+    expect(f.wc.send).not.toHaveBeenCalledWith("messages:update", "lock");
+    expect(signal.aborted).toBe(true);
+    expect(question.controller.signal.aborted).toBe(true);
+    expect(chats.grants.has("handoff")).toBe(false);
+    expect(chats.active("allowed", "core")).toBe(true);
+    question.finish();
+    await tick();
+    expect(f.wc.send).toHaveBeenCalledWith("messages:update", "address-ready");
+    expect(await f.invoke(f.event, {action:"show",chat:null})).toMatchObject({ inbox: { state:"open",account:owner } });
+    await tick(20_000);
+    expect(f.wc.send).not.toHaveBeenCalledWith("messages:update", "lock");
+    await f.invoke(f.event, { action:"lock" });
+    expect(chats.grants.size).toBe(0);
+  } finally { f.clean(); }
+});
+
+it.each(["another page", "hide", "minimize"])("ends an address change by itself while nobody is on the page (%s)", async away => {
+  const f = await addressFixture();
+  try {
+    const { host, vault } = await bindInbox();
+    await host.resume();
+    await tick();
+    const owner = vault.read().owner!;
+    const told = (kind: string) => f.wc.send.mock.calls.some(([, sent]) => sent === kind);
+    f.wc.send.mockClear();
+    mocks.information.mockResolvedValueOnce({ response: 1 });
+    expect(await f.change(false)).toBe(true);
+    if (away === "another page") f.show(null);
+    else f.parent.emit(away);
+    await tick(120_000);
+    expect(told("address-ready")).toBe(true);
+    expect(told("lock")).toBe(false);
+    expect(host.openAccount).toBe(owner);
+    expect(mocks.resume.mock.lastCall).toEqual([undefined]);
+    if (away === "another page") f.show();
+    else f.parent.emit(away === "hide" ? "show" : "restore");
+    expect(await f.invoke(f.event, { action: "show", chat: null })).toMatchObject({ inbox: { state: "open", account: owner } });
+    await tick(30_000);
+    expect(told("lock")).toBe(false);
+  } finally { f.clean(); }
+});
+
+it("still locks when the page on the screen does not read after an address change", async () => {
+  const f = await addressFixture();
+  try {
+    const { host } = await bindInbox();
+    await host.resume();
+    await tick();
+    f.wc.send.mockClear();
+    mocks.information.mockResolvedValueOnce({ response: 1 });
+    expect(await f.change(false)).toBe(true);
+    await tick(18_000);
+    expect(f.wc.send).toHaveBeenCalledWith("messages:update", "address-ready");
+    expect(f.wc.send).not.toHaveBeenCalledWith("messages:update", "lock");
+    await tick(2_000);
+    expect(f.wc.send).toHaveBeenCalledWith("messages:update", "lock");
+    expect(host.openAccount).toBeUndefined();
+  } finally { f.clean(); }
+});
+
+it.each(["Lock", "Lock during old read", "sleep", "screen", "quit", "before-quit", "refused", "removed", "deleted",
+  "profile locked", "changed account", "different helper account", "timeout"])(
+  "ends an address pause immediately on %s and ignores a late resume", async why => {
+    const f = await addressFixture();
+    try {
+      const { host, vault, values, launch, prepare } = await bindInbox();
+      await host.resume();
+      await tick();
+      f.wc.send.mockClear();
+      const gate = heldAnswer<void>();
+      prepare.mockReturnValueOnce(gate.promise);
+      if (why === "Lock during old read") {
+        const status = values.status;
+        values.status = gate.promise.then(() => status);
+        void f.invoke(f.event, { action: "show", chat: null });
+        await tick();
+      }
+      if (why === "deleted") vi.spyOn(vault, "deletion").mockReturnValue("confirmed" as never);
+      mocks.information.mockResolvedValueOnce({ response: 1 });
+      expect(await f.change(false)).toBe(true);
+      expect(f.wc.send).toHaveBeenCalledWith("messages:update", "address", vault.read().owner);
+      const locked = () => f.wc.send.mock.calls.some(([, kind]) => kind === "lock");
+      if (why !== "deleted") expect(locked()).toBe(false);
+      if (why.startsWith("Lock")) await f.invoke(f.event, { action: "lock" });
+      if (why === "sleep") mocks.power.emit("suspend");
+      if (why === "screen") mocks.power.emit("lock-screen");
+      if (why === "quit") messagesQuit(true);
+      if (why === "before-quit") mocks.app.emit("before-quit");
+      if (why === "timeout") {
+        await tick(19_999);
+        expect(locked()).toBe(false);
+        await tick(1);
+      }
+      if (why === "refused") launch.mockImplementationOnce(async setup => {
+        setup.report?.("signedOut");
+        return { call: async method => values[method] ?? null, stop() {} };
+      });
+      if (why === "removed") Object.assign(values.account as object, { is_removed: true });
+      if (why === "profile locked") vault.write({ ...vault.read(), locked: true });
+      if (why === "changed account" || why === "different helper account") {
+        const owner = "a_" + "Z".repeat(22);
+        if (why === "changed account") vault.write({ ...vault.read(), owner });
+        Object.assign(values.account as object, { id: owner });
+      }
+      if (why.startsWith("Lock") || ["sleep","screen","quit","before-quit","timeout"].includes(why)) expect(locked()).toBe(true);
+      gate.resolve();
+      await tick(1);
+      expect(locked()).toBe(true);
+      await tick(30_000);
+      expect(host.openAccount).toBeUndefined();
+      expect(f.wc.send).not.toHaveBeenCalledWith("messages:update", "address-ready");
+      expect(f.wc.send).not.toHaveBeenCalledWith("messages:update", "changed");
+      if (why.startsWith("Lock")) {
+        expect(vault.read().locked).toBe(true);
+        expect(await f.invoke(f.event, { action: "resume" })).toMatchObject({ inbox: { state: "open" } });
+      }
+    } finally { f.clean(); }
+  });

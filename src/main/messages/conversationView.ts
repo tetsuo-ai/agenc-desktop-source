@@ -13,4 +13,4 @@ export type ConversationState = {
   idlePaused?: boolean;
   pauseReason?: string;
 };
-export type ConversationView = { conversations?: ConversationState[] };
+export type ConversationView = { conversations?: ConversationState[]; accessEnded?: string };

@@ -2,12 +2,12 @@ import { untilStopped } from "./agentTools.js";
 import type { DesktopControl } from "../desktopControl.js";
 import { messageReviewHost, type MessageGrantPolicy, type MessageReviewHost } from "./agentReview.js";
 export type { MessageGrantPolicy, MessageReviewHost } from "./agentReview.js";
-import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, session, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, session, shell as systemShell, WebContentsView } from "electron";
 import { sellerForButton } from "../market/marketContacts.js";
 import type { PublicContact } from "./publicContact.js";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { messagesBackground, messagesTheme, type Answer } from "../../shared/messages.js";
+import { addressTimeout, messagesBackground, messagesTheme, type Answer } from "../../shared/messages.js";
 import { clampUiZoom, usesRendererWindowControls, windowChromeCssMetrics } from "../../shared/windowChromeGeometry.js";
 import { shellDocumentUrl } from "../trustedSender.js";
 import { installDictation, type LocalSpeech } from "./dictation.js";
@@ -63,6 +63,7 @@ export function paneBounds(value: unknown, parent: BrowserWindow): Area | null {
 // both drafts and the document's outstanding requests.
 function openInbox(parent: BrowserWindow, available: () => boolean,
     connection: MessageConnection, change: (choice: boolean | "retry", current: (afterPause?: boolean) => boolean) => Promise<boolean | "unsaved">,
+    reportDraft: (chat: unknown) => string | undefined,
     cancelChoice: () => void, handle: (raw: unknown, sameSender?: () => boolean) => Promise<Answer>, closed: () => void, speech?: LocalSpeech) {
   const page = pathToFileURL(join(__dirname, "../renderer/messages.html")).href;
   const local = isolatedSession(page);
@@ -155,7 +156,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     for (const wake of pending) wake();
   }
   let blockRevision = 0;
-  function update(kind: "changed" | "lock" | "blocked", account?: string) {
+  function update(kind: "changed" | "lock" | "address" | "address-ready" | "blocked", account?: string) {
     if (kind === "blocked") {
       if (seller?.account === account) seller = undefined;
       // A detached document may still hold both a thread and an IPC reply.
@@ -167,15 +168,18 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
       }
       return;
     }
-    if (kind === "lock") {
+    if (kind === "lock" || kind === "address") {
       seller = undefined;
       generation++;
       microphone?.invalidate();
       wakeRequests();
     }
     // A lock also clears any previously displayed private data while detached.
-    if (live() && (kind === "lock" || visible())) {
-      try { wc.send("messages:update", kind); } catch { close(); }
+    if (live() && (kind !== "changed" || visible())) {
+      try {
+        if (kind === "address") wc.send("messages:update", kind, account);
+        else wc.send("messages:update", kind);
+      } catch { close(); }
     }
   }
   function showConnection(state: ConnectionState, online?: boolean) {
@@ -314,6 +318,13 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     if (action !== "start" && action !== "show" && action !== "lock" && !focused())
       return { ok: false, error: "Return to Messages and try again.", unsent: true };
 
+    // Only the focused private document can ask. Neither action takes an address from the page.
+    if (action === "terms" || action === "report") {
+      const url = action === "terms" ? "https://agenc.ag/terms" : reportDraft((request as { chat?: unknown }).chat);
+      if (url) await systemShell.openExternal(url);
+      return;
+    }
+
     // Dispatch once. Visibility changes only wake this invocation, never
     // replay the request or send its answer to a different document.
     const started = generation;
@@ -385,7 +396,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   void wc.loadURL(page).then(() => {
     if (visible() && parent.isFocused()) wc.focus();
   }).catch(close);
-  return { parent, attach, detach, showConnection, takeKeyboard, attached: () => attached, close, focused, update };
+  return { parent, attach, detach, showConnection, takeKeyboard, attached: () => attached, visible, close, focused, update };
 }
 
 // Registration precedes creation of the shell. Keep only a number for it, and
@@ -534,11 +545,32 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   const host = new ManagedInbox({
     home, path, pins, previous:relay.previous, relay:relay.text,
     directAllowed: ()=>connection.directAllowed(), ended: ()=>connection.stop(true),
-    route: form=>connection.route(form), transport: ()=>connection.transport, report: state=>connection.report(state),
+    route: form=>connection.route(form), transport: ()=>connection.transport,
+    report: state => {
+      if (state === "signedOut" && address) return failAddress();
+      connection.report(state);
+    },
     unanswered: ()=>connection.unanswered(),
   }, onEvent, focused);
   let addressQuestion: AbortController | undefined;
   let changing = false, retrying = false, form = false;
+  let address: { account: string; timer: NodeJS.Timeout; ready: boolean } | undefined;
+  let pausingAccount: string | undefined;
+  // Only the synchronous lock emitted by this pause can keep the drawing.
+  // Never mark a later lock while waiting for the old process to exit.
+  function pauseForAddress(drain = false) {
+    pausingAccount = host.openAccount;
+    try { return host.pause(drain); }
+    finally { pausingAccount = undefined; }
+  }
+  function failAddress() {
+    if (!address) return;
+    manual = true;
+    cancelChoice();
+    invalidate();
+    host.cancelResume();
+    connection.stop();
+  }
   function cancelChoice() {
     addressQuestion?.abort();
   }
@@ -546,7 +578,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     if (!current() || host.signedOut) return false;
     if (choice === true) cancelChoice();
     if (choice === connection.hidden) return true;
-    if (changing || addressQuestion || retrying || (!choice && host.deletingAccount)) return false;
+    if (changing || address || addressQuestion || retrying || (!choice && host.deletingAccount)) return false;
     if (choice === "retry") {
       if (!connection.hidden || connection.state === "hidden" || host.deletingAccount) return false;
       retrying = true;
@@ -579,7 +611,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
         if (signal.aborted || !current() || host.signedOut || host.deletingAccount) return false;
         changing = true;
         const timeout = setTimeout(cancelChoice,3000);
-        try { await Promise.race([host.pause(true),cancelled]); }
+        try { await Promise.race([pauseForAddress(true),cancelled]); }
         finally { clearTimeout(timeout); }
         // Pausing locks the view. Keep the decision tied to its window
         // through that lock, including the wait for the old helper to exit.
@@ -588,7 +620,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
         changing = true;
         // Abort ARC and persist Hide in this turn, even during deletion.
         // A crash while waiting for an exit must not restore direct access.
-        host.pause();
+        pauseForAddress();
       }
       try { connection.save(choice); } catch { return "unsaved" as const; }
       if (form && choice && available()) void connection.route(true).catch(()=>{});
@@ -627,7 +659,21 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     return () => observers.delete(notify);
   };
 
-  function invalidate() {
+  // The page reads only while it is on the screen. Once the same account is open again, nothing is late while the
+  // person is somewhere else: the change is over, and the page reads when they come back.
+  function limitAddress() {
+    let left = addressTimeout;
+    return setInterval(() => {
+      if (address?.ready && pane && !pane.visible()) {
+        clearInterval(address.timer);
+        address = undefined;
+        void resume();
+      } else if ((left -= 1_000) <= 0) failAddress();
+    }, 1_000);
+  }
+  function invalidate(account?: string) {
+    clearInterval(address?.timer);
+    address = account ? { account, ready: false, timer: limitAddress() } : undefined;
     question?.abort();
     selection = undefined;
     generation++;
@@ -637,7 +683,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     counting = undefined;
     changed = false;
     badge.clear();
-    pane?.update("lock");
+    pane?.update(account ? "address" : "lock", account);
   }
   function retry() {
     if (!available() || manual || changing || reconnect) return;
@@ -657,14 +703,20 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     if (manual) return host.stayLocked();
     const started = generation;
     try {
-      await host.resume();
+      await host.resume(address?.account);
       if (started !== generation) return;
+      if (address) {
+        if (host.openAccount !== address.account) return failAddress();
+        address.ready = true;
+        pane?.update("address-ready");
+        return;
+      }
       const connected = await (counting ??= count());
       if (started !== generation) return;
       if (connected) pane?.update("changed");
       else if (retrying) retry();
     } catch {
-      if (started === generation) retry();
+      if (started === generation) address ? failAddress() : retry();
     }
   }
   // Background reads never ask for a thread or advance a read boundary.
@@ -722,20 +774,32 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
       return scheduleCount(false);
     }
     if (kind === "changed") return scheduleCount(true);
-    invalidate();
+    if (address) return failAddress();
+    invalidate(pausingAccount);
     retry();
   }
   async function handle(request: unknown, sameSender?: () => boolean) {
     const action = (request as { action?: unknown } | null)?.action;
     const locking = action === "lock";
-    if (changing && !locking) return {ok:false as const,error:"Messages is reconnecting."};
+    if (!locking && (changing || (address && (!address.ready || action !== "show")))) return {ok:false as const,error:"Messages is reconnecting."};
     if (locking) {
       cancelChoice();
       manual = true;
+      // Resume may still be waiting for an old read to finish. Its abort
+      // must leave a manual lock that can be opened by the next Unlock.
+      if (address) host.stayLocked();
       invalidate();
     }
     const started = generation;
     const result = await (sameSender ? host.handle(request, sameSender) : host.handle(request));
+    if (started === generation && address) {
+      if (!result.ok || result.inbox.state !== "open" || result.inbox.signedOut || result.inbox.account !== address.account) {
+        failAddress();
+        return {ok:false as const,error:"Messages is locked."};
+      }
+      clearInterval(address.timer);
+      address = undefined;
+    }
     if (result.ok) form = result.inbox.state === "locked" && ["new","retry","recover"].includes(result.inbox.mode ?? "");
     const removing = action === "delete" || action === "removeLocal";
     if (locking || (removing && form)) connection.stop();
@@ -766,6 +830,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   const wake = () => { paused.delete("sleep"); void resume(); };
   const unlockScreen = () => { paused.delete("screen"); void resume(); };
   quit = on => {
+    host.quitting(on);
     if (on) return pause("quit");
     paused.delete("quit");
     void resume();
@@ -775,6 +840,8 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   powerMonitor.on("resume", wake);
   powerMonitor.on("unlock-screen", unlockScreen);
   function dispose() {
+    clearInterval(address?.timer);
+    app.removeListener("before-quit", failAddress);
     disposed = true;
     quit = undefined;
     cancelChoice();
@@ -794,6 +861,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     host.dispose();
     connection.stop();
   }
+  app.on("before-quit", failAddress);
   app.once("will-quit", dispose);
   app.once("quit", dispose); // app.exit skips will-quit.
   ipcMain.handle("agenc:messagesOpen", (event, box: unknown, create: boolean, theme: unknown, settings?: unknown) => {
@@ -814,7 +882,8 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     if (!pane?.attached() && create !== true) return false;
     if (create === true && (!available() || !parent.isFocused() || !parent.isVisible() || parent.isMinimized())) return false;
     const colors = messagesTheme(theme);
-    pane ??= openInbox(parent, () => available() && parent === getShell(), connection, change, cancelChoice, handle, () => { pane = undefined; }, speech);
+    pane ??= openInbox(parent, () => available() && parent === getShell(), connection, change,
+      chat => host.reportDraft(chat), cancelChoice, handle, () => { pane = undefined; }, speech);
     pane.attach(bounds, colors, create === true && settings === true, box as WindowStrip, selection);
     selection = undefined;
     return true;

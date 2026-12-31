@@ -14,6 +14,19 @@ import { creditAmount } from "./usdcCredits.js";
 import { exactAmount, formatUsd, USDC_MINT } from "../vendor/agenc-wallet/format.js";
 import type { ActivityView, AgentView, ApprovalView, EarnFundingQuote, JobResult, JobView, Money, WalletOverview } from "../vendor/agenc-wallet/types.js";
 
+// Optional on older wallet services. The button appears only with a renewal reported by the wallet.
+declare module "../vendor/agenc-wallet/types.js" {
+  interface OfferView {
+    approvalEndsAt?: number | null;
+    renewal?: "waiting" | "needs_money" | "refused" | null;
+  }
+}
+declare module "../vendor/agenc-wallet/listing-methods.js" {
+  interface ListingMethods {
+    "earn.renew": { params: { agentId: string; offerId: string }; result: {} };
+  }
+}
+
 /** "mainnet" is real money. "sandbox" is practice money that never leaves this computer. */
 export type MarketNetwork = "mainnet" | "sandbox";
 

@@ -152,7 +152,7 @@ it("does not mistake typing in Market for the press that opened a sheet", async 
   expect(dom.document.activeElement === field).toBe(true);
 });
 
-async function pane(status = "ready") {
+async function pane(status = "ready", statusText?: string) {
   const memory = await import("../src/renderer/src/components/market/openJobsMemory.js");
   memory.keepMarketPlace({ place: "notifications", role: "buying" });
   const reply = Promise.withResolvers<JobView["status"]>();
@@ -167,7 +167,7 @@ async function pane(status = "ready") {
       if (method === "approvals.decide") {
         const status = await reply.promise;
         const a = approvals.shift()!;
-        return { ok: true, result: { job: { ...a, id: a.jobId, status, publicationVerified: status === "waiting" } } };
+        return { ok: true, result: { job: { ...a, id: a.jobId, status, statusText, publicationVerified: status === "waiting" } } };
       }
       if (method === "approvals.page" && approvals.length < 2) await refresh.promise;
       const result: Record<string, unknown> = { overview, "approvals.page": { entries: approvals.map(({ id }) => ({ id })) },
@@ -350,6 +350,15 @@ it.each([
   expect(dom.document.activeElement === find(".market-approval-ask")).toBe(true);
 });
 
+it("reads the word check refusal when the owner approves an agent request", async () => {
+  const words = "Market can't accept this request because it mentions fake trades, reviews or followers. Change the wording and try again. Nothing was spent.";
+  const { reply } = await pane("ready", words);
+  await press(find(".market-wait-more"));
+  await press(find(".market-purchase-decision"));
+  await act(async () => reply.resolve("failed"));
+  expect(find(".market-banner").textContent).toContain(words);
+});
+
 it("leaves typing alone when a seller quote arrives and keeps a changing confirmation off the payment button", async () => {
   const { SellerReviewCard } = await import("../src/renderer/src/components/market/SellerQuote.js");
   const field = dom.document.body.appendChild(dom.document.createElement("input"));
@@ -436,4 +445,14 @@ it("returns to review rating cost without landing on Confirm rating", async () =
   expect(dom.document.querySelectorAll('[role="status"]').some(el => el.textContent.includes("In all, at most"))).toBe(true);
   expect(button("Confirm rating")).toBeTruthy();
   expect(onRate).not.toHaveBeenCalled();
+});
+
+it("puts the confirmation after the notification rows and still announces it once", async () => {
+  const { memory } = await pane();
+  const { SENT } = await import("../src/renderer/src/marketSubmissions.js");
+  await act(async () => memory.keepMarketNotice(SENT, "submitted"));
+  expect(find(".market-waiting").nextSibling === find(".market-banner")).toBe(true);
+  expect(find(".market-header").nextSibling!.textContent).toBe(SENT);
+  await tick(8000);
+  expect(find(".market-banner")).toBeNull();
 });

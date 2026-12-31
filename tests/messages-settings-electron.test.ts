@@ -69,3 +69,40 @@ it("keeps the pane until the next page is drawn, and does not send it away when 
   `, { dark: "theme-dark tl-look" });
   expect(result.dark).toEqual(["open", "open", "leave"]);
 }, 20_000);
+
+it("keeps the address switch at the same height through a connection change", async () => {
+  const result = await measureInLook(String.raw`
+    window.measure = async () => {
+      document.body.innerHTML = "<main></main>";
+      document.documentElement.dataset.messagesTheme = "dark";
+      let update;
+      window.messages = {
+        subscribe(f) { update = f; },
+        async request() { return { ok: true, inbox: { state: "open", account: "me", online: true, managed: true,
+          history: "forever", current: null, contacts: [], restored: false,
+          blocked: Array.from({length: 15}, (_, i) => ({account: "blocked" + i})) } }; },
+        async connection() { update("address", "me"); update({ connection: "connecting" }); return true; }
+      };
+      await import("./src/renderer/src/messages/index.ts");
+      const wait = () => new Promise(done => setTimeout(done, 350));
+      const button = () => document.querySelector(".address-choice [role=switch]");
+      await wait();
+      update({ connection: "ready" });
+      update("settings");
+      await wait();
+      document.querySelector(".pane").scrollTop = 80;
+      const original = button();
+      const before = original.getBoundingClientRect().top;
+      const steady = () => original.isConnected && button() === original &&
+        Math.abs(original.getBoundingClientRect().top - before) <= 1 && document.querySelector(".pane").scrollTop === 80;
+      original.click();
+      await wait();
+      const during = steady() && original.disabled && document.body.innerText.includes("Connecting privately…");
+      update({ connection: "direct" });
+      update("address-ready");
+      await wait();
+      return { during, after: steady() && !original.disabled, checked: original.getAttribute("aria-checked") };
+    };
+  `, { dark: "theme-dark tl-motion" }, { focused: true });
+  expect(result.dark).toEqual({ during: true, after: true, checked: "false" });
+}, 20_000);

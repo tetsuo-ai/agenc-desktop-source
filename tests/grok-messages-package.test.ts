@@ -63,11 +63,18 @@ it("takes the Grok switch only from the build and checks every file in a Market-
   writeFileSync(pin, JSON.stringify({ ship: true }));
   expect(() => grokEnabled(root)).toThrow(/Grok channel/);
   for (const file of FILES.filter((name: string) => !names.includes(name))) {
-    if (file !== "service.mjs") expect(() => checkGrokFile(file, "Enable Messages")).toThrow();
+    if (file !== "service.mjs" && file !== "legal/EULA.txt") expect(() => checkGrokFile(file, "Enable Messages")).toThrow();
     for (const text of ["market_messages", "agenc-messages/arc", "chat.agenc.ag", "relay.txt", "ARC-LICENSES.txt", "agenc-chat/1", "desktop_messages_receive"]) {
       expect(() => checkGrokFile(file, Buffer.from(text))).toThrow();
     }
   }
+});
+
+it("takes the terms of the official builds as they are, and the word Messages nowhere else", () => {
+  const terms = readFileSync("EULA.md");
+  expect(FILES).toContain("legal/EULA.txt");
+  expect(() => checkGrokFile("legal/EULA.txt", terms)).not.toThrow();
+  for (const file of ["README.md", "legal/NOTICE.txt", "legal/LICENSE.txt"]) expect(() => checkGrokFile(file, "Messages")).toThrow(/wording/);
 });
 
 it("rejects absent, unapproved, linked, altered, incorrectly licensed and wrong-target vendor inputs", () => {

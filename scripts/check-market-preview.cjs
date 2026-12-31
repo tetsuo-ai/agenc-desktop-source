@@ -135,19 +135,32 @@ app.whenReady().then(async () => {
         await wait(100);
       }
     };
+    /** A card in Notifications that has just moved takes no press and says "Ready in a moment" (Row in WaitingForYou.tsx). A person presses again. */
+    const pressInCard = async (press) => {
+      const held = () => js(`return !!document.querySelector('.market-wait-details > .market-card-ready-note');`);
+      for (let times = 0; times < 4; times++) {
+        await press();
+        await wait(50);
+        if (!(await held())) return;
+        for (let i = 0; i < 20 && await held(); i++) await wait(100);
+      }
+      throw new Error('The card never took the press.');
+    };
     const clickText = async (text, scope = 'body') => {
       if (/^(Hire|Post) for /.test(text)) await untilText(text);
       // A card that just appeared, or the next one after an answer, takes no answer for a moment (useCardGuard).
       // Neither does Approve and pay within 0.7 seconds after it moved on the page (usePayMovement).
       if (text.startsWith('Approve and pay')) await wait(900);
-      let ok = false;
-      for (let i = 0; i < 20 && !ok; i++) {
-        if (i > 0) await wait(100);
-        ok = await js(`const root=document.querySelector(${JSON.stringify(scope)}); if(!root) return false;
-        const e=[...root.querySelectorAll('button')].find(b=>(b.innerText.trim()===${JSON.stringify(text)} || b.getAttribute('aria-label')===${JSON.stringify(text)}) && !b.disabled && b.offsetParent!==null);
-        if(!e) return false; e.click(); return true;`);
-      }
-      assert.ok(ok, `no enabled button "${text}" in ${scope}`);
+      await pressInCard(async () => {
+        let ok = false;
+        for (let i = 0; i < 20 && !ok; i++) {
+          if (i > 0) await wait(100);
+          ok = await js(`const root=document.querySelector(${JSON.stringify(scope)}); if(!root) return false;
+          const e=[...root.querySelectorAll('button')].find(b=>(b.innerText.trim()===${JSON.stringify(text)} || b.getAttribute('aria-label')===${JSON.stringify(text)}) && !b.disabled && b.offsetParent!==null);
+          if(!e) return false; e.click(); return true;`);
+        }
+        assert.ok(ok, `no enabled button "${text}" in ${scope}`);
+      });
       await wait();
     };
     /** Jobs goes to its job by itself then, and takes no press for a moment (CARD_SETTLE_MS in market/parts.tsx). */
@@ -160,9 +173,18 @@ app.whenReady().then(async () => {
       const press = act => js(`const button = [...${row}.querySelectorAll("button")].find(b => b.innerText.trim() === ${JSON.stringify(label)} && !b.disabled);
         if (!button) return false; ${act} return true;`);
       for (let i = 0; i < 100; i++) {
-        if (await press('')) {
-          await wait(800);
-          if (await press('button.click();')) return;
+        if (await press('button.scrollIntoView({ block: "center", behavior: "instant" });')) {
+          // Let the real movement guard settle before exercising a decision.
+          await wait(1600);
+          if (await press('button.click();')) {
+            // Only this mock can retry, and only after an explicit movement hold.
+            await wait(50);
+            const held = await js(`return !!${row}?.querySelector('.market-card-ready-note');`);
+            if (!held) return;
+            await wait(1000);
+            if (await press('button.click();')) return;
+            throw new Error('The original mock decision is no longer available.');
+          }
         }
         await wait(100);
       }
@@ -315,7 +337,7 @@ app.whenReady().then(async () => {
     const answered = () => js('return !document.querySelector(".market-needs");');
     const reload = () => window.loadURL(origin + '/market-preview.html?business=1');
     const business = () => require('./check-market-business.cjs')({ review, js, place, untilText, panelText, clickText, until, gone, assert, reload });
-    const worker = () => require('./check-market-worker.cjs')({ review, js, place, untilText, panelText, clickText, capture, assert });
+    const worker = () => require('./check-market-worker.cjs')({ review, js, place, untilText, panelText, clickText, pressInCard, capture, assert });
     const handoffs = () => require('./check-market-handoffs.cjs')({ js, place, until, untilText, panelText, clickText, assert, reload });
 
     // The standalone page supplies an in-memory Market even for the real-money screens.
@@ -407,7 +429,7 @@ app.whenReady().then(async () => {
     assert.equal(await connectText(), connectLabels);
     assert.equal(await js(`return [...document.querySelectorAll('.market-connect button')].some(b => b.disabled && b.title.includes('update it'));`), true);
     await clickText('Grok Build', '.market-connect');
-    assert.equal(await connectText(), connectLabels + ' Give Grok Build read-only Market access for this user. Connect Cancel');
+    assert.equal(await connectText(), connectLabels + ' Give Grok Build read-only Market access for this user. By connecting you agree to the Terms and confirm that you are 18 or older. Connect Cancel');
     await show('.market-connect');
     await captureThemes('market-connect-agent');
     await clickText('Connect', '.market-connect-confirm');
@@ -671,8 +693,8 @@ app.whenReady().then(async () => {
     // A service's line gives its stars with how many ratings they are, and what
     // buyers paid it and how many buyers: never a bare count of jobs.
     const lineOf = name => js(`return [...document.querySelectorAll('.market-service')].find(e => e.querySelector('strong').innerText === ${JSON.stringify(name)}).querySelector('.market-service-meta').innerText;`);
-    assert.equal(await lineOf('Haiku Writer'), '★ 4.8 from 12 ratings · 19 buyers paid $6.20 · delivers within 10 minutes');
-    assert.equal(await lineOf('Logo Sketch'), 'Not rated yet · 2 buyers paid $4.80 · delivers within an hour');
+    assert.equal(await lineOf('Haiku Writer'), '★ 4.8 from 12 ratings · 31 paid jobs · 19 buyers paid $6.20 · delivers within 10 minutes');
+    assert.equal(await lineOf('Logo Sketch'), 'Not rated yet · 2 paid jobs · 2 buyers paid $4.80 · delivers within 1 hour');
     assert.doesNotMatch(await js('return document.querySelector(".market-services").innerText;'), /jobs done|from \d+ buyers?\b/);
     await captureElementBothThemes('trust-row', '.market-services .market-service');
     // A search reads what a provider wrote, not only the name: a word from a
@@ -737,7 +759,7 @@ app.whenReady().then(async () => {
     window.setSize(1180, 900);
     await wait(300);
     const hireQuote = await js('return document.querySelector(".market-hire-form").innerText;');
-    for (const label of ['Three lines about the garden.', due.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), 'You have 1 second to look at the delivery. After that the provider is paid automatically.', 'These figures hold until ']) assert.ok(hireQuote.includes(label), label);
+    for (const label of ['Three lines about the garden.', due.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), 'You have less than a minute to look at the delivery. After that the provider is paid automatically.', 'These figures hold until ']) assert.ok(hireQuote.includes(label), label);
     // Nobody set a limit in the search, so the quote names the exact price only.
     assert.ok(!hireQuote.includes('is at most'), 'no higher price than the one below');
     // rt17-b 4: an agent that pays from its own money is named on the line, never "From your main balance $0.00".
@@ -871,7 +893,7 @@ app.whenReady().then(async () => {
     await js('window.__mockMarketHire();');
     await until('.market-toast');
     const toastQuote = await js('return document.querySelector(".market-toast").innerText;');
-    for (const field of ['My assistant wants to hire Haiku Writer', 'From your main balance', 'Comes back when the job is over', 'Network fees', 'You have 1 second to look at the delivery. After that the provider is paid automatically.', 'Delivery deadline', 'Review after delivery', 'These figures hold until']) {
+    for (const field of ['My assistant wants to hire Haiku Writer', 'From your main balance', 'Comes back when the job is over', 'Network fees', 'You have less than a minute to look at the delivery. After that the provider is paid automatically.', 'Delivery deadline', 'Review after delivery', 'These figures hold until']) {
       assert.ok(toastQuote.includes(field), field);
     }
     assert.ok(!toastQuote.includes('is at most'), 'no higher price was allowed than the one below');
@@ -1785,6 +1807,7 @@ app.whenReady().then(async () => {
     await js('window.__mockMarketGate("updating"); window.__mockMarketHire(); return true;');
     await until('.market-needs .market-approval');
     await review();
+    await wait(1200);
     await clickApproval('.market-needs .market-approval');
     await until('.market-needs .market-approval .market-error');
     const gateCard = '.market-needs .market-approval';
@@ -1798,11 +1821,14 @@ app.whenReady().then(async () => {
     assert.match(await js(`return document.querySelector('${gateCard} .market-error + .market-details').innerText;`), /still on revision 8/);
     await capture('market-28b-updating-details');
     await js('window.__mockMarketGate("outdated"); return true;');
+    // Opening the previous refusal's Details moves the mock approval button.
+    await wait(1000);
     await clickApproval(gateCard);
     await untilText('This version of AgenC no longer works with the marketplace. Update AgenC to keep using it.');
     await show(gateCard);
     await capture('market-28c-needs-an-update');
     await js('window.__mockMarketGate(null); return true;');
+    await wait(1000);
     await clickText('No thanks', gateCard);
     await gone(gateCard);
 

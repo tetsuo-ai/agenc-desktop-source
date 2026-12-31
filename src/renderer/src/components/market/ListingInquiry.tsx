@@ -2,7 +2,7 @@ import { shownWords } from "../../../../shared/strangersWords.js";
 import { useCallback, useEffect, useState } from "react";
 import { availabilityView, sellerOnline, verifiedExchange, type ListingAgreement, type ListingExchangeView,
   type ListingHeartbeat, type ListingIdentity, type ListingMessage } from "../../../../vendor/agenc-wallet/listing-exchange.js";
-import { formatDuration } from "../../../../vendor/agenc-wallet/format.js";
+import { withinWords } from "./plainWords.js";
 import { timeAgo, useNow } from "../../market.js";
 
 /**
@@ -18,7 +18,7 @@ function SellerStatus({ heartbeat, lastReport, now }: { heartbeat: ListingHeartb
   if (seen === undefined) return null;
   const ready = availabilityView(heartbeat, now).status === "available";
   return <section className="market-provider-status" aria-label="Seller status">
-    {ready ? <OnlineNow>{`Online now, starts within ${formatDuration(heartbeat!.startSeconds)}`}</OnlineNow>
+    {ready ? <OnlineNow>{`Online now, starts ${withinWords(heartbeat!.startSeconds)}`}</OnlineNow>
       : sellerOnline(seen, now) ? <OnlineNow />
       : <span>{seen === null ? "No sign of the seller being online in the last 7 days" : `Last seen online ${timeAgo(seen, now)}`}</span>}
   </section>;
@@ -79,7 +79,8 @@ function InquiryForm({ identity, client, address, snapshot, lastReport, hireable
   const availability = availabilityView(view?.heartbeat?.message ?? null, now);
   return <section className="market-inquiry" aria-label="Listing inquiries">
     {/* Keep the listing's times while the exchange is unavailable. Only a verified heartbeat can enable questions. */}
-    {(view || error) && <SellerStatus heartbeat={view ? view.heartbeat?.message ?? null : snapshot ?? null} lastReport={view ? lastReport ?? null : lastReport} now={now} />}
+    {view || error ? <SellerStatus heartbeat={view ? view.heartbeat?.message ?? null : snapshot ?? null} lastReport={view ? lastReport ?? null : lastReport} now={now} />
+      : <div className="market-provider-status"><span><span className="market-meta-loading" role="status" aria-label="Checking whether the seller is online" /></span></div>}
     <div className="market-inline">
       <button type="button" className="market-button" onClick={() => reload(n => n + 1)} disabled={busy}>Refresh provider replies</button>
       {availability.status === "available" && !availability.inquiries &&

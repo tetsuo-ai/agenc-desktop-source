@@ -25,7 +25,7 @@ const visible = (html: string) => html.replace(/<details>.*?<\/details>/gs, "").
 
 it("says lengths of time in plain units", () => {
   expect([86400, 3600, 1800, 172800, 5400, 45, 1, 604800, 60].map(durationWords))
-    .toEqual(["24 hours", "1 hour", "30 minutes", "2 days", "90 minutes", "45 seconds", "1 second", "7 days", "1 minute"]);
+    .toEqual(["24 hours", "1 hour", "30 minutes", "2 days", "90 minutes", "less than a minute", "less than a minute", "7 days", "1 minute"]);
 });
 
 it("names the parties of a worker's transfer", () => {

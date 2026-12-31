@@ -340,6 +340,7 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
       return true;
     };
 
+    let waitStarted: number | undefined;
     const run = async (): Promise<MessageResult> => {
       // Wait for the original chat only before the first question. Neither
       // this wait nor the sleep between polls holds either inbox lock.
@@ -361,7 +362,8 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
       // A private reconnect may outlast one tool call. Stay inside the
       // 50-second budget and only wait on a send before dispatch.
       const sendWait = host.privateConnection ? 45 : 20;
-      const deadline = performance.now() + (!receive && grant ? sendWait : wait) * 1000;
+      waitStarted = performance.now();
+      const deadline = waitStarted + (!receive && grant ? sendWait : wait) * 1000;
       for (;;) {
         waiting = undefined;
         waitMs = 0;
@@ -395,7 +397,7 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
             if (restricted) {
               installed = true;
               conversations.add({ sessionId: id, agent, label, parent, contact: proposal.contact,
-                pin, cursor: access.cursor, idle, controller: new AbortController() });
+                pin, cursor: access.cursor, idle, controller: new AbortController() }, result.status === "submitted");
             }
           }
           const current = installed ? conversations.grants.get(id) : grant;
@@ -472,9 +474,34 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
       return declined;
     };
     try {
-      const result = await run().catch(() => declined);
-      if (host.signedOut && result.status === "declined") return signedOutResult(proposal);
-      return timeout ?? result;
+      const answer = await run().catch(() => declined);
+      if (host.signedOut && answer.status === "declined") return signedOutResult(proposal);
+      const result = timeout ?? answer;
+      // The grant or one-turn preview follows this contact across tool connections.
+      // Count completed waits only. A quick check costs no waiting time.
+      const chat = grant ?? conversations.previews.get(id);
+      if (!chat || !original || !sameTurn()) return result;
+      if (!receive || result.status !== "empty" || result.whileAway?.length || result.skipped) {
+        delete chat.waits;
+        return result;
+      }
+      const previous = (grant ?? priorPreview)?.waits;
+      const waits = chat.waits = previous?.turn === original ? previous : { turn: original, count: 0, ms: 0 };
+      if (!wait || waitStarted === undefined) return result;
+      // Keep later answers identical if an agent ignores the instruction to stop.
+      if (waits.count < 4) {
+        waits.ms += performance.now() - waitStarted;
+        waits.count++;
+      }
+      if (waits.count < 4) return result;
+      const elapsed = waits.ms < 90_000 ? Math.round(waits.ms / 1000) + " seconds" :
+        Math.round(waits.ms / 60_000) + " minutes";
+      const why = result.reason === slowRead ? "reading is paused and more messages may be waiting" :
+        waiting === "busy" ? "Messages is busy" :
+        waiting === "syncing" || result.reason === connecting ? "the two accounts are still connecting" :
+        result.reason === resting ? "Messages is offline or locked" : proposal.contact + " has not answered yet";
+      return { ...result, reason: "No answer for about " + elapsed + ". End this turn now and tell the person that " +
+        why + ". They can ask you to go on." };
     } finally {
       if (!grant && attempted && !accepted && original && (!signal.aborted || timeout === unanswered) && sameTurn()) {
         refused.set(id, { turn: original, count: (refused.get(id)?.count ?? 0) + 1 });

@@ -4,14 +4,15 @@
  * the amount in dollars and one main action; the card that asks opens under
  * it, and after a few rows the rest wait behind "Show all".
  */
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { MarketOfferAsk } from "../src/shared/market.js";
+import type { MarketOfferAsk, WorkerSetupCard } from "../src/shared/market.js";
 import type { JobAction } from "../src/vendor/agenc-wallet/business.js";
 import type { AgentView, JobView, Money, WalletOverview, WorkerQuote } from "../src/vendor/agenc-wallet/types.js";
 import { readEarnsNotBack, type MarketData } from "../src/renderer/src/market.js";
+import { MarketApprovalToast } from "../src/renderer/src/components/market/MarketApprovalToast.js";
 import { NeedsYou } from "../src/renderer/src/components/market/MarketPane.js";
 import { WAITING_SHOWN, WaitingList, waitingCount, waitingInbox, waitingRows } from "../src/renderer/src/components/market/WaitingForYou.js";
 import { workingJobText } from "../src/renderer/src/components/market/roomResultWords.js";
@@ -296,6 +297,27 @@ describe("an agent whose Earns did not come back on (0.1.22 H2)", () => {
   });
 });
 
+describe("a setup whose yes is being carried out", () => {
+  const card = { id: "setup_1", agentId: "agent_1", name: "My assistant", recipient: "", network: "real",
+    room: { downloadBytes: 0, switchOn: true }, funding: null } as unknown as WorkerSetupCard;
+  const draw = (more: Partial<WorkerSetupCard>) => {
+    const value = data({ workerSetup: [{ ...card, ...more }] });
+    return { count: waitingCount(value, 0), html: renderToStaticMarkup(createElement(WaitingList, { rows: rows(value) })),
+      toast: renderToStaticMarkup(createElement(MarketApprovalToast, { approvals: [], workerSetup: value.workerSetup!, onDecide: async () => {}, onOpenMarket() {} })) };
+  };
+
+  it("says that it runs, asks for no second yes and is not counted", () => {
+    const asks = draw({}), runs = draw({ preparing: true });
+    expect(visible(asks.html)).toContain("Waiting for you 1 Set up My assistant to take work My assistant asks Review");
+    expect(asks.count).toBe(1);
+    expect(asks.toast).toContain("Worker setup is waiting for your OK");
+    expect(visible(runs.html)).toContain("Waiting for you 0 Set up My assistant to take work My assistant asks Setting up now. This can take a few minutes. Details");
+    expect(runs.html).toMatch(/class="market-button market-wait-more"[^>]*>Details/);
+    expect(runs.count).toBe(0);
+    expect(runs.toast).toBe("");
+  });
+});
+
 describe("which agents Market asks about (0.1.22 H2)", () => {
   afterEach(() => vi.unstubAllGlobals());
   const agent = (id: string, enabled: boolean, retired = false) => ({ id, name: `Agent ${id}`, earn: { enabled, retired, minPayCents: 12 } }) as unknown as AgentView;
@@ -360,4 +382,205 @@ it("shows which previous wallet action is waiting, since when, and safe next ste
   expect(shown).toMatch(/Jobs.*Home.*paid work.*restart your computer/i);
   expect(html).not.toContain("<button");
   expect(shown).not.toMatch(FORBIDDEN);
+});
+
+it.each(["approve", "decline by keyboard", "answered elsewhere", "press before layout notification"])(
+  "waits 700 ms from the last movement of an open approval: %s", async how => {
+    const { installMiniDom, MiniElement, MiniEvent } = await import("./helpers/mini-dom.js");
+    vi.resetModules();
+    const dom = installMiniDom();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const { createRoot } = await import("react-dom/client");
+    const { waitingRows, WaitingList } = await import("../src/renderer/src/components/market/WaitingForYou.js");
+    const root = createRoot(dom.document.body as unknown as Element);
+    const decide = vi.fn(noop);
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now());
+    let shift = 0;
+    vi.spyOn(MiniElement.prototype, "offsetTop", "get").mockImplementation(function (this: InstanceType<typeof MiniElement>) {
+      const row = this.closest(".market-wait-row");
+      return shift + (row ? dom.document.querySelectorAll(".market-wait-row").indexOf(row) * 80 : 0);
+    });
+    const draw = (...ids: string[]) => act(async () => {
+      const approvals = ids.map(id => ({ id, agentId: "a1", agentName: "Agent", request: id, service: null,
+        terms: { deadline: Math.floor(Date.now() / 1000) + 600, reviewWindowSecs: 60 },
+        price: usd(500), deposits: usd(2), fees: usd(1), fromMain: usd(0), expiresAt: Date.now() + 600000 }));
+      root.render(createElement(WaitingList, { rows: waitingRows({
+        data: data({ approvals: approvals as never }), names: new Map(), now: Date.now(), onDecide: decide, onDecideOffer: noop,
+        onLook() {}, open() {}, refresh() {}, onNotice() {},
+      }) }));
+    });
+    const click = (button: InstanceType<typeof MiniElement>) => act(async () => {
+      if (how === "decline by keyboard") {
+        button.focus();
+        button.dispatchEvent(new MiniEvent("keydown", { key: "Enter" }));
+      }
+      button.dispatchEvent(new MiniEvent("click"));
+    });
+    try {
+      await draw("first", "target");
+      if (how === "answered elsewhere") await click(dom.document.querySelectorAll(".market-wait-more")[0]!);
+      await click(dom.document.querySelectorAll(".market-wait-more")[1]!);
+      await tick(1000);
+      const buttons = dom.document.querySelectorAll(".market-wait-details")[1]!.querySelector(".market-actions")!.querySelectorAll("button");
+      const button = buttons[how === "decline by keyboard" ? 1 : 0]!;
+      if (how === "answered elsewhere") {
+        const removed = dom.document.querySelector(".market-purchase-decision")!;
+        await draw("target");
+        await click(removed);
+      } else if (how === "press before layout notification") shift += 25;
+      else {
+        for (let i = 1; i <= 3; i++) {
+          await tick(500);
+          await draw(...["a", "b", "c"].slice(0, i), "first", "target");
+        }
+      }
+      await click(button);
+      await tick(699);
+      await click(button);
+      expect(decide).not.toHaveBeenCalled();
+      await tick(1);
+      await click(button);
+      expect(decide).toHaveBeenCalledExactlyOnceWith("target", how !== "decline by keyboard");
+    } finally {
+      await act(async () => root.unmount());
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+describe("a service that needs another approval", () => {
+  const end = new Date(2027, 0, 30, 12, 45, 25);
+  const day = 86_400_000;
+  const now = end.getTime() - 14 * day;
+  const when = `${end.toLocaleDateString(undefined, { month: "long", day: "numeric" })}, ${end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  const line = `To stay in Hire after ${when}, this service needs a new approval.`;
+  const refused = `Market can't approve this wording again. Change it to stay in Hire after ${when}.`;
+  const offer = { id: "writing", name: "Writer", wanted: true, listed: true, status: "live", approvalEndsAt: end.getTime() / 1000, renewal: "waiting" };
+  function model(patch = {}, time = now) {
+    const agent = { id: "seller", name: "Alice", earn: { enabled: true, offers: [{ ...offer, ...patch }] } };
+    const value = data({ overview: { agents: [agent] } as unknown as WalletOverview });
+    const waiting = waitingRows({ data: value, names: new Map(), now: time, onDecide: noop, onDecideOffer: noop,
+      onLook: noop, open: noop, refresh: noop, onNotice: noop });
+    expect(waitingCount(value, time)).toBe(waiting.length);
+    return { waiting, props: { agentId: agent.id, agentName: agent.name, offer: value.overview.agents[0]!.earn.offers[0]!, refresh: noop, now: time } };
+  }
+
+  it.each(["theme-light", "theme-dark", "theme-glass"])("shows the same local time and action on the card and in the row in %s", async theme => {
+    const { OfferRenewal } = await import("../src/renderer/src/components/market/OfferRenewal.js");
+    for (const renewal of ["refused", "needs_money", "waiting"]) {
+      const { waiting, props } = model({ renewal }), said = renewal === "refused" ? refused : line;
+      expect(waiting).toHaveLength(1);
+      expect(waiting[0]).toMatchObject({ title: "Writer", meta: ["Alice"], note: said, action: { label: "Renew approval" } });
+      for (const child of [createElement(OfferRenewal, props), createElement(WaitingList, { rows: waiting })]) {
+        const html = renderToStaticMarkup(createElement("div", { className: theme }, child));
+        expect(text(html).split(text(said))).toHaveLength(2);
+        expect(text(html).split("Renew approval")).toHaveLength(2);
+      }
+    }
+  });
+
+  it.each(["theme-light", "theme-dark", "theme-glass"])("leaves no row or space for a quiet service in %s", async theme => {
+    const { OfferRenewal } = await import("../src/renderer/src/components/market/OfferRenewal.js");
+    for (const { props, waiting } of [model({ renewal: null }), model({ renewal: undefined }), model({ approvalEndsAt: null }),
+      model({}, now - 1), model({}, end.getTime()), model({ wanted: false }), model({ status: "paused" }), model({ retired: true })]) {
+      expect(waiting).toEqual([]);
+      const html = renderToStaticMarkup(createElement("div", { className: theme }, createElement(OfferRenewal, props)));
+      expect(html).toBe(`<div class="${theme}"></div>`);
+    }
+  });
+
+  it("says after a press that there is no new approval yet, once the next read still waits for one", async () => {
+    const { installMiniDom, MiniEvent } = await import("./helpers/mini-dom.js");
+    vi.resetModules();
+    const dom = installMiniDom();
+    const { createRoot } = await import("react-dom/client");
+    const { OfferRenewal } = await import("../src/renderer/src/components/market/OfferRenewal.js");
+    const root = createRoot(dom.document.body as unknown as Element);
+    dom.window.agenc = { marketCall: async () => ({ ok: true, result: {} }) };
+    const draw = (patch: object) => act(async () => { root.render(createElement(OfferRenewal, model(patch).props)); });
+    const said = () => dom.document.body.textContent.replace("Renew approval", "");
+    const yet = `${line} There is none yet. AgenC tries again by itself.`;
+    try {
+      await draw({});
+      await draw({});
+      expect(said()).toBe(line);
+      await act(async () => { dom.document.querySelectorAll("button")[0]!.dispatchEvent(new MiniEvent("click")); });
+      expect(said()).toBe(line);
+      // The row goes while Market asks and comes back with the next read.
+      await draw({ renewal: null });
+      expect(said()).toBe("");
+      await draw({});
+      expect(said()).toBe(yet);
+      await draw({ renewal: "refused" });
+      expect(said()).toBe(refused);
+      // A later approval begins anew.
+      await draw({ approvalEndsAt: end.getTime() / 1000 - 1 });
+      expect(said()).not.toContain("There is none yet");
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["waiting", "needs_money"])("ends a silent renewal request for a service marked %s", async renewal => {
+    const { installMiniDom, MiniEvent } = await import("./helpers/mini-dom.js");
+    vi.resetModules();
+    const dom = installMiniDom();
+    const { createRoot } = await import("react-dom/client");
+    const { OfferRenewal } = await import("../src/renderer/src/components/market/OfferRenewal.js");
+    const root = createRoot(dom.document.body as unknown as Element);
+    const call = vi.fn(() => new Promise<never>(() => {}));
+    dom.window.agenc = { marketCall: call };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => { root.render(createElement(OfferRenewal, model({ renewal }).props)); });
+      const button = dom.document.querySelectorAll("button")[0]!;
+      await act(async () => { button.dispatchEvent(new MiniEvent("click")); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_001); });
+      expect(call).toHaveBeenCalledOnce();
+      expect(dom.document.body.textContent).toContain("Check the result before trying again.");
+      expect(button.hasAttribute("disabled")).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retries the saved service and asks for a funding quote only when needed", async () => {
+    const { installMiniDom, MiniEvent } = await import("./helpers/mini-dom.js");
+    vi.resetModules();
+    const dom = installMiniDom();
+    const { createRoot } = await import("react-dom/client");
+    const { OfferRenewal } = await import("../src/renderer/src/components/market/OfferRenewal.js");
+    const root = createRoot(dom.document.body as unknown as Element);
+    const quote = { agentId: "seller", quoteId: "fund_it", expiresAt: Date.now() + 300_000, confirmAction: true,
+      fromMain: usd(10), transferFee: usd(1), totalFromMain: usd(11), dailyRemaining: usd(0), networkReserve: usd(1),
+      checks: usd(5), workingReserve: usd(4), agentBalance: usd(0), listings: usd(0), registration: usd(0) };
+    const call = vi.fn(async (method: string, _params: unknown) => ({ ok: true, result: method === "earn.quote" ? quote : {} }));
+    dom.window.agenc = { marketCall: call };
+    const draw = (renewal: string) => act(async () => { root.render(createElement(OfferRenewal, model({ renewal }).props)); });
+    const click = (label: string) => act(async () => {
+      const button = dom.document.querySelectorAll("button").find(b => b.textContent === label);
+      expect(button).toBeDefined();
+      button!.dispatchEvent(new MiniEvent("click"));
+    });
+    try {
+      const service = { agentId: "seller", offerId: "writing" };
+      await draw("refused");
+      await click("Renew approval");
+      expect(call.mock.calls).toEqual([["earn.renew", service]]);
+      call.mockClear();
+      await draw("needs_money");
+      await click("Renew approval");
+      expect(call.mock.calls).toEqual([["earn.quote", service]]);
+      await click("Approve and continue");
+      expect(call.mock.calls.slice(1)).toEqual([["earn.approveFunding", { quoteId: quote.quoteId }], ["earn.renew", service]]);
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -13,3 +13,10 @@ it("adds the next page of the same list, and replaces the jobs shown when the wa
   expect(nextWorkPage(first, page(["x", "a"], { relisted: true }), first.next!).jobs.map(j => j.task)).toEqual(["x", "a"]);
   expect(nextWorkPage(first, page(["y"]), 0).jobs.map(j => j.task)).toEqual(["y"]);
 });
+
+it("keeps the reason an outside job cannot be opened beside the other pages", () => {
+  const outside = { task: "a", code: "policy", message: "The buyer keeps this job outside the marketplace.", retryable: false };
+  const first = { ...page(["b"]), leftOut: [outside] };
+  expect(nextWorkPage(first, { ...page(["c"]), leftOut: [] }, 1).leftOut).toEqual([outside]);
+  expect(nextWorkPage(first, { ...page(["c"]), leftOut: [] }, 0).leftOut).toEqual([]);
+});

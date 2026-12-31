@@ -55,6 +55,7 @@ const EXPECTED: readonly WalletMethod[] = [
   "activity.list",
   "earn.set",
   "earn.offer",
+  "earn.renew",
   "earn.quote",
   "earn.approveFunding",
   "approvals.page",
@@ -213,7 +214,7 @@ describe("the Market panel's requests", () => {
   });
 
   it("keep moving money for earning in the person's hands: quote and approval are owner requests, a whole delivery an agent may read", () => {
-    for (const method of ["earn.quote", "earn.approveFunding"] as const) {
+    for (const method of ["earn.quote", "earn.approveFunding", "earn.renew"] as const) {
       expect(PANEL_METHODS.has(method)).toBe(true);
       expect(AGENT_METHODS).not.toContain(method);
     }

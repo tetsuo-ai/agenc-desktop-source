@@ -8,7 +8,8 @@ import type { AgentView, ApprovalView, JobView, WorkerJobView, WorkerQuote } fro
 
 vi.mock("../../market.js", async (load) => ({ ...(await load<typeof import("../../market.js")>()), marketCall: vi.fn(async () => { throw new Error("no wallet"); }) }));
 const asked: unknown[] = [];
-vi.mock("./ConnectedJobPanels.js", () => ({
+vi.mock("./ConnectedJobPanels.js", async load => ({
+  ...(await load<typeof import("./ConnectedJobPanels.js")>()),
   TransferDecision: (props: { request: unknown }) => { asked.push(props.request); return null; },
 }));
 

@@ -629,3 +629,16 @@ it("checks the hourly allowance again when the spare crosses the ten-minute mark
     expect(f.ways[1].socket.destroyed).toBe(false);
   } finally { f.gate.close(); vi.useRealTimers(); }
 });
+
+it("drops the retry on Lock during the second after a refusal", async () => {
+  try {
+    const { client, attempts, advance } = await stalled();
+    attempts[0].receive.write(Buffer.from([5,4,0,1]));
+    await advance(0);
+    expect(attempts[0].socket.destroyed).toBe(true);
+    expect(client.socket.destroyed).toBe(false);
+    client.socket.destroy();
+    await advance(0);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});

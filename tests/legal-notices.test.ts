@@ -3,7 +3,7 @@
  * two notices; the main process alone decides the path: Resources/legal in a packaged app, the
  * repository's build/legal or its own files in a development copy.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,4 +114,11 @@ describe("a development copy", () => {
     expect(legalNoticePath("eula", { packaged: false, resourcesPath: RESOURCES, appPath: "/repo", exists })).toBe(join("/repo", "build", "legal", "EULA.txt"));
     expect(legalNoticePath("eula", { packaged: true, resourcesPath: RESOURCES, appPath: "/repo", exists })).toBe(join(RESOURCES, "legal", "EULA.txt"));
   });
+});
+
+it("includes Messages in the official build terms starting with 0.1.51", () => {
+  const terms = readFileSync("EULA.md", "utf8");
+  expect(terms).toContain("Version 2.1, effective with AgenC Desktop 0.1.51.");
+  expect(terms).toContain("You must be at least 18 years old to use the marketplace connection or Messages.");
+  expect(terms).toContain("the AgenC protocol and Messages is also covered by the terms at https://agenc.ag/terms.");
 });

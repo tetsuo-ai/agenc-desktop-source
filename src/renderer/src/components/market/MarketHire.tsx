@@ -32,7 +32,7 @@ import { BriefFields, useBriefFields } from "./JobTerms.js";
 import { asksAbility, durationWords, reputationWords, requiredAbilityWords, whenWords } from "./plainWords.js";
 import type { AgentView, ApprovalView, JobView, ServiceView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { parseDollars, useNow } from "../../market.js";
-import { FullField, ActionError, approvalButton, JobQuoteDetails, DollarInput, MarketSelect, add, useAction, focusOnLoss } from "./parts.js";
+import { FullField, ActionError, approvalButton, JobQuoteDetails, DollarInput, MarketSelect, add, useAction, useRefusalOf, focusOnLoss } from "./parts.js";
 import { ServiceIdentity } from "./ServiceIdentity.js";
 import { defaultHirePayer, hireButtonLabel, hirePayerOptions, postButtonLabel } from "./hireFormWords.js";
 
@@ -79,9 +79,10 @@ function useRequestFocus(heading: { readonly current: HTMLElement | null }) {
   };
 }
 
-export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm, service, inquiries, maxPriceCents, listingAgreement, onListing, onProvider, payers, chatAgentId, onHired, onCancel, refresh }: FormProps & {
+export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm, service, inquiries, report, maxPriceCents, listingAgreement, onListing, onProvider, payers, chatAgentId, onHired, onCancel, refresh }: FormProps & {
   readonly service: ServiceView;
   readonly inquiries?: ReactNode;
+  readonly report?: ReactNode;
   readonly listingAgreement?: ListingAgreement;
   readonly maxPriceCents?: number;
   readonly onListing: (id: string) => void;
@@ -122,6 +123,7 @@ export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm,
   }, [offered]);
   const brief = useBriefFields(saved);
   const revision = useKeptFields(form, { request, agentId, criteria: brief.criteria, date: brief.date, ...brief.entry });
+  useRefusalOf(action, JSON.stringify([request, brief.criteria]));
   const [privateInputs,setPrivateInputs] = useState<PrivateRequirement>();
   const now = useNow(1000);
   useEffect(()=>setPrivateInputs(undefined),[agentId,service.listing]);
@@ -180,7 +182,7 @@ export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm,
     <div className="market-hire-form" ref={heading} tabIndex={-1} role="group" aria-label={`Hire ${displayed.name}`}>
       <ServiceDetails service={displayed} inquiries={inquiries} />
       {service.price.mint && <p>Keep a little SOL for fees and rent when you hire with USDC.</p>}
-      <ServiceIdentity service={displayed} onProvider={onProvider} />
+      <ServiceIdentity service={displayed} onProvider={onProvider} report={report} />
       <ProviderFacts service={displayed} onListing={onListing} />
       <label className="market-field" htmlFor={requestId}>
         <span>What do you want done?</span>
@@ -296,6 +298,7 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
     request, reward, usdc, days, slots, reputation, mask, fileNames, criteria: brief.criteria, date: brief.date, ...brief.entry,
   });
   useEffect(() => { setPrivateInputs(undefined); setAttached(false); }, [slots]);
+  useRefusalOf(action, JSON.stringify([request, brief.criteria, fileNames]));
   const requiredFiles = fileNames.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
   let outputs: OutputAgreement | undefined;
   let fileProblem: string | null = null;

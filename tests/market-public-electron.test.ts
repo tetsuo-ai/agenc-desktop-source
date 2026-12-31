@@ -118,7 +118,7 @@ it("pages the public catalog with custody disabled, then binds a buyer-selected 
   expect(result.error).toBeUndefined();
   expect(result).toMatchObject({ count: 301, missingFromLive: true, custodyCalls: 0, approved: true });
   expect(result.task).toBeTruthy();
-  expect(result.available).toMatch(/^Online now, starts within /);
+  expect(result.available).toContain("Online now, starts in less than a minute");
   expect(result.card).toContain(result.digest);
   expect(result.card).toMatch(/Pays and reviews\s*MainWallet1111/);
   expect(result.card).toContain("Text format");

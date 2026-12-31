@@ -232,3 +232,37 @@ it("keeps typed words through a failed release check and clears them for another
     expect(field()?.value).not.toBe("My draft");
   } finally { await view.close(); vi.useRealTimers(); }
 });
+
+it("shows why Market cannot open a buyer-hosted job beside the jobs it can take", () => {
+  const unavailable_reason = "The buyer keeps this job outside the marketplace. Market cannot open or take it.";
+  const outside = { ...usdc, unavailable_reason };
+  const html = rows({ jobs: [outside, sol], onLook: () => {} });
+  expect(html).toContain(unavailable_reason);
+  expect(html.match(/Look at it/g)).toHaveLength(1);
+  expect(html).not.toContain("tasks/" + outside.pda);
+});
+
+it("offers Report only for another person's open job", () => {
+  const html = rows({ posted:new Set([usdc.pda]) });
+  const jobs = html.split("</li>");
+  expect(jobs[0]).not.toContain("Report");
+  expect(jobs[1]).toContain(">Report</button>");
+});
+
+it("reports the open task by address from the list and the closer look, never from a held job", async () => {
+  const job = { task: usdc.pda, title: usdc.title, criteria: [], reward: money("100000", 1), payout: money("90000", 1),
+    deposit: money("500000", 5), expiresAt: null, releaseBy: null, canSubmit: false, canRelease: false, reviewSeconds: 3600 };
+  vi.mocked(marketCall).mockResolvedValueOnce({ jobs: [job], held: null, next: null } as never)
+    .mockResolvedValueOnce({ jobs: [], held: job, next: null } as never);
+  const view = await openJobs(async () => ({ ok: true, tasks: [usdc] }));
+  const report = vi.fn(async () => {});
+  Object.assign(window.agenc, { marketReport: report });
+  try {
+    await view.click("Report");
+    await view.click("Look at it");
+    await view.click("Report");
+    expect(report.mock.calls).toEqual([["job", usdc.pda], ["job", usdc.pda]]);
+    await view.click("Refresh jobs");
+    expect(view.text()).not.toContain("Report");
+  } finally { await view.close(); }
+});

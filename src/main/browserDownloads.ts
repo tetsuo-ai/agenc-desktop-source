@@ -11,9 +11,16 @@ function isLink(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
+// A Mac volume can treat differently cased or composed spellings as one file.
+function reservation(path: string) {
+  return process.platform === "darwin" ? path.normalize("NFD").toLowerCase() : path;
+}
+
 export class BrowserDownloads {
   #project: string | null = null;
   #own: string | null = null;
+  /** Names given to downloads that are still running: their files may not be there yet. */
+  readonly #running = new Set<string>();
 
   /** The open chat's project, or null. */
   get project(): string | null { return this.#project; }
@@ -37,12 +44,31 @@ export class BrowserDownloads {
     return at;
   }
 
-  /** Where a file with this name goes, or null when it cannot be saved. */
+  /**
+   * Where a file with this name goes, or null when it cannot be saved. A page can start a download by itself, so a file
+   * that is there already is never replaced: the new one gets a number. `done` follows when the download has ended.
+   */
   pathFor(name: string): string | null {
     try {
-      const target = join(this.folder(), basename(name));
-      // Chromium writes the second one first and gives it the name at the end.
-      return isLink(target) || isLink(`${target}.crdownload`) ? null : target;
-    } catch { return null; }
+      const folder = this.folder(), file = basename(name);
+      const [, stem, end = ""] = /^(.+?)((?:\.tar)?\.[^.]+)?$/s.exec(file)!;
+      for (let number = 0; number < 1000; number++) {
+        const target = join(folder, number === 0 ? file : `${stem} (${number})${end}`);
+        // Chromium writes the second one first and gives it the name at the end.
+        const early = `${target}.crdownload`;
+        if (isLink(target) || isLink(early)) return null;
+        if (this.#running.has(reservation(target)) || this.#running.has(reservation(early)) ||
+            existsSync(target) || existsSync(early)) continue;
+        this.#running.add(reservation(target));
+        this.#running.add(reservation(early));
+        return target;
+      }
+    } catch { /* The folder cannot be used. */ }
+    return null;
+  }
+
+  done(target: string): void {
+    this.#running.delete(reservation(target));
+    this.#running.delete(reservation(`${target}.crdownload`));
   }
 }

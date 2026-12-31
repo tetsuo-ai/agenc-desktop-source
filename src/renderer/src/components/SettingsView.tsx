@@ -933,12 +933,14 @@ export function ListingRow({ view }: { view?: ListingView }) {
   const { pages, busy, retryAt, notice } = view ?? { pages: [] };
   const page = pages.length === 1 ? pages[0] : pages.find(p => p.id === selected);
   const checked = page?.state === "public";
+  const outdated = pages.filter(p => p.oldCode);
   const action = checked ? page.remove : page?.publish;
   const status = !view ? "Checking the marketplace…"
     : retryAt ? <ListingWait until={retryAt} />
     : busy ? "Saving…"
     : !page ? (!pages.length && !notice ? "Offer a service or take a job first." : "")
     : checked ? `Public as @${page.name} on ${page.label}`
+    : page.oldCode ? ""
     : page.state === "other" ? `${page.label} lists @${page.name}. The name, account or contact code does not match yours.`
     : page.state === "inUse" ? "This field is in use. AgenC will leave the other text alone."
     : "Off";
@@ -952,7 +954,13 @@ export function ListingRow({ view }: { view?: ListingView }) {
             ...pages.map(p => ({ value: p.id, label: p.name ? `${p.label} (@${p.name})` : p.label }))]}
           onChange={select} />
       </div>}
-      <div role="status">{status}{notice && <div>{notice}</div>}</div>
+      <div role="status">{status}
+        {!busy && outdated.map(p => <div key={p.id}>
+          {`${p.label} lists an old contact code for @${p.name}. ` +
+            (page === p ? "Choose Replace to update it." : `Select ${p.label} and choose Replace to update it.`)}
+        </div>)}
+        {notice && <div>{notice}</div>}
+      </div>
       {notice && !busy && <button className="btn-secondary" data-listing="">Check again</button>}
     </>}>
       {page?.state === "other" ? <>

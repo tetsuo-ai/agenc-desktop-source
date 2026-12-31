@@ -4,6 +4,7 @@ export interface ListingPage {
   label: string;
   state: "off" | "public" | "other" | "inUse";
   name?: string;
+  oldCode?: true;
   publish?: string;
   remove?: string;
 }

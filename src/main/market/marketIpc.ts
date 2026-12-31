@@ -21,7 +21,8 @@ import { marketSecretExists } from "./marketSecrets.js";
  * which hold a narrower connection (see marketTools.ts).
  */
 
-import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
+import { marketReport } from "../reports.js";
+import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
@@ -118,6 +119,7 @@ export const PANEL_METHODS: ReadonlySet<string> = new Set<WalletMethod>([
   "activity.list",
   "earn.set",
   "earn.offer",
+  "earn.renew",
   "earn.quote",
   "earn.approveFunding",
   "approvals.page",
@@ -247,6 +249,11 @@ export function registerMarketIpc(host: MarketHost, isTrustedShellDocument: Trus
     }
   });
   ipcMain.handle("agenc:market:rehearse",async (event,agent,draft,sample)=>{guard(event);return peers().rehearse(agent,draft,sample);});
+  ipcMain.handle("agenc:market:report", async (event, kind: unknown, address: unknown) => {
+    guard(event);
+    const url = marketReport(kind, address);
+    if (url && event.sender.isFocused()) await shell.openExternal(url);
+  });
   ipcMain.handle("agenc:market:publicTasks", (event, query) => {
     guard(event);
     const filters = z.object(openTaskInputs).strict().safeParse(query);

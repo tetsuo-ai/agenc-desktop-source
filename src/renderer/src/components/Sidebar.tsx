@@ -11,6 +11,7 @@ import { moveFocus } from "../chatKeyboard.js";
 import { visibleOverlay } from "../typeToComposer.js";
 import { timelineEnabled } from "../timeline.js";
 import {
+  createContext,
   memo,
   useCallback,
   useEffect,
@@ -27,9 +28,8 @@ import type {
   DaemonStatus,
   SessionInfo,
 } from "../../../shared/types.js";
-import type { AppUpdateState } from "../../../shared/appUpdates.js";
 import { sidebarUpdateCard } from "../appUpdatePresentation.js";
-import type { AppUpdateAction } from "../useAppUpdate.js";
+import type { useAppUpdate } from "../useAppUpdate.js";
 import { formatCount, sessionLabel } from "../store.js";
 import { displayTitle, isLeakedPrefixTitle } from "../sessionMeta.js";
 import { sessionPr, sessionPrIndicator, sessionPrLabel, type SessionPrRow } from "../sessionPr.js";
@@ -498,6 +498,9 @@ function archivedActivityTimestamp(
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+// Only the footer subscribes. A progress tick skips the memoized session list.
+export const SidebarUpdates = createContext<ReturnType<typeof useAppUpdate> | null>(null);
+
 /**
  * Memoized: the app re-renders on every store change, and the sidebar only
  * needs a new pass when one of its own inputs did. The parent keeps its
@@ -519,12 +522,7 @@ export const Sidebar = memo(function Sidebar({
   onMetaChange,
   onForkSession,
   onOpenSettings,
-  appUpdate,
-  appUpdateBusy = null,
   hasActiveWork = false,
-  onOpenUpdates,
-  onRelaunchToUpdate,
-  onOpenUpdateDownloadPage,
   onOpenPlugins,
   pluginsActive,
   onOpenRoutines,
@@ -570,16 +568,8 @@ export const Sidebar = memo(function Sidebar({
   readonly onMetaChange: (sessionId: string, patch: SessionMeta) => void;
   readonly onForkSession: (session: SessionInfo) => void;
   readonly onOpenSettings: () => void;
-  readonly appUpdate?: AppUpdateState | null;
-  /** The update action in flight, so the card can say it is relaunching. */
-  readonly appUpdateBusy?: AppUpdateAction | null;
   /** Turns, goal runs or other work that a relaunch would interrupt. */
   readonly hasActiveWork?: boolean;
-  readonly onOpenUpdates?: () => void;
-  /** Installs the downloaded update and starts the new version. */
-  readonly onRelaunchToUpdate?: () => void;
-  /** For a copy that installs by hand: opens the page the update comes from. */
-  readonly onOpenUpdateDownloadPage?: () => void;
   readonly onOpenPlugins: () => void;
   readonly pluginsActive: boolean;
   readonly onOpenRoutines?: () => void;
@@ -613,8 +603,6 @@ export const Sidebar = memo(function Sidebar({
   readonly onReconnect: () => void;
 }): ReactNode {
   const [menu, setMenu] = useState<MenuState>(null);
-  const showUpdateCard = onRelaunchToUpdate !== undefined && onOpenUpdateDownloadPage !== undefined &&
-    sidebarUpdateCard(appUpdate, { busy: appUpdateBusy, hasActiveWork }) !== null;
   const [projectMenu, setProjectMenu] = useState<ProjectMenuState>(null);
   const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(
     () => loadStringSet(COLLAPSED_PROJECTS_KEY),
@@ -1522,35 +1510,40 @@ export const Sidebar = memo(function Sidebar({
 
       <footer className="side-bottom">
         {archiveNotice}
-        {/* An update installing stops Core on purpose and the app refuses to
-            reconnect until it is done: the update card says what is happening. */}
-        {status !== "connected" && appUpdate?.status !== "installing" && (
-          <nav className="side-connection" aria-label="Connection">
-            <button className="side-utility-item" type="button" onClick={onReconnect}>
-              <span className={`status-dot ${status}`} />
-              <span>{status === "connecting" ? "Connecting…" : "Reconnect daemon"}</span>
-            </button>
-          </nav>
-        )}
-        {showUpdateCard && (
-          <SidebarUpdateCard
-            state={appUpdate}
-            busy={appUpdateBusy}
-            hasActiveWork={hasActiveWork}
-            onRelaunch={onRelaunchToUpdate!}
-            onOpenDownloadPage={onOpenUpdateDownloadPage!}
-          />
-        )}
-        <SidebarProfileMenu
-          personName={personName}
-          avatarImage={avatarImage}
-          projectCwd={projectCwd}
-          onOpenSettings={onOpenSettings}
-          // The card is the update's one control while it shows; the small
-          // indicator beside the profile would only repeat it.
-          appUpdate={showUpdateCard ? null : appUpdate}
-          onOpenUpdates={onOpenUpdates}
-        />
+        <SidebarUpdates.Consumer>
+          {(update) => {
+            const showCard = update !== null && sidebarUpdateCard(update.state, { busy: update.busy, hasActiveWork }) !== null;
+            return <>
+              {/* Installing stops Core on purpose. The card explains the pause. */}
+              {status !== "connected" && update?.state?.status !== "installing" && (
+                <nav className="side-connection" aria-label="Connection">
+                  <button className="side-utility-item" type="button" onClick={onReconnect}>
+                    <span className={`status-dot ${status}`} />
+                    <span>{status === "connecting" ? "Connecting…" : "Reconnect daemon"}</span>
+                  </button>
+                </nav>
+              )}
+              {showCard && (
+                <SidebarUpdateCard
+                  state={update.state}
+                  busy={update.busy}
+                  hasActiveWork={hasActiveWork}
+                  onRelaunch={update.install}
+                  onOpenDownloadPage={update.download}
+                />
+              )}
+              <SidebarProfileMenu
+                personName={personName}
+                avatarImage={avatarImage}
+                projectCwd={projectCwd}
+                onOpenSettings={onOpenSettings}
+                update={update}
+                hasActiveWork={hasActiveWork}
+                hideIndicator={showCard}
+              />
+            </>;
+          }}
+        </SidebarUpdates.Consumer>
       </footer>
 
       {menu !== null && menuSession !== null && (

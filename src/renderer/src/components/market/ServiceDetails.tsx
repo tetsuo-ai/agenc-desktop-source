@@ -2,7 +2,7 @@ import { shownWords } from "../../../../shared/strangersWords.js";
 import { Availability, OnlineNow } from "./ListingInquiry.js";
 import { SellerDetails } from "./SellerQuote.js";
 import { useState, type ReactNode } from "react";
-import { formatDuration } from "../../../../vendor/agenc-wallet/format.js";
+import { withinWords } from "./plainWords.js";
 import { sellerOnline } from "../../../../vendor/agenc-wallet/listing-exchange.js";
 import type { Money, ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 import { receiptAmount } from "../../../../shared/market.js";
@@ -123,33 +123,39 @@ export function ServiceDetails({ service, inquiries }: {
 }
 
 /**
- * The line under a service: whether the seller is online, its stars with how many
- * ratings they are, what buyers paid it and how many buyers, and how fast it delivers.
- * Stars and sales are weighed by money in the wallet; a count of jobs is never shown
- * alone. Of a seller who is not online the line says nothing: the opened service does.
+ * The line under a service shows its own paid jobs and delivery time.
+ * When only the seller has a record, say whose jobs they were.
  */
 function salesTotal({ paid, paidUsdc }: { paid: Money; paidUsdc?: Money }) {
   if (!paidUsdc) return marketDollars(paid);
   return [paid.lamports === "0" ? "" : receiptAmount(paid), receiptAmount(paidUsdc)].filter(Boolean).join(" + ");
 }
 
-export function ServiceMeta({ service }: { readonly service: ServiceView }) {
+export function ServiceMeta({ service, open }: { readonly service: ServiceView; readonly open?: boolean }) {
   const parts: string[] = [];
   if (service.record === "ready") {
-    parts.push(
-      service.rating !== null
-        ? `★ ${service.rating.toFixed(1)} from ${plural(service.ratingCount, "rating", "ratings")}`
-        : "Not rated yet",
-    );
-    const paid = salesTotal(service);
-    if (service.jobsDone === 0) parts.push("No paid jobs yet");
-    else if (paid !== null) parts.push(`${plural(service.buyers, "buyer", "buyers")} paid ${paid}`);
+    const sellerJobs = service.offeredBy?.jobsDone ?? 0;
+    if (service.jobsDone === 0 && sellerJobs > 0) {
+      parts.push(`New service, ${plural(sellerJobs, "paid job", "paid jobs")} by this seller`);
+    } else {
+      parts.push(
+        service.rating !== null
+          ? `★ ${service.rating.toFixed(1)} from ${plural(service.ratingCount, "rating", "ratings")}`
+          : "Not rated yet",
+      );
+      const paid = salesTotal(service);
+      if (service.jobsDone === 0) parts.push("No paid jobs yet");
+      else {
+        parts.push(plural(service.jobsDone, "paid job", "paid jobs"));
+        if (paid !== null) parts.push(`${plural(service.buyers, "buyer", "buyers")} paid ${paid}`);
+      }
+    }
   }
-  if (service.deliverySecs !== null) parts.push(`delivers within ${formatDuration(service.deliverySecs)}`);
+  if (service.deliverySecs !== null) parts.push(`delivers ${withinWords(service.deliverySecs)}`);
   const online = sellerOnline(service.availability?.heartbeat?.issued ?? service.lastReport, useNow());
   return (
-    <span className="market-muted market-service-meta">
-      {online && <><OnlineNow />{parts.length > 0 && " · "}</>}
+    <span className="market-muted market-service-meta" title={parts.join(" · ")}>
+      {!open && online && <><OnlineNow />{parts.length > 0 && " · "}</>}
       {service.record === "loading" && <span className="market-meta-loading" role="status" aria-label="Reading its record" />}
       {parts.join(" · ")}
     </span>
@@ -160,6 +166,9 @@ export function ServiceMeta({ service }: { readonly service: ServiceView }) {
 function monthYear(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
+
+/** What the marketplace knows about a seller, in the order it is shown. */
+const FACTS = ["On the marketplace since", "Paid jobs, all services", "Turned down", "Disputes lost", "Deposit for taking jobs", "Also offers"];
 
 /** "none", "once", "3 times" */
 function times(count: number): string {
@@ -174,13 +183,26 @@ function times(count: number): string {
  * provider's words, so they sit outside its description.
  */
 export function ProviderFacts({ service, onListing }: { readonly service: ServiceView; readonly onListing: (id: string) => void }) {
+  // The same rows stand there from the start, so nothing under them moves when the record arrives.
   if (service.record === "loading") {
-    return <p className="market-muted market-provider-note" role="status">Reading who offers it…</p>;
+    return (
+      <div className="market-provider">
+        <h4>Who offers it</h4>
+        <dl className="market-facts">
+          {FACTS.map((label, index) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd><span className="market-meta-loading" {...(index === 0 ? { role: "status", "aria-label": "Reading who offers it…" } : { "aria-hidden": true })} /></dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
   }
   // A wallet older than this panel sends no record at all: that is "could not be read".
   const provider = service.offeredBy ?? null;
   if (provider === null) {
-    return <p className="market-muted market-provider-note">Who offers it could not be read right now.</p>;
+    return <div className="market-provider"><p className="market-muted market-provider-note">Who offers it could not be read right now.</p></div>;
   }
   const paid = salesTotal(provider);
   const deposit = marketDollars(provider.deposit);
@@ -213,12 +235,12 @@ export function ProviderFacts({ service, onListing }: { readonly service: Servic
             <dd>{value}</dd>
           </div>
         ))}
-        {others.length > 0 && <div>
+        <div>
           <dt>Also offers</dt>
-          <dd>{others.slice(0, 3).map((other) => (
+          <dd>{others.length === 0 ? "nothing else" : others.slice(0, 3).map((other) => (
             <button type="button" key={other.listing} className="market-link" onClick={() => onListing(other.listing)}>{other.name}</button>
           ))}</dd>
-        </div>}
+        </div>
       </dl>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AppUpdateState } from "../../shared/appUpdates.js";
 import { cleanIpcError } from "./settingsData.js";
@@ -93,5 +93,6 @@ export function useAppUpdate(): {
       }
     }
   }, [accept]);
-  return { state, busy, error, check, download, install, setAutomaticChecks };
+  return useMemo(() => ({ state, busy, error, check, download, install, setAutomaticChecks }),
+    [state, busy, error, check, download, install, setAutomaticChecks]);
 }

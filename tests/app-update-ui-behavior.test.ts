@@ -113,7 +113,7 @@ interface HarnessResult {
     };
   }[];
   readonly narrow: { readonly overflow: boolean; readonly buttonOverflow: boolean };
-  readonly nativeKeyboard: { readonly openedGeneral: boolean; readonly focusOutline: string; readonly focusRadius: string };
+  readonly nativeKeyboard: { readonly focusedUpdate: boolean; readonly focusOutline: string; readonly focusRadius: string };
   readonly settingsIntegration: {
     readonly sectionHeading: string;
     readonly updateCount: number;
@@ -125,12 +125,24 @@ interface HarnessResult {
     readonly callsAfterNavigation: Record<string, number>;
   };
   readonly appIntegration: {
+    readonly focusedUpdate: boolean;
+    readonly settingsStayedClosed: boolean;
+    readonly reasonShown: boolean;
     readonly selectedSection: string;
     readonly heading: string;
     readonly updateVisible: boolean;
     readonly navHasUpdates: boolean;
     readonly calls: Record<string, number>;
     readonly errors: readonly string[];
+  };
+  readonly menuFlow: {
+    readonly checkingMs: number;
+    readonly afterCheck: string;
+    readonly afterDownload: string;
+    readonly afterInstall: boolean;
+    readonly afterPage: boolean;
+    readonly failedPage: string;
+    readonly calls: readonly number[][];
   };
   readonly downloadPage: {
     readonly hint: boolean;
@@ -199,7 +211,7 @@ async function runHarness(): Promise<HarnessResult> {
             return <>
               <aside className="app-sidebar" style={{ width: 260, marginBottom: 24 }}>
                 <SidebarProfileMenu avatarImage=""
-                  appUpdate={update.state} onOpenUpdates={() => actions.push("general")}
+                  update={update} hasActiveWork={active}
                   onOpenSettings={() => actions.push("settings")} />
               </aside>
               <UpdateSettings state={update.state} busy={update.busy} error={update.error} appVersion="0.1.0"
@@ -245,15 +257,17 @@ async function runHarness(): Promise<HarnessResult> {
               const staleInitialIgnored = latest.state.status;
               const indicatorLabel = document.querySelector(".profile-update-trigger").getAttribute("aria-label");
               document.querySelector(".profile-update-trigger").click();
-              document.querySelector(".profile-trigger").click();
               await settle();
-              const menuItems = Array.from(document.querySelectorAll('[role="menuitem"]')).map(el => el.textContent.trim());
+              const menuItems = Array.from(document.querySelectorAll('[role="menuitem"]'))
+                .map(el => (el.querySelector(".profile-update-line > span") ?? el).textContent.trim());
+              if (!document.activeElement.matches(".profile-menu-update")) throw Error("The indicator missed the update row");
+              document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
               document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
               document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
               const keyboardSettings = document.activeElement.textContent.trim();
               document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
               await settle();
-              const escapeRestored = document.activeElement === document.querySelector(".profile-trigger");
+              const escapeRestored = document.activeElement === document.querySelector(".profile-update-trigger");
               document.querySelector(".profile-trigger").click();
               await settle();
               const settingsItem = Array.from(document.querySelectorAll('[role="menuitem"]')).find(el => el.textContent.trim() === "Settings");
@@ -372,6 +386,52 @@ async function runHarness(): Promise<HarnessResult> {
               await emit({ ...available, revision: 32 });
               return { hint, releaseKeyHint, buttons, downloadCalls, openedMessage, indicatorLabel };
             },
+            menuFlow: async () => {
+              const row = () => document.querySelector(".profile-menu-update");
+              const label = () => row()?.querySelector(".profile-update-line > span")?.textContent;
+              const twice = () => { const item = row(); item.click(); item.click(); };
+              const counts = [];
+              const start = { ...calls };
+              const record = () => counts.push(["check", "download", "install"].map(key => calls[key] - start[key]));
+              await emit({ ...base, revision: 33 });
+              document.querySelector(".profile-trigger").click();
+              await settle();
+              const begin = performance.now();
+              twice();
+              pending.check.resolve({ ...available, revision: 34 });
+              await settle();
+              if (label() !== "Checking for updates") throw Error("Fast check skipped the waiting state");
+              while (label() === "Checking for updates" && performance.now() - begin < 2000) await settle();
+              const checkingMs = performance.now() - begin;
+              const afterCheck = label();
+              record();
+              twice();
+              await emit({ ...available, revision: 35, status: "downloading", progress: { percent: 43 } });
+              const afterDownload = row().querySelector(".profile-update-detail").textContent;
+              twice();
+              record();
+              pending.download({ ...available, revision: 36, status: "downloaded", canInstall: true, canDownload: false });
+              await settle();
+              twice();
+              await settle();
+              const afterInstall = !row();
+              record();
+              await emit({ ...available, revision: 37, installMode: "download-page" });
+              document.querySelector(".profile-trigger").click();
+              await settle();
+              twice();
+              pending.download({ ...available, revision: 38, installMode: "download-page", status: "error", message: "Could not open the page." });
+              await settle();
+              const failedPage = row().querySelector(".profile-update-reason").textContent;
+              record();
+              twice();
+              pending.download({ ...available, revision: 39, installMode: "download-page" });
+              await settle();
+              const afterPage = !row();
+              record();
+              await emit({ ...available, revision: 40 });
+              return { checkingMs, afterCheck, afterDownload, afterInstall, failedPage, afterPage, calls: counts };
+            },
             appearance: async (theme) => {
               document.documentElement.className = theme;
               await settle();
@@ -420,9 +480,7 @@ async function runHarness(): Promise<HarnessResult> {
             },
             nativeKeyboardResult: async () => {
               await settle();
-              const style = getComputedStyle(document.querySelector(".profile-update-trigger"));
-              return { openedGeneral: actions.length === nativeActionCount + 1 && actions.at(-1) === "general",
-                focusOutline: style.outlineWidth, focusRadius: style.borderRadius };
+              return { focusedUpdate: actions.length === nativeActionCount && document.activeElement.matches(".profile-menu-update") };
             },
             settingsIntegration: async () => {
               const integratedCalls = { check: 0, download: 0, install: 0 };
@@ -484,8 +542,17 @@ async function runHarness(): Promise<HarnessResult> {
             },
             appIntegrationResult: async () => {
               await settle();
+              const focusedUpdate = document.activeElement.matches(".profile-menu-update") &&
+                document.activeElement.textContent.includes("Download update");
+              const settingsStayedClosed = !document.querySelector(".settings-nav");
+              const message = "Updates require an installed copy.";
+              window.__mockAppUpdate({ ...base, status: "unavailable", revision: 13, canCheck: false, message });
+              await settle();
+              document.querySelector(".profile-menu-update").click();
+              await settle();
+              const reasonShown = document.querySelector(".app-updates-message")?.textContent === message;
               const updateRect = document.querySelector(".app-updates")?.getBoundingClientRect();
-              return { selectedSection: document.querySelector(".settings-nav .side-item.active")?.textContent.trim() ?? "",
+              return { focusedUpdate, settingsStayedClosed, reasonShown, selectedSection: document.querySelector(".settings-nav .side-item.active")?.textContent.trim() ?? "",
                 heading: document.querySelector(".settings-scroll > h1")?.textContent ?? "",
                 updateVisible: !!updateRect && updateRect.top >= 0 && updateRect.bottom <= innerHeight,
                 navHasUpdates: Array.from(document.querySelectorAll(".settings-nav .label")).some(el => el.textContent === "Updates"),
@@ -530,7 +597,7 @@ async function runHarness(): Promise<HarnessResult> {
       <style>body { padding: 18px; } #root { max-width: 580px; margin: 0 auto; } .app-sidebar { position: relative; height: auto; }
       body.integrated { padding: 0; } body.integrated #root { max-width: none; margin: 0; height: 100%; }
       body.real-app .app-sidebar { height: 100%; }
-      .profile-menu { top: 100%; bottom: auto !important; } .app-sidebar { padding: 0; }</style></head>
+      body:not(.integrated) .profile-menu { top: 100%; bottom: auto !important; } .app-sidebar { padding: 0; }</style></head>
       <body><div id="root"></div><script src="${pathToFileURL(rendererPath).href}"></script></body></html>`);
     await writeFile(mainPath, String.raw`
       const { app, BrowserWindow } = require("electron");
@@ -554,6 +621,7 @@ async function runHarness(): Promise<HarnessResult> {
           await win.loadFile(process.env.UPDATE_UI_HTML);
           const lifecycle = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.lifecycle())()", true);
           const downloadPage = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.downloadPageMode())()", true);
+          const menuFlow = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.menuFlow())()", true);
           const appearances = [];
           for (const theme of ["", "theme-dark", "theme-glass", "theme-glass theme-dark"]) {
             appearances.push(await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.appearance(" + JSON.stringify(theme) + "))()", true));
@@ -566,9 +634,11 @@ async function runHarness(): Promise<HarnessResult> {
           win.webContents.focus();
           win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Tab" });
           win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Tab" });
+          const focus = await win.webContents.executeJavaScript("(() => { const style = getComputedStyle(document.querySelector('.profile-update-trigger')); return { focusOutline: style.outlineWidth, focusRadius: style.borderRadius }; })()", true);
           win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Space" });
           win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Space" });
           const nativeKeyboard = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.nativeKeyboardResult())()", true);
+          Object.assign(nativeKeyboard, focus);
           win.setContentSize(1100, 780);
           await win.webContents.executeJavaScript("(() => { document.body.classList.add('integrated'); document.documentElement.className = 'theme-dark'; })()", true);
           const settingsIntegration = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.settingsIntegration())()", true);
@@ -585,13 +655,14 @@ async function runHarness(): Promise<HarnessResult> {
           win.webContents.sendInputEvent({ type: "mouseMove", ...point });
           win.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...point });
           win.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...point });
+          await capture("app-profile-update-menu-dark");
           const appIntegration = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.appIntegrationResult())()", true);
           await capture("app-settings-general-dark");
           const collapsedWithUpdate = await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.collapsedSidebar())()", true);
           await capture("app-collapsed-sidebar-update-dark");
           const collapsedSidebar = { ...collapsedWithUpdate,
             ...(await win.webContents.executeJavaScript("(async () => window.__UPDATE_HARNESS.collapsedSidebarCurrent())()", true)) };
-          process.stdout.write("UPDATE_UI_RESULT:" + JSON.stringify({ lifecycle, appearances, narrow, nativeKeyboard, settingsIntegration, appIntegration,
+          process.stdout.write("UPDATE_UI_RESULT:" + JSON.stringify({ lifecycle, menuFlow, appearances, narrow, nativeKeyboard, settingsIntegration, appIntegration,
             downloadPage, collapsedSidebar, captureDirectory: process.env.UPDATE_UI_CAPTURES }) + "\n");
           app.quit();
         } catch (error) { process.stderr.write(String(error && error.stack ? error.stack : error)); app.exit(1); }
@@ -641,12 +712,12 @@ describe.skipIf(process.platform === "linux")("rendered updater lifecycle", () =
     const result = await runHarness();
     expect(result.lifecycle.initialCalls).toEqual({ snapshot: 1, check: 0, download: 0, install: 0 });
     expect(result.lifecycle.staleInitialIgnored).toBe("available");
-    expect(result.lifecycle.indicatorLabel).toBe("Update available. Open General settings");
-    expect(result.lifecycle.profileActions).toEqual(["general", "settings"]);
+    expect(result.lifecycle.indicatorLabel).toBe("Update available. Open update menu");
+    expect(result.lifecycle.profileActions).toEqual(["settings"]);
     expect(result.lifecycle.menuClosed).toBe(true);
     // No AgenC account: the menu has no sign-in. The popup has no name row (a tester's choice: the name shows
-    // once, on the button); it opens Telegram agents, Feedback and Settings.
-    expect(result.lifecycle.menuItems).toEqual(["Telegram agents", "Feedback", "Settings"]);
+    // once, on the button); the first item offers the update.
+    expect(result.lifecycle.menuItems).toEqual(["Download update", "Telegram agents", "Feedback", "Settings"]);
     expect(result.lifecycle.keyboardSettings).toBe("Settings");
     expect(result.lifecycle.escapeRestored).toBe(true);
     expect(result.lifecycle.indicatorHiddenWhenCurrent).toBe(true);
@@ -658,7 +729,7 @@ describe.skipIf(process.platform === "linux")("rendered updater lifecycle", () =
     expect(result.lifecycle.downloadAgainVisible).toBe(true);
     expect(result.lifecycle.downloadCalls).toBe(1);
     expect(result.lifecycle.progress).toBe(43);
-    expect(result.lifecycle.indicatorProgress).toEqual({ label: "Downloading update, 43%. Open General settings", ring: true, filled: 43 });
+    expect(result.lifecycle.indicatorProgress).toEqual({ label: "Downloading update, 43%. Open update menu", ring: true, filled: 43 });
     expect(result.lifecycle.indicatorProgressAfterDownload).toBe(false);
     expect(result.lifecycle.staleActionIgnored).toBe("downloading");
     expect(result.lifecycle.blockedInstall).toBe(true);
@@ -702,7 +773,13 @@ describe.skipIf(process.platform === "linux")("rendered updater lifecycle", () =
       expect(contrast(appearance.indicator.glyphColor, appearance.indicator.glyphBackground)).toBeGreaterThanOrEqual(3);
     }
     expect(result.narrow).toEqual({ overflow: false, buttonOverflow: false });
-    expect(result.nativeKeyboard.openedGeneral).toBe(true);
+    expect(result.menuFlow.checkingMs).toBeGreaterThanOrEqual(500);
+    expect(result.menuFlow).toMatchObject({
+      afterCheck: "Download update", afterDownload: "43%", afterInstall: true, afterPage: true,
+      failedPage: "Could not open the page.",
+      calls: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 2, 1], [1, 3, 1]],
+    });
+    expect(result.nativeKeyboard.focusedUpdate).toBe(true);
     expect(parseFloat(result.nativeKeyboard.focusOutline)).toBeGreaterThan(0);
     expect(result.nativeKeyboard.focusRadius).toBe("50%");
     expect(result.settingsIntegration.sectionHeading).toBe("General");
@@ -714,6 +791,9 @@ describe.skipIf(process.platform === "linux")("rendered updater lifecycle", () =
     expect(result.settingsIntegration.aboutHasUpdateButton).toBe(false);
     expect(result.settingsIntegration.returnToGeneralHasUpdate).toBe(true);
     expect(result.settingsIntegration.callsAfterNavigation).toEqual({ check: 0, download: 0, install: 0 });
+    expect(result.appIntegration.focusedUpdate).toBe(true);
+    expect(result.appIntegration.settingsStayedClosed).toBe(true);
+    expect(result.appIntegration.reasonShown).toBe(true);
     expect(result.appIntegration.selectedSection).toBe("General");
     expect(result.appIntegration.heading).toBe("General");
     expect(result.appIntegration.updateVisible).toBe(true);
@@ -723,7 +803,7 @@ describe.skipIf(process.platform === "linux")("rendered updater lifecycle", () =
     expect(result.downloadPage).toEqual({
       hint: true, releaseKeyHint: false,
       buttons: ["Check for updates", "Download from agenc.ag"], downloadCalls: 1, openedMessage: true,
-      indicatorLabel: "Update available. Open General settings",
+      indicatorLabel: "Update available. Open update menu",
     });
     expect(result.collapsedSidebar).toMatchObject({
       profileIndicatorShown: false, revealLabel: "Show the sidebar. Update available", badge: true,

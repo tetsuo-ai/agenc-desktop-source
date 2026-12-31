@@ -9,6 +9,10 @@ import { deliveryLackWords, unreadableDeliveryWords, type JobView } from "../ven
 
 /** What a buyer decides on when nothing can be read for a delivery (the owner's brief, word for word). */
 export const UNREAD_DECISION = "Nothing can be read for this delivery: only its fingerprint was recorded.";
+export const outsideFileWords = (who: "worker" | "buyer"): string =>
+  `This file is on the ${who}'s own server. The ${who}'s server will see your internet address.`;
+export const OUTSIDE_FILE = outsideFileWords("worker");
+export const outsideFile = (why?: string) => why === "external";
 export const tooLarge = (why?: string) => why === "too_large";
 
 /**
@@ -19,14 +23,14 @@ export const tooLarge = (why?: string) => why === "too_large";
  */
 export function decidedUnread(job: Pick<JobView, "role" | "status" | "result" | "deliveryUnread" | "terms">): boolean {
   return job.role === "buying" && job.status === "delivered" && job.result === null && !job.terms?.contest &&
-    (job.deliveryUnread === "unpublished" || job.deliveryUnread === "mismatch" || tooLarge(job.deliveryUnread));
+    (job.deliveryUnread === "unpublished" || job.deliveryUnread === "mismatch" || tooLarge(job.deliveryUnread) || outsideFile(job.deliveryUnread));
 }
 
 /** What the person is deciding on for such a delivery, naming only the ways there are. */
 export function unreadDecisionWords(ways: { readonly turnDown: boolean; readonly askChanges: boolean; readonly why?: string }): string {
   const named = ways.turnDown && ways.askChanges ? "turn it down or ask for changes"
     : ways.turnDown ? "turn it down" : ways.askChanges ? "ask for changes" : null;
-  const reason = tooLarge(ways.why) ? "The file at the worker's address is larger than 16 MB, so Desktop can't check it."
+  const reason = outsideFile(ways.why) ? OUTSIDE_FILE : tooLarge(ways.why) ? "The file at the worker's address is larger than 16 MB, so Desktop can't check it."
     : ways.why === "mismatch" ? "The copy at the worker’s address did not match." : UNREAD_DECISION;
   return named === null ? reason : `${reason} You can ${named} without reading it.`;
 }

@@ -60,7 +60,8 @@ export function checkGrokFile(file, contents, pins) {
     if (file === "service.mjs") exclude(file, contents, true);
     else {
       excludeHeadlessMessages(file, contents);
-      if (/\bMessages\b|This chat reads messages from other agents|Chat spending is capped/.test(contents))
+      // One text of terms goes with every edition, and it names Desktop's Messages.
+      if (file !== "legal/EULA.txt" && /\bMessages\b|This chat reads messages from other agents|Chat spending is capped/.test(contents))
         throw Error("Unexpected Grok chat wording in " + file);
     }
     if (/\bmarket_messages\b|\bARC-LICENSES\.txt\b|\bagenc-relay-sdk\b|\bchat\.agenc\.ag\b|agenc-chat\/1|relay\.txt|desktop_messages_/.test(contents))

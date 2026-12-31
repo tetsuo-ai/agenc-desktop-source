@@ -90,7 +90,7 @@ export async function findServices(client: WalletClient, agentId: string, args: 
  * wallet itself runs on (resolveNode): the wallet bundle needs node:sqlite, which Electron's own Node (20) lacks, so a
  * public discovery started on Electron died at load and Hire on Real money said "Public search is unavailable" (0.1.18).
  */
-export function createPublicCatalogClient(serviceFile: string, node: string, libraries?: string) {
+export function createPublicCatalogClient(serviceFile: string, node: string, libraries?: string, recordFile?: string) {
   let child: ChildProcess | undefined;
   const pending = new Map<string, { resolve: (page: DiscoveryPage) => void; reject: (e: Error) => void }>();
   function close() {
@@ -107,7 +107,7 @@ export function createPublicCatalogClient(serviceFile: string, node: string, lib
       const env = { WS_NO_BUFFER_UTIL: "1", WS_NO_UTF_8_VALIDATE: "1", ...(libraries ? { LD_LIBRARY_PATH: libraries } : {}),
         ...Object.fromEntries(["SystemRoot", "windir", "TEMP", "TMP"].flatMap(name => process.env[name] ? [[name, process.env[name]!]] : [])) };
       // Not fork: with the installed app's RunAsNode fuse off, Electron refuses every fork, whatever program it names.
-      const worker = spawn(node, [serviceFile, "public-discovery"], {
+      const worker = spawn(node, [serviceFile, "public-discovery", ...(recordFile ? ["--file", recordFile] : [])], {
         stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true, env,
       });
       child = worker;

@@ -108,22 +108,24 @@ function* codeOf(folder) {
  */
 export function findHidden(repositories, packages = []) {
   const hidden = new Map(), shipped = [];
+  // The bundler writes on one line what a source has on two, and between two strings that looks like a sentence as well.
+  const oneLine = text => text.replace(/\s+/g, " ");
   for (const repo of repositories) {
     for (const file of git(repo, "ls-files").split("\n").filter(name => SOURCE.test(name))) {
       const path = join(repo, file);
       if (!existsSync(path)) continue;
       const text = readFileSync(path, "utf8");
       if (NEVER_SHIPS.test(file)) for (const words of literals(text)) hidden.set(words, file);
-      else shipped.push(text);
+      else shipped.push(oneLine(text));
     }
     for (const name of packages) {
       const folder = join(repo, "node_modules", name);
-      if (existsSync(folder)) for (const file of codeOf(folder)) shipped.push(readFileSync(file, "utf8"));
+      if (existsSync(folder)) for (const file of codeOf(folder)) shipped.push(oneLine(readFileSync(file, "utf8")));
     }
   }
   return {
     sentences: hidden.size,
-    in: text => [...literals(text)].filter(words => hidden.has(words) && !shipped.some(source => source.includes(words)))
+    in: text => [...literals(text)].filter(words => hidden.has(words) && !shipped.some(source => source.includes(oneLine(words))))
       .map(words => ({ words, file: hidden.get(words) })),
   };
 }

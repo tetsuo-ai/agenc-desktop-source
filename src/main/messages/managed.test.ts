@@ -439,7 +439,7 @@ it("deletes only the selected account after native confirmation and relay acknow
   await h.handle({...request,account:"a_"+"Y".repeat(22)});
   expect(doubles.show).not.toHaveBeenCalled();
   doubles.show.mockResolvedValueOnce({response:0});
-  await h.handle(request);
+  expect(await h.handle(request)).toEqual({ok:false,error:""});
   expect(f.names()).not.toContain("delete_account");
   doubles.show.mockResolvedValue({response:1});
   f.problem.set("delete_account",new Error("not confirmed"));
@@ -3059,7 +3059,14 @@ it("blocks from the list with one native question and leaves a cancelled grant a
   const parent = nativeBlock();
   doubles.show.mockResolvedValueOnce({response:0});
   const block = {action:"block", account:peer, chat:1};
-  await f.h.handle(block);
+  expect(await f.h.handle(block)).toEqual({ok:false,error:""});
+  // Nobody said no to a question that something else closed.
+  doubles.show.mockImplementationOnce(async (_parent, options) => {
+    options.signal.dispatchEvent(new Event("abort"));
+    Object.defineProperty(options.signal, "aborted", { value: true });
+    return { response: 0 };
+  });
+  expect(await f.h.handle(block)).toEqual({ok:false,error:"Block cancelled."});
   expect(doubles.show).toHaveBeenLastCalledWith(parent,expect.objectContaining({buttons:["Cancel","Block"],cancelId:0,defaultId:0}));
   expect(f.active()).toBe(true);
   expect(await f.h.handle(block)).toMatchObject({inbox:{contacts:[],blocked:[{account:peer}]}});
@@ -3545,7 +3552,7 @@ it("asks a native question before changing the contact stored for this peer", as
   await f.h.handle({ action: "show", chat: 1 });
   doubles.focused.mockReturnValue({ isDestroyed: () => false });
   doubles.show.mockResolvedValueOnce({ response: 0 });
-  expect((await check(second)).ok).toBe(false);
+  expect(await check(second)).toEqual({ ok: false, error: "" });
   expect(doubles.show.mock.calls.at(-1)?.[1]).toMatchObject({
     message: "Use a new contact for friend?",
     detail: "Only continue if friend gave you this contact. Their earlier messages will no longer be shown.",
@@ -4001,4 +4008,234 @@ it("leaves an allowed agent conversation alone when deletion cannot even be offe
   expect(f.active()).toBe(true);
   expect(doubles.show).not.toHaveBeenCalled();
   expect(f.names()).not.toContain("delete_account");
+});
+
+async function checkedConversation() {
+  const f = await conversation();
+  const arc = contactHelper(f);
+  const code = "A".repeat(43);
+  Object.assign(f.person, { code, is_verified: false });
+  f.values.account_settings = { contacts: [peer], direct_messages: "everybody" };
+  await f.h.handle({ action: "show", chat: 1 });
+  expect(await f.h.handle({ action: "answer", account: peer, chat: 1 })).toMatchObject({ ok: true });
+  expect(await f.h.handle({ action: "checkContact", account: peer, chat: 1, text: "agenc:friend:" + code }))
+    .toMatchObject({ inbox: { current: { checked: true } } });
+  expect(arc.held).toBe(code);
+  return f;
+}
+
+it.each(["arriving", "drafting"])("answers the %s line once in the newly allowed chat", async when => {
+  const f = await checkedConversation();
+  vi.useFakeTimers();
+  const old = vi.fn(() => new Promise<string>(() => {}));
+  const reply = vi.fn(async (_prompt: string) => "Green fits.");
+  Object.assign(f.policy, { idle: (id: string) => ({
+    goal: "Choose a colour", reply: id === "second" ? reply : old, display: vi.fn(),
+  }) });
+  await f.allow();
+  const arrive = () => {
+    f.values.messages = [line(7, "Old private message"), line(8, "Which shade?")];
+    f.chat.unread = 1;
+  };
+  if (when === "drafting") {
+    arrive();
+    await f.h.count();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(old).toHaveBeenCalledOnce();
+  }
+  f.state.focused = f.state.selected = true;
+  doubles.show.mockImplementationOnce(async () => { arrive(); return { response: 2 }; });
+  expect(await f.review({ ...f.caller, sessionId: "second" }, send("Let's choose"))).toEqual(submitted);
+  expect(f.active()).toBe(false);
+  for (let i = 0; i < 2; ++i) {
+    await f.h.count();
+    await vi.advanceTimersByTimeAsync(1500);
+  }
+  expect(reply).toHaveBeenCalledOnce();
+  expect(reply.mock.calls[0][0]).toContain("Which shade?");
+  expect(reply.mock.calls[0][0]).not.toContain("Old private message");
+  expect(f.names().filter(m => m === "send")).toHaveLength(3);
+});
+
+it("explains a grant lost on quit once in that chat, without reviving access", async () => {
+  const f = await checkedConversation();
+  await f.allow();
+  f.h.pause();
+  f.h.dispose();
+  const next = f.start();
+  const review = f.attach(next);
+  await next.resume();
+  const notice = "Agent access ended when AgenC quit.";
+  const show = (chat: number | null) => next.handle({ action: "show", chat });
+  expect(JSON.stringify(await show(null))).not.toContain(notice);
+  expect(JSON.stringify(await show(1))).toContain(notice);
+  expect(review.active(f.caller.sessionId, f.caller.agent)).toBe(false);
+  await show(null);
+  expect(JSON.stringify(await show(1))).not.toContain(notice);
+  next.dispose();
+  const again = f.start();
+  f.attach(again);
+  await again.resume();
+  expect(JSON.stringify(await again.handle({ action: "show", chat: 1 }))).not.toContain(notice);
+});
+
+it.each(["everybody", "contacts"])("retries %s at reconnect and waits for readback before changing the switch", async value => {
+  const f = await checkedConversation();
+  vi.useFakeTimers();
+  const report = f.launched.mock.calls.at(-1)![0].report!;
+  const before = value === "contacts" ? "everybody" : "contacts";
+  const settings = { direct_messages: before, contacts: [peer] };
+  f.values.account_settings = settings;
+  const show = () => f.h.handle({ action: "show", chat: null });
+  report("waiting");
+  f.problem.set("change_account_setting", Error("offline"));
+  expect(await f.h.handle({ action: "privacy", value })).toMatchObject({ inbox: { directMessages: before } });
+  f.problem.clear();
+  f.call.mockClear();
+  const original = f.call.getMockImplementation()!;
+  let release!: () => void;
+  const received = new Promise<void>(resolve => { release = resolve; });
+  f.call.mockImplementation(async (m,p) => {
+    if (m === "change_account_setting") {
+      await received;
+      settings.direct_messages = value;
+    }
+    return original(m,p);
+  });
+  report("online");
+  report("online");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await show()).toMatchObject({ inbox: { directMessages: before } });
+  release();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.call).toHaveBeenCalledWith("change_account_setting", {setting:{direct_messages:value}});
+  expect(f.names().filter(m => m === "change_account_setting")).toHaveLength(1);
+  expect(await show()).toMatchObject({ inbox: { directMessages: value } });
+});
+
+it.each(["block", "unblock"])("syncs the latest %s decision as soon as the relay is back", async action => {
+  const f = await checkedConversation();
+  nativeBlock();
+  vi.useFakeTimers();
+  const report = f.launched.mock.calls.at(-1)![0].report!;
+  f.values.account_settings = { contacts: [peer], direct_messages: "contacts" };
+  await f.h.handle({ action:"show", chat:1 });
+  report("waiting");
+  f.problem.set("change_account_setting", Error("offline"));
+  expect(await f.h.handle({ action:"block", account:peer, chat:1 })).toMatchObject({ok:true});
+  if (action === "unblock") expect(await f.h.handle({action,account:peer})).toMatchObject({ok:true});
+  await vi.advanceTimersByTimeAsync(0);
+  f.problem.clear();
+  f.call.mockClear();
+  const original = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m,p) => {
+    if (m === "change_account_setting") f.values.account_settings = { contacts: [], direct_messages: "contacts" };
+    return original(m,p);
+  });
+  report("online");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.call).toHaveBeenCalledWith("change_account_setting", {setting:{remove_contact:peer}});
+  const saved = new Vault(f.setup).read()!.peers[peer];
+  expect(saved.syncContact).toBeUndefined();
+  expect(saved.blocked).toBe(action === "block");
+});
+
+it("keeps the confirmed choice through an offline read and sends only the latest choice", async () => {
+  const f = await checkedConversation();
+  vi.useFakeTimers();
+  const report = f.launched.mock.calls.at(-1)![0].report!;
+  expect(await f.h.handle({action:"privacy"})).toMatchObject({inbox:{directMessages:"everybody"}});
+  report("waiting");
+  f.problem.set("account_settings", Error("offline"));
+  f.call.mockClear();
+  expect(await f.h.handle({action:"privacy", value:"contacts"}))
+    .toMatchObject({inbox:{directMessages:"everybody", privacyPending:true}});
+  await f.h.handle({action:"privacy", value:"everybody"});
+  f.problem.clear();
+  report("online");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.names()).not.toContain("change_account_setting");
+  expect(await f.h.handle({action:"show",chat:null})).not.toHaveProperty("inbox.privacyPending");
+});
+
+it("uses the selected saved name and account, without reading chat text or blocking", async () => {
+  const f = await conversation();
+  await f.h.handle({ action:"show", chat:1 });
+  await f.h.handle({ action:"label", chat:1, account:peer, label:"Local & 50%?" });
+  const calls = f.names();
+  expect(f.h.reportDraft(2)).toBeUndefined();
+  expect(f.h.reportDraft("1")).toBeUndefined();
+  f.focus(false);
+  expect(f.h.reportDraft(1)).toBeUndefined();
+  f.focus(true);
+  const url = new URL(f.h.reportDraft(1)!);
+  expect(url.pathname).toBe("legal@agenc.ag");
+  expect([...url.searchParams]).toEqual([
+    ["subject","Report a Messages account"],
+    ["body",`Account ID: ${peer}\r\nName: Local & 50%?\r\n\r\nWhat happened:\r\n\r\n\r\nAdd a copy of the messages you want us to see. We cannot read your chat.`],
+  ]);
+  expect(f.names()).toEqual(calls);
+  await f.h.handle({ action:"lock" });
+  expect(f.h.reportDraft(1)).toBeUndefined();
+});
+
+it("keeps punctuation and line breaks in a contact name out of mail headers and extra lines", async () => {
+  const { contactReport } = await import("../reports.js");
+  const url = new URL(contactReport({ account:peer, name:"Alex\r\nBcc: other@example.org&cc=x?%0A#\u2028Smith" }));
+  expect(url.protocol + url.pathname).toBe("mailto:legal@agenc.ag");
+  expect(url.hash).toBe("");
+  expect([...url.searchParams]).toEqual([
+    ["subject","Report a Messages account"],
+    ["body",`Account ID: ${peer}\r\nName: Alex Bcc: other@example.org&cc=x?%0A# Smith\r\n\r\nWhat happened:\r\n\r\n\r\nAdd a copy of the messages you want us to see. We cannot read your chat.`],
+  ]);
+});
+
+it.each(["empty", "busy", "syncing", "offline or locked"] as const)(
+  "gives the reason and ends a long wait for a reply (%s)", async why => {
+    const f = await waitingForPreview();
+    if (why !== "empty") {
+      await f.allow();
+      vi.spyOn(f.h, "collaborate").mockImplementation(async (_p, _check, _valid, _active, access) => {
+        if (why !== "offline or locked") access.wait(why);
+        return { status: "declined" } as const;
+      });
+    }
+    const wait = async () => {
+      const result = f.wait();
+      await vi.advanceTimersByTimeAsync(46_000);
+      return result;
+    };
+    for (let i = 0; i < 3; i++) expect((await wait()).reason ?? "").not.toMatch(/End this turn/);
+    const last = await wait();
+    expect(last.status).toBe("empty");
+    expect(last.reason).toContain("End this turn now");
+    expect(last.reason).not.toMatch(/Go on with|Wait again/);
+    expect(last.reason).toContain(why === "empty" ? "about 76 seconds" : why === "syncing" ? "still connecting" : why);
+    if (why === "empty") expect(f.previews()).toBe(1);
+  });
+
+it("does not describe four one-second waits as two minutes", async () => {
+  const f = await waitingForPreview();
+  for (let i = 1; i <= 4; i++) {
+    const result = f.wait(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    if (i === 4) expect((await result).reason).toContain("about 4 seconds");
+    else await result;
+  }
+});
+
+it("retries a pending privacy choice after the first account read on reconnect fails", async () => {
+  const f = await checkedConversation();
+  vi.useFakeTimers();
+  const report = f.launched.mock.calls.at(-1)![0].report!;
+  report("waiting");
+  expect(await f.h.handle({ action: "privacy", value: "contacts" })).toMatchObject({ inbox: { privacyPending: true } });
+  f.problem.set("account", Error("busy"));
+  report("online");
+  await vi.advanceTimersByTimeAsync(1);
+  f.problem.clear();
+  f.call.mockClear();
+  report("online");
+  await vi.advanceTimersByTimeAsync(60_001);
+  expect(f.call).toHaveBeenCalledWith("change_account_setting", { setting: { direct_messages: "contacts" } });
 });

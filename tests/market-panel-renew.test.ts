@@ -304,3 +304,31 @@ it.each(["USDC post", "SOL post", "USDC hire"])("keeps the %s draft through a bu
     ? ["wallet.quoteHire", { request, agentId: "writer", expectedMint: USDC_MINT }]
     : ["wallet.quotePost", { request, reward: usdc ? { units: "1200000" } : { usdCents: 120 } }]);
 });
+
+it("requests a USDC quote for selected terms without a dollar filter", async () => {
+  const { InquiryCheckout } = await import("../src/renderer/src/components/market/InquiryCheckout.js");
+  const dom = installMiniDom();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.document.body as unknown as Element);
+  unmount = () => root.unmount();
+  const marketCall = vi.fn(async (_method: string, _params: unknown) => new Promise<never>(() => {}));
+  dom.window.agenc = { marketCall };
+  const expires = Date.now() + life;
+  const agreement = { question: { message: { expires } }, reply: { message: { expires, terms: ["PDF"] } }, selected: [0] } as ListingAgreement;
+  await act(async () => root.render(createElement(InquiryCheckout, {
+    agreement, buyer: { id: "buyer", name: "Buyer", address: "buyer" } as never,
+    service: { listing: "editing", price: { mint: USDC_MINT, units: "1230000", lamports: "1230000", usdCents: null } } as never,
+    confirm: vi.fn(), onHired: vi.fn(),
+  })));
+  await act(async () => {
+    const field = dom.document.querySelector("textarea")!;
+    field.value = "Edit this";
+    field.dispatchEvent(new MiniEvent("input"));
+  });
+  await tick(300);
+  expect(marketCall).toHaveBeenCalledWith("wallet.quoteHire", expect.objectContaining({
+    listingAgreement: agreement, expectedMint: USDC_MINT, expectedPriceLamports: "1230000",
+  }));
+  expect(marketCall.mock.calls[0]![1]).not.toHaveProperty("maxPriceCents");
+});

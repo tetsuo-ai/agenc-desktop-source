@@ -8,7 +8,9 @@ import { addPost, checkPost, editPost, keepPost, postAll, readPosts, removePost,
 import { paymentLabel, focusOnLoss, MarketStatus } from "./parts.js";
 import { costText, recordOnce, rewardText, solText, totals } from "./postListQuote.js";
 import { deadlineMs } from "./localDeadline.js";
-import { whenWords } from "./plainWords.js";
+import { POSTING_LIST } from "./purchaseJournal.js";
+import { toSeconds } from "./JobTerms.js";
+import { durationWords, whenWords } from "./plainWords.js";
 import "./readyToPost.css";
 
 const LOAD_FAILED = "Market could not read the list. Reopen Market to try again.";
@@ -169,7 +171,7 @@ export function usePostList(scope: string | null, shown: boolean, journal: { epo
       const { list, checks } = await keepPost(scope, snapshot);
       publish(list);
       journal.checksChanged(checks);
-      return "Kept for checking. Only other requests can be posted.";
+      return list.pending || list.rows.some(row => !row.posted) ? "Kept for checking. Only other requests can be posted." : "";
     }),
     check: () => run(async () => {
       const { list: updated, approved } = await checkPost(scope, snapshot, list => {
@@ -250,6 +252,8 @@ export const ReadyToPost = memo(function ReadyToPost({ formHeading, list, disabl
   const payment = amount === null ? null : paymentLabel(`Post all ${count} for ${amount} from your main balance`, total.usdc ? null : solText(total.sol));
   const position = useMemo(() => rows.findIndex(row => row.revision === posting), [rows, posting]);
   const active = rows[position];
+  // Counted from the row being posted, so the words stay while its confirmation is awaited.
+  const more = !!active && rows.some((row, index) => index > position && !row.posted && !reserved(pending, row.revision));
   const note = active ? "Posting " + (position + 1) + " of " + rows.length + ". " + jobTitle(active.fields.request) : message;
   const items = useMemo(() => (
     <ol>
@@ -273,7 +277,7 @@ export const ReadyToPost = memo(function ReadyToPost({ formHeading, list, disabl
               <p>{f.request.trim()}</p>
               {f.criteria.trim() && <p>Checks · {f.criteria.trim()}</p>}
               {f.fileNames?.trim() && <p>Required files · {f.fileNames.trim()}</p>}
-              <p>Time to review · {f.reviewText} {f.reviewUnit === "3600" ? "hour" : "day"}{Number(f.reviewText) !== 1 && "s"}</p>
+              <p>Time to review · {durationWords(Number(toSeconds(f.reviewText, f.reviewUnit)))}</p>
               <p>Minimum reputation · {f.reputation}</p>
               <p>Abilities code · {f.mask}</p>
               {!f.usdc && <p>Reward {solText(row.cost.reward)}. Total {solText(row.cost.sol)}.</p>}
@@ -308,7 +312,7 @@ export const ReadyToPost = memo(function ReadyToPost({ formHeading, list, disabl
         : `Each total includes ${solText(record)} for your marketplace record. Only the first request pays it.`}</p>}
     </> : <p className="market-muted">Edit each request without a total to get a new price.</p>)}
     <p role="status">{active ? note : note && <span aria-hidden="true">{note}</span>}</p>
-    {active && count > 1 && <p className="market-muted">Stay on Hire until all are posted. If you leave, the rest waits here.</p>}
+    {active && <p className="market-muted">{more && "Stay on Hire until all are posted. If you leave, the rest waits here. "}{POSTING_LIST}</p>}
     {!canEdit && count > 0 && <p className="market-muted">Add or cancel the open request before editing another.</p>}
     {pending && !active && <>
       <p className="market-warn">Posting not confirmed. Check Jobs before repeating it. Check later keeps it separate from new purchases.</p>

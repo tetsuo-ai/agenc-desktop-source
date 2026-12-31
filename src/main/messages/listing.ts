@@ -242,6 +242,7 @@ export class MessageListing {
           return key;
         };
         return { id, label, state, name: contact?.name,
+          ...(me.code && contact?.account === me.account && contact.code !== me.code && { oldCode: true }),
           publish: publishable && (state === "off" || state === "other") ? key(true) : undefined,
           remove: contact ? key(false) : undefined };
       });

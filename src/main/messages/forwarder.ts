@@ -59,24 +59,26 @@ async function connect(tor: Duplex, request: Buffer) {
 
 // Nothing of ARC reaches any of these streams before one of them has its whole reply. The others
 // close then, so TLS starts once and no byte goes out twice.
-function firstReply(ways: Set<Duplex>, open: () => Duplex, request: Buffer, ended: () => boolean) {
+function firstReply(ways: Set<Duplex>, open: () => Duplex, request: Buffer, client: Duplex) {
   let left = WAYS, next: NodeJS.Timeout | undefined;
   return new Promise<Stream | undefined>(resolve => {
+    const closed = () => finish();
     const finish = (won?: Stream) => {
+      client.off("close", closed);
       left = 0;
       clearTimeout(next);
       for (const tor of ways) if (tor !== won?.tor) { ways.delete(tor); tor.destroy(); }
       resolve(won);
     };
     const begin = () => {
-      if (ended()) return finish();
+      if (client.destroyed) return finish();
       left--;
       const tor = open();
       ways.add(tor);
       const lost = () => {
         if (!ways.delete(tor)) return;
         tor.destroy();
-        if (ended() || (!ways.size && !left)) return finish();
+        if (client.destroyed || (!ways.size && !left)) return finish();
         if (!ways.size) { clearTimeout(next); next = setTimeout(begin, AFTER_REFUSAL_MS); }
       };
       tor.on("error", lost).once("close", lost);
@@ -84,6 +86,8 @@ function firstReply(ways: Set<Duplex>, open: () => Duplex, request: Buffer, ende
       clearTimeout(next);
       if (left) next = setTimeout(begin, NEXT_WAY_MS);
     };
+    // Between attempts there may be no Tor stream left to signal shutdown.
+    client.once("close", closed);
     begin();
   });
 }
@@ -127,7 +131,7 @@ export async function forward(client: Duplex, target: Onion, open: () => Duplex,
     const request = Buffer.concat([head, destination]);
     // Only a new, checked CONNECT can take the spare. From here on this
     // pair owns the stream, including its first-byte deadline and cleanup.
-    const won = handoff?.take() ?? await firstReply(ways, open, request, () => client.destroyed);
+    const won = handoff?.take() ?? await firstReply(ways, open, request, client);
     if (!won || client.destroyed || won.tor.destroyed) return close();
     const { tor, reply } = won;
     ways.add(tor);

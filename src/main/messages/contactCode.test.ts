@@ -1474,3 +1474,51 @@ it("requires a current directory match again after the question for a rejected p
   f.call.mockImplementation(original);
   await continueWriting(f);
 });
+
+it.each(["known", "checked before restart", "request"])(
+  "checks a corrected paste in New conversation against the existing chat (%s)", async kind => {
+    const f = await setup();
+    if (kind === "request") f.peers.clear();
+    if (kind === "checked before restart") expect((await f.host.handle(open(contact))).ok).toBe(true);
+    expect(await f.host.handle(open(newText))).toMatchObject({ ok: false, checkAccount: peer });
+    if (kind === "checked before restart") f.host.lock();
+    const host = kind === "checked before restart" ? await f.start() : f.host;
+    expect((await host.handle(open("river"))).ok).toBe(false);
+    expect((await host.handle(open(peer))).ok).toBe(false);
+    expect(await host.handle(open(newText))).toMatchObject({
+      ok: false, error: "This chat is paused. Paste their contact text in Contact details.",
+    });
+    expect(f.peers.get(peer)?.codeMismatch).toBe(true);
+    f.call.mockClear();
+    expect(await host.handle(open(contact))).toMatchObject({ ok: true, inbox: { current: {
+      chat: 1, checked: true, contactName: "river", stopped: "", ...(kind === "request" && { request: true }),
+    } } });
+    expect(f.peers.confirmReplacement).not.toHaveBeenCalled();
+    expect(f.call.mock.calls.filter(([m]) => m === "expect_identity")).toEqual([["expect_identity", { account: peer, code }]]);
+    expect(f.peers.get(peer)?.codeMismatch).toBeFalsy();
+    expect((await host.handle(send)).ok).toBe(kind !== "request");
+  });
+
+it("requires fresh proof for the same unblocked identity before lifting a pause in New conversation", async () => {
+  const f = await setup();
+  expect((await f.host.handle(open(newText))).ok).toBe(false);
+  const original = f.call.getMockImplementation()!;
+  const saved = f.peers.get(peer)!;
+  for (const extra of [{ marketName: "river", contactCode: code }, { pendingMarket: true as const, contactCode: code }, { replacing: replacement },
+    { blocked: true }, { contactCode: replacement }]) {
+    f.peers.set(peer, { ...saved, ...extra });
+    expect((await f.host.handle(open(contact))).ok).toBe(false);
+    expect(f.peers.get(peer)).toEqual({ ...saved, ...extra });
+  }
+  f.peers.set(peer, saved);
+  for (const report of [{ account: owner }, { code: replacement }, { code: null }, { is_removed: true },
+    { has_new_identity: true }, { nickname: "other" }]) {
+    f.call.mockImplementation(async (m, args) => m === "look_up" ? { ...f.person, ...report } : original(m, args));
+    expect((await f.host.handle(open(contact))).ok).toBe(false);
+    expect(f.peers.get(peer)).toEqual(saved);
+  }
+  expect(f.call.mock.calls.some(([m]) => ["expect_identity", "accept_identity", "open_chat"].includes(m))).toBe(false);
+  expect(f.peers.confirmReplacement).not.toHaveBeenCalled();
+  f.call.mockImplementation(async (m, args) => m === "look_up" ? { account: peer, code } : original(m, args));
+  expect(await f.host.handle(open(contact))).toMatchObject({ inbox: { current: { checked: true } } });
+});

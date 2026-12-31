@@ -3,11 +3,11 @@ import { followOperation, SENT } from "../../marketSubmissions.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { askedChecks } from "./askedChecks.js";
 import { jobTitle } from "../../../../shared/jobTitle.js";
-import { FIRST_ONLY_WORDS, paysFirstOnly } from "../../../../shared/market.js";
+import { FIRST_ONLY_WORDS, paysFirstOnly, type WorkerSetupCard } from "../../../../shared/market.js";
 import { usdcDepositNote, usdcWork, workAmount } from "../../../../shared/usdcWork.js";
 import { AGENT_RECORD, DEPOSIT, HELD_UNTIL_OVER, transferLabel } from "../../../../shared/workLabels.js";
 import { beginDecisionWatch } from "../../readGate.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepOpenJobs, keepOpenJobsAgent, keptOpenJobs, keptOpenJobsAgent, ownDeliveries, rereadForMoney, stillOpen, type KeptWorkPage } from "./openJobsMemory.js";
 import { formatUsd } from "../../../../vendor/agenc-wallet/format.js";
 import type { AgentView, JobView, Money, WorkerJobView, WorkerQuote, WorkAction } from "../../../../vendor/agenc-wallet/types.js";
@@ -16,12 +16,12 @@ import { OwnDelivery } from "./OwnDelivery.js";
 import { emptyOpenJobsLine, nextWorkPage } from "./workPages.js";
 import { businessCall, marketCall, marketDollars, MarketError, scheduleMarketRead, showMadeCard, whenMarketShown } from "../../market.js";
 import { boundaryRetryMs } from "./readPace.js";
-import { ActionError, CardReadyNote, LapsedPrice, MarketSelect, useAction, useCardGuard, useFocusBack, focusOnLoss } from "./parts.js";
+import { ActionError, CardReadyNote, LapsedPrice, MarketSelect, Report, useAction, useCardGuard, useFocusBack, focusOnLoss } from "./parts.js";
 import { dailyAmountYesWords, durationWords, partyInText, partyWords, workPayment } from "./plainWords.js";
 import { whenWords } from "./JobTerms.js";
 import { releaseNoticeWords } from "./releaseWords.js";
 import { previewIsCut, submitPreview } from "./deliveryPreview.js";
-import { TransferDecision } from "./ConnectedJobPanels.js";
+import { TransferDecision, TransferOverview } from "./ConnectedJobPanels.js";
 import { netChangeRows, type NetChangeRow } from "./netChanges.js";
 import { exactSol } from "./DollarsFirst.js";
 import { ApprovalText } from "../approvalText.js";
@@ -39,7 +39,7 @@ const unsigned = (money: Money): Money => ({ ...money, lamports: money.lamports.
 const date = (seconds: number) => whenWords(seconds * 1000);
 const labels = { claim: "Take job", release: "Give job back", submit: "Submit result" } as const;
 
-function JobTerms({ job, itemized = false }: { job: WorkerJobView; itemized?: boolean }) {
+function JobTerms({ job, itemized = false, report }: { job: WorkerJobView; itemized?: boolean; report?: ReactNode }) {
   const checks = askedChecks(job.criteria), deadline = workDeadline(job);
   return <>
     <dl className="market-costs">
@@ -63,7 +63,7 @@ function JobTerms({ job, itemized = false }: { job: WorkerJobView; itemized?: bo
     {job.brief && <details><summary>The whole order</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shownWords(job.brief)}</pre></details>}
     {job.request && <ApprovalText prose className="market-request" text={job.request} />}
     {checks.length > 0 && <ul>{checks.map((item, i) => <li key={i}>{item}</li>)}</ul>}
-    <details><summary>Task address</summary><code style={{ overflowWrap: "anywhere" }}>{job.task}</code></details>
+    <details><summary>Task address</summary><code style={{ overflowWrap: "anywhere" }}>{job.task}</code>{report && <> {report}</>}</details>
   </>;
 }
 
@@ -269,7 +269,7 @@ export function ShortOfMoneyNote({ agent, short, refresh }: { agent: AgentView; 
 const NONE: readonly JobView[] = [];
 type ListedPage = KeptWorkPage & { stale?: boolean; requested?: string; publicJob?: PublicJob };
 
-function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery }: { initialTask?:string; agent: AgentView; working: readonly JobView[]; buying: readonly JobView[]; refresh: () => void; ownDelivery: boolean }) {
+function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery, underWay }: { initialTask?:string; agent: AgentView; working: readonly JobView[]; buying: readonly JobView[]; refresh: () => void; ownDelivery: boolean; underWay: boolean }) {
   const action = useAction(refresh);
   const choosing = useAction(refresh);
   const setup = useAction(refresh);
@@ -361,6 +361,7 @@ function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery }
       void browse(0, listedTask.current);
     });
   });
+  const practice = useContext(TransferOverview)?.network === "sandbox";
   const open = useMemo(() => page ? stillOpen(page, agent.id, working) : [], [page, agent.id, working]);
   const roomFailure = (page as (KeptWorkPage & { roomFailure?: string }) | null)?.roomFailure ??
     (page?.eligibility?.code === "room" ? eligibility : null);
@@ -386,8 +387,8 @@ function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery }
   const canWrite = (job: WorkerJobView) => page?.held != null && ownDelivery && !job.cleanup;
   return <>
     {!agent.earn.enabled && !agent.earn.heldChosenJob && <div className="market-actions">
-      <button className="market-button" onClickCapture={keepSetup} disabled={setup.busy} onClick={() => void setup.run(() => businessCall("work.setupRequest", { agentId: agent.id })).then(followCard())}>
-        {setup.busy ? "Checking setup…" : "Set up to take work"}
+      <button className="market-button" onClickCapture={keepSetup} disabled={setup.busy || underWay} onClick={() => void setup.run(() => businessCall("work.setupRequest", { agentId: agent.id })).then(followCard())}>
+        {setup.busy ? "Checking setup…" : underWay ? "Setting up…" : "Set up to take work"}
       </button>
       <ActionError error={setup.error} detail={setup.detail}/>
     </div>}
@@ -408,7 +409,7 @@ function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery }
     <ActionError error={choosing.error} detail={choosing.detail} />
     <ActionError error={listing.error} detail={listing.detail} />
     {other && <>
-      {page?.publicJob && <OpenJobRows jobs={[page.publicJob]} posted={new Set()} />}
+      {page?.publicJob && <OpenJobRows jobs={[page.publicJob]} posted={new Set(buying.flatMap(job => job.task ? [job.task] : []))} />}
       <p role="status">Requested job <code style={{ overflowWrap: "anywhere" }}>{requested}</code>.{" "}
         {other.cleanup ? "This agent has an overdue job. Close it first."
           : other.contest ? "This agent holds a contest entry. It cannot be released early."
@@ -428,11 +429,17 @@ function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery }
         <p role="alert">{roomFailure}</p>
         <button className="market-button" onClickCapture={keepList} disabled={listing.busy} onClick={() => void browse(0, page.eligibility?.task ?? listedTask.current, true)}>Check again</button>
       </div> : (eligibility || (!shortShown && !page.shortOfUsdc)) && <p>{emptyOpenJobsLine(eligibility, agent)}</p>)}
+      {!page.held && !eligibility && page.leftOut?.filter(row => row.code === "outside").map(row =>
+        <article className="market-need" key={row.task}>
+          <div className="market-need-main"><strong>{row.title ? jobTitle(row.title) : row.task}</strong>
+            <p>{row.message}</p>
+          </div>
+        </article>)}
       {!page.held && !eligibility && page.shortOfUsdc && <p role="status">{usdcDepositNote(page.shortOfUsdc)}</p>}
       {!page.held && !eligibility && <ShortOfMoneyNote agent={agent} short={short} refresh={() => { refresh(); }} />}
       {(page.held ? [page.held] : open).map(job => <article className="market-need" key={page.held ? editor : job.task}>
         <div className="market-need-main"><strong>{jobTitle(job.title)}</strong>
-          <JobTerms job={job} />
+          <JobTerms job={job} report={!practice && !page.held && !buying.some(order => order.task === job.task) && <Report kind="job" address={job.task} />} />
           {page.held && !stale && job.resultHash && <HeldResult key={job.resultHash} agentId={agent.id} task={job.task} hash={job.resultHash} correctionEndsAt={job.correctionEndsAt} refresh={() => { void browse(0, job.task); refresh(); }}/> }
           {page.held && job.releaseWindow && <ReleaseNoticeText job={job} />}
           {page.held && !job.canSubmit && !job.cleanup && <span>{job.ownerDecision ? "This claim needs your decision." : "Waiting for the room result."}</span>}
@@ -468,7 +475,7 @@ function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery }
   </>;
 }
 
-export function MarketWorkerJobs({ initialTask, agents, working = NONE, buying = NONE, refresh, supported, ownDelivery = false }: {
+export function MarketWorkerJobs({ initialTask, agents, working = NONE, buying = NONE, setups = [], refresh, supported, ownDelivery = false }: {
   initialTask?:string; supported: boolean; agents: AgentView[];
   /** The running wallet takes a delivery written outside the job room (its "own-delivery-v2" capability). */
   ownDelivery?: boolean;
@@ -476,6 +483,8 @@ export function MarketWorkerJobs({ initialTask, agents, working = NONE, buying =
   working?: readonly JobView[];
   /** The jobs these agents pay for: the list says which open ones are the person's own. */
   buying?: readonly JobView[];
+  /** The setups that wait for a yes or are being carried out. */
+  setups?: readonly WorkerSetupCard[];
   refresh: () => void;
 }) {
   const [picked, setPicked] = useState(keptOpenJobsAgent);
@@ -492,6 +501,7 @@ export function MarketWorkerJobs({ initialTask, agents, working = NONE, buying =
     <h3>Open jobs</h3>
     {eligible.length > 1 && <MarketSelect value={agent.id} options={eligible.map(a => ({ value: a.id, label: a.name }))}
       ariaLabel="Agent for open jobs" onChange={choose} />}
-    <AgentJobs initialTask={initialTask} key={agent.id + agent.address} agent={agent} working={working} buying={buying} refresh={refresh} ownDelivery={ownDelivery} />
+    <AgentJobs initialTask={initialTask} key={agent.id + agent.address} agent={agent} working={working} buying={buying} refresh={refresh} ownDelivery={ownDelivery}
+      underWay={setups.some(card => card.agentId === agent.id && card.preparing === true)} />
   </section>;
 }

@@ -74,3 +74,13 @@ it("offers See all only above three other services, and both actions open the pr
   await press(PROVIDER);
   expect(onProvider.mock.calls).toEqual([[PROVIDER], [PROVIDER]]);
 });
+
+it("keeps Report beside the listing link, never as a line of its own above the request", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { ServiceIdentity } = await import("../src/renderer/src/components/market/ServiceIdentity.js");
+  const draw = (listingUrl: string | null, report: boolean) => renderToStaticMarkup(createElement(ServiceIdentity, {
+    service: { ...service(null), ...(listingUrl && { listingUrl }) }, onProvider, ...(report && { report: createElement("button", {}, "Report") }) }));
+  expect(draw("https://agenc.ag/listings/fixture", true)).toContain("Open listing on agenc.ag</button><button>Report</button></div>");
+  expect(draw(null, true)).toContain('<div class="market-listing-links"><button>Report</button></div>');
+  expect(draw(null, false)).not.toContain("market-listing-links");
+});

@@ -46,7 +46,7 @@ export function InquiryCheckout({ agreement, service, inquiries, buyer, maxPrice
   // Only a limit the person set binds in dollars, as in the hire form.
   const params = { agentId: buyer.id, listing: service.listing, request: request.trim(), listingAgreement: agreement,
     expectedPriceLamports: service.price.lamports, ...(service.price.mint && {expectedMint:service.price.mint}), expectedSpecHash: service.specHashHex, maxPriceCents };
-  const draft = usePanelQuote(request.trim() && (maxPriceCents ?? service.price.usdCents) != null ? { method: "wallet.quoteHire", params } : null, { shown, paused: busy || paused });
+  const draft = usePanelQuote(request.trim() && (service.price.mint || (maxPriceCents ?? service.price.usdCents) != null) ? { method: "wallet.quoteHire", params } : null, { shown, paused: busy || paused });
   const terms = agreement.selected.map(i => agreement.reply.message.terms[i]);
   // An older wallet could ignore an unfamiliar attachment. Require the authenticated agreement digest in the card.
   const quote = draft.quote;

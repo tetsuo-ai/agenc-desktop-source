@@ -28,6 +28,8 @@ interface HarnessResult {
     readonly focusedAfterEnd: string;
     readonly homePrevented: boolean;
     readonly focusedAfterHome: string;
+    readonly waitingReachable: boolean;
+    readonly wrappedToUpdate: boolean;
     readonly escapePrevented: boolean;
     readonly closedAfterEscape: boolean;
     readonly focusRestored: boolean;
@@ -49,6 +51,7 @@ interface HarnessResult {
     readonly triggerTitle: string | null;
     readonly triggerLabel: string | null;
   };
+  readonly afterTwoReturns: { readonly firstFocus: string; readonly telegram: boolean; readonly installs: number };
   readonly actions: readonly string[];
   readonly closedAfterActions: readonly boolean[];
   readonly telegramDialogOpen: boolean;
@@ -80,9 +83,10 @@ async function runRenderedHarness(): Promise<HarnessResult> {
           'const personName = "Pavel Ch";',
           'const avatarImage = "data:image/svg+xml,%3Csvg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"20\\" height=\\"20\\"/%3E";',
           "const root = createRoot(document.getElementById(\"root\"));",
-          "const renderName = (name) => flushSync(() => root.render(React.createElement(SidebarProfileMenu, {",
+          "let installs = 0;",
+          "const renderName = (name, update) => flushSync(() => root.render(React.createElement(SidebarProfileMenu, {",
           "  personName: name,",
-          "  avatarImage,",
+          "  avatarImage, update,",
           '  onOpenSettings: () => actions.push("settings"),',
           "})));",
           "renderName(personName);",
@@ -135,6 +139,10 @@ async function runRenderedHarness(): Promise<HarnessResult> {
           "  const homePrevented = press(document.activeElement, \"Home\");",
           "  await settle();",
           "  const focusedAfterHome = document.activeElement?.getAttribute(\"aria-label\") ?? itemText(document.activeElement);",
+          '  const waitingReachable = document.activeElement.matches("[aria-disabled=true]:not(:disabled)");',
+          '  press(document.activeElement, "End");',
+          '  press(document.activeElement, "ArrowDown");',
+          '  const wrappedToUpdate = document.activeElement === menuItems()[0];',
           "  const escapePrevented = press(document.activeElement, \"Escape\");",
           "  await settle();",
           "  const keyboard = {",
@@ -143,7 +151,7 @@ async function runRenderedHarness(): Promise<HarnessResult> {
           "    endPrevented,",
           "    focusedAfterEnd,",
           "    homePrevented,",
-          "    focusedAfterHome,",
+          "    focusedAfterHome, waitingReachable, wrappedToUpdate,",
           "    escapePrevented,",
           "    closedAfterEscape: menu() === null,",
           "    focusRestored: document.activeElement === trigger(),",
@@ -193,6 +201,12 @@ async function runRenderedHarness(): Promise<HarnessResult> {
           '    nameRowPresent: document.querySelector(".profile-menu-identity") !== null,',
           "  };",
           "",
+          "  trigger().click();",
+          "  await settle();",
+          '  renderName(personName, { state: { status: "downloaded", availableVersion: "0.1.7", canInstall: true },',
+          '    install: () => { installs++; } });',
+          '  window.installCount = () => installs;',
+          "  trigger().focus();",
           "  return {",
           "    initial,",
           "    opened,",
@@ -245,6 +259,17 @@ async function runRenderedHarness(): Promise<HarnessResult> {
         '      "window.__SIDEBAR_PROFILE_RESULT",',
         "      true,",
         "    );",
+        '    window.webContents.focus();',
+        '    const enter = async () => {',
+        '      window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Return" });',
+        '      window.webContents.sendInputEvent({ type: "char", keyCode: String.fromCharCode(13) });',
+        '      window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Return" });',
+        '      await new Promise(resolve => setTimeout(resolve, 100));',
+        '    };',
+        '    await enter();',
+        '    const firstFocus = await window.webContents.executeJavaScript("document.activeElement.textContent.trim()");',
+        '    await enter();',
+        '    result.afterTwoReturns = { firstFocus, ...await window.webContents.executeJavaScript("({ telegram: !!document.querySelector(\'dialog[open]\'), installs: window.installCount() })") };',
         '    process.stdout.write("SIDEBAR_PROFILE_RESULT:" + JSON.stringify(result) + "\\n");',
         "    app.quit();",
         "  } catch (error) {",
@@ -344,7 +369,7 @@ describe.skipIf(process.platform === "linux")("SidebarProfileMenu rendered behav
       expanded: "true",
       menuId: "sidebar-profile-menu",
       menuLabel: "Profile",
-      menuItems: ["Telegram agents", "Feedback", "Settings"],
+      menuItems: ["Check for updates", "Telegram agents", "Feedback", "Settings"],
       focused: "Telegram agents",
       dialogPresent: false,
     });
@@ -354,7 +379,9 @@ describe.skipIf(process.platform === "linux")("SidebarProfileMenu rendered behav
       endPrevented: true,
       focusedAfterEnd: "Settings",
       homePrevented: true,
-      focusedAfterHome: "Telegram agents",
+      focusedAfterHome: "Check for updates",
+      waitingReachable: true,
+      wrappedToUpdate: true,
       escapePrevented: true,
       closedAfterEscape: true,
       focusRestored: true,
@@ -372,11 +399,12 @@ describe.skipIf(process.platform === "linux")("SidebarProfileMenu rendered behav
     });
     // No name set: the button says Profile; the popup never repeats a name.
     expect(result.unnamed).toEqual({
-      items: ["Telegram agents", "Feedback", "Settings"],
+      items: ["Check for updates", "Telegram agents", "Feedback", "Settings"],
       triggerName: "Profile",
       triggerLabel: "Profile menu",
       nameRowPresent: false,
     });
+    expect(result.afterTwoReturns).toEqual({ firstFocus: "Telegram agents", telegram: true, installs: 0 });
     expect(result.telegramDialogOpen).toBe(true);
     expect(result.actions).toEqual(["settings"]);
     expect(result.closedAfterActions).toEqual([true, true]);

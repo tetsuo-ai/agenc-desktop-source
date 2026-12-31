@@ -17,7 +17,8 @@ export function whenWords(ms: number, now: number = Date.now()): string {
 
 /** A length of time in seconds as the largest whole unit: "24 hours", "1 hour", "30 minutes", "2 days". */
 export function durationWords(secs: number): string {
-  const whole = Math.max(0, Math.round(secs));
+  if (secs < 60) return "less than a minute";
+  const whole = Math.round(secs);
   for (const [size, unit] of UNITS) {
     if (whole > 0 && whole % size === 0) {
       const count = whole / size;
@@ -26,7 +27,12 @@ export function durationWords(secs: number): string {
       return `${count} ${unit}${count === 1 ? "" : "s"}`;
     }
   }
-  return `${whole} ${whole === 1 ? "second" : "seconds"}`;
+  return `${whole} seconds`;
+}
+
+/** "Starts in less than a minute" or "starts within 5 minutes". */
+export function withinWords(secs: number): string {
+  return `${secs < 60 ? "in" : "within"} ${durationWords(secs)}`;
 }
 
 /** Who an address in a worker's transfer is, in words. */

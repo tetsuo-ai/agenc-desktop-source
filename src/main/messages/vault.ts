@@ -40,6 +40,8 @@ export type Identity = {
   requireTouchID?: true;
   peers: Record<string, Peer>;
   agentUsage?: AgentUsage;
+  /** A notice for the next visit. No permission, text or agent session survives quit. */
+  endedChats?: Record<string, number[]>;
   marketStarts?: { day: number; used: number };
   marketRefusals?: string[];
 };
@@ -66,6 +68,9 @@ function valid(state: RecordV1, setup: Setup) {
         !state.listingCheck.signature || state.listingCheck.signature.length > 128)))) ||
     (state.owner !== undefined && !account.test(state.owner)) ||
     !["signup","recover","legacy","ready"].includes(state.pending) ||
+    (state.endedChats !== undefined && (!state.endedChats || typeof state.endedChats !== "object" ||
+      Array.isArray(state.endedChats) || Object.entries(state.endedChats).some(([peer, chats]) =>
+        !account.test(peer) || !Array.isArray(chats) || chats.some(n => !Number.isSafeInteger(n) || n < 0)))) ||
     (state.agentUsage !== undefined && !validUsage(state.agentUsage)) ||
     !state.peers || typeof state.peers !== "object" || Array.isArray(state.peers)) throw invalid();
   for (const [id, p] of Object.entries(state.peers)) {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ConversationView } from "../src/main/messages/conversationView.js";
-import type { Answer, Inbox, MessageSpeech, MessagesApi, Request, Thread } from "../src/shared/messages.js";
+import type { Answer, Inbox, MessageSpeech, MessagesApi, MessagesLink, Request, Thread } from "../src/shared/messages.js";
 
 const cursor = vi.hoisted(() => ({ refresh: vi.fn(), stop: vi.fn() }));
 vi.mock("../src/renderer/src/writingCursor.js", () => ({ drawWritingCursor: () => cursor }));
@@ -23,8 +23,9 @@ class Control {
   disabled = false;
   readOnly = false;
   hidden = false;
-  onclick?: () => void;
+  onclick?: (event: { preventDefault(): void }) => void;
   oninput?: () => void;
+  onblur?: () => void;
   onsubmit?: (e: { preventDefault(): void }) => void;
   onkeydown?: (e: object) => void;
   constructor(readonly tag: string) {}
@@ -59,7 +60,7 @@ class Control {
   focus() { active = this; }
   select() { this.focus(); }
   typeText(value: string) { this.value = value; this.oninput?.(); }
-  click() { if (!this.disabled) this.onclick?.(); }
+  click() { if (!this.disabled) this.onclick?.({ preventDefault() {} }); }
   submit() { this.onsubmit?.({ preventDefault() {} }); }
   enter(extra = {}) { this.onkeydown?.({ key: "Enter", preventDefault() {}, ...extra }); }
 }
@@ -95,15 +96,15 @@ async function mount(initial: Answer, whisper?: MessageSpeech) {
   active = null;
   let focused = true;
   let notify!: Parameters<MessagesApi["subscribe"]>[0];
-  const events = new Map<string, () => void>();
-  const calls: Request[] = [];
+  const events = new Map<string, () => void>([["visibilitychange", () => {}]]);
+  const calls: (Request | MessagesLink)[] = [];
   const replies: ((value: Answer) => void)[] = [];
   const connection = vi.fn<MessagesApi["connection"]>(async ()=>true);
   const messages: MessagesApi = {
     ...(whisper ? { whisper } : {}),
     connection,
     subscribe(callback) { notify = callback; return () => {}; },
-    request(req) {
+    request(req): Promise<Answer> {
       calls.push(req);
       return new Promise(resolve => replies.push(resolve));
     },
@@ -133,9 +134,11 @@ async function mount(initial: Answer, whisper?: MessageSpeech) {
   }
   await import("../src/renderer/src/messages/index.js");
   expect(calls).toEqual([{ action: "start" }]);
+  const keydown = events.get("keydown") as (e: object) => void;
+  const escape = () => keydown({ key: "Escape", preventDefault() {} });
   await reply(initial);
   calls.length = 0;
-  return { calls, reply, settle, notify, connection, focus: (on: boolean) => { focused = on; }, event: (name: string) => events.get(name)!() };
+  return { calls, reply, settle, notify, connection, escape, focus: (on: boolean) => { focused = on; }, event: (name: string) => events.get(name)!() };
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -569,7 +572,7 @@ it("keeps the setup choices when checking recovery and submits the selected hist
   expect(get("Local message history").value).toBe("7");
 });
 
-it("retains the selected history if a username is already taken", async () => {
+it("keeps the typed name and the selected history if a username is already taken", async () => {
   const ui = await mount({ok:true,inbox:{state:"locked",mode:"new"}});
   get("Username").typeText("test_user");
   get("Local message history").value = "until-read";
@@ -577,7 +580,17 @@ it("retains the selected history if a username is already taken", async () => {
   await ui.reply({ok:true,inbox:{state:"locked",mode:"new",notice:"Name taken."}});
   expect(get("error").textContent).toBe("Name taken.");
   expect(get("Local message history").value).toBe("until-read");
+  expect(get("Username").value).toBe("test_user");
+  expect(get("Create account").disabled).toBeFalsy();
+  // The refusal belongs to this page. Neither the restore page nor the way back shows it.
+  get("Use existing account").click();
+  expect(get("Restore Messages")).toBeTruthy();
+  expect(get("error").textContent).toBe("");
   expect(get("Username").value).toBe("");
+  get("Back").click();
+  expect(get("error").textContent).toBe("");
+  expect(get("Username").value).toBe("test_user");
+  expect(get("Local message history").value).toBe("until-read");
   expect(ui.calls).toHaveLength(1);
 });
 
@@ -1858,7 +1871,7 @@ it.each(["connecting","blocked","away","clock","damaged","unavailable"] as const
   });
 
 it.each([["Show it", "ready", "sending"], ["Hide", "direct", "unsure"]] as const)(
-  "keeps the reconnect after %s quiet unless delivery is uncertain", async (_choice, connection, state) => {
+  "treats an ordinary lock during %s as an interruption even before the switch returns", async (_choice, connection, state) => {
     const ui = await mount(open());
     const change = async (thread: Thread) => {
       ui.notify({ connection });
@@ -1872,7 +1885,7 @@ it.each([["Show it", "ready", "sending"], ["Hide", "direct", "unsure"]] as const
       return get("error").textContent;
     };
     const line = { id: 1, mine: true, text: "Hello", time: "2026-03-20T09:10:11Z", state };
-    expect(await change({ ...first, waiting: 1, lines: [{ ...line, state: "queued" }] })).toBe("");
+    expect(await change({ ...first, waiting: 1, lines: [{ ...line, state: "queued" }] })).toContain("Check your conversation");
     ui.notify("changed");
     await ui.reply(open());
     expect(await change({ ...first, waiting: 1, lines: [line] })).toContain("Check your conversation");
@@ -2421,6 +2434,18 @@ it("offers Finish setup after a restore without an answer and does not ask for t
   // The code did not fit. Now both fields are back, and the way back too.
   await ui.reply({ok:true,inbox:{state:"locked",mode:"recover",notice:"Sign-in was refused. Check the name and code from your other computer."}});
   for (const name of ["Sign-in code", "Replace old identity and restore", "Back"]) expect(names()).toContain(name);
+  expect(get("Username").value).toBe("river_7");
+  expect(get("Username").readOnly).toBeFalsy();
+  // A second wrong code leaves the name as well, never the code. It does not follow into a new account.
+  get("Username").typeText("river_8");
+  get("Sign-in code").typeText("wrong code");
+  forms()[0].submit();
+  expect(ui.calls.at(-1)).toEqual({action:"recover",name:"river_8",password:"wrong code"});
+  await ui.reply({ok:true,inbox:{state:"locked",mode:"recover",notice:"Sign-in was refused. Check the name and code from your other computer."}});
+  expect(get("Username").value).toBe("river_8");
+  expect(get("Sign-in code").value).toBe("");
+  get("Back").click();
+  expect(get("Username").value).toBe("");
 });
 
 it("keeps an unsent line through two sleeps before its chat is opened again", async () => {
@@ -2434,6 +2459,32 @@ it("keeps an unsent line through two sleeps before its chat is opened again", as
   get(first.account).click();
   await ui.reply(open());
   expect(get("Message").value).toBe("conversation draft");
+});
+
+it.each(["saved", "manual"] as const)("keeps an unsent line while Messages is still locked (%s)", async mode => {
+  const ui = await mount(open());
+  get("Message").typeText("conversation draft");
+  ui.notify("lock");
+  ui.notify("changed");
+  await ui.reply({ ok: true, inbox: { state: "locked", mode } });
+  expect(root.all().some(n => n.textContent.includes("conversation draft"))).toBe(false);
+  forms()[0].submit();
+  await ui.reply(open());
+  expect(get("Message").value).toBe("conversation draft");
+  expect(sent(ui)).toEqual([]);
+});
+
+it("keeps no unsent line after the person's own Lock", async () => {
+  const ui = await mount(open());
+  get("Message").typeText("conversation draft");
+  get("Lock Messages").click();
+  ui.notify("lock");
+  await ui.settle({ ok: true, inbox: { state: "locked", mode: "saved" } });
+  ui.notify("changed");
+  await ui.reply({ ok: true, inbox: { state: "locked", mode: "saved" } });
+  forms()[0].submit();
+  await ui.reply(open());
+  expect(get("Message").value).toBe("");
 });
 
 it("says Offline when the network goes away during a planned exchange of the connection", async () => {
@@ -2578,4 +2629,354 @@ it("discards the previous draft when a paste first discovers the change", async 
   await ui.reply(open({ ...first, checked: true, reopened: true }));
   expect(get("Message").value).toBe("");
   expect(get("Message").disabled).toBe(false);
+});
+
+it.each([{ request: true }, { stopped: "Paused" }])("returns to the lines without a Tab frame after Escape from Details (%o)", async state => {
+  const ui = await mount(open({ ...first, ...state }));
+  get("Details").click();
+  ui.escape();
+  const lines = get("lines");
+  expect(active).toBe(lines);
+  expect(lines.getAttribute("data-returned")).toBe("");
+  lines.onblur!();
+  expect(lines.getAttribute("data-returned")).toBeUndefined();
+});
+
+it("releases the queued label's width when movement is off", async () => {
+  const line = { id: 1, mine: true, text: "ok", time: new Date().toISOString(), state: "queued" as const };
+  const ui = await mount(open({ ...first, lines: [line] }, false));
+  const label = get("Queued on this device");
+  label.getBoundingClientRect = () => ({ bottom: 1, right: 120, width: 120 });
+  ui.notify("changed");
+  await ui.reply(open({ ...first, lines: [{ ...line, state: "sent" }] }));
+  expect(label.textContent).toBe("");
+  expect(label.style).not.toHaveProperty("minWidth");
+});
+
+const myAccount = "a_" + "z".repeat(22);
+it.each(["settings", "new", "new over a chat"])("retains the page throughout a tagged address change (%s)", async page => {
+  const view = open(page === "new" ? null : first);
+  const ui = await mount(view);
+  ui.notify({ connection: "ready" });
+  if (page === "settings") ui.notify("settings");
+  else {
+    if (page !== "new") get("New conversation").click();
+    get("Message settings").click();
+  }
+  await ui.reply(view);
+  ui.calls.length = 0;
+  const peer = page === "settings" ? undefined : get("Name or account ID");
+  peer?.typeText("agenc:river:typing");
+  if (page === "new") get("Hide conversations").click();
+  const pane = get("pane") as Control & { scrollTop: number };
+  pane.scrollTop = 73;
+  const button = get("Hide my internet address");
+  ui.connection.mockImplementationOnce(async () => { ui.notify("address", myAccount); return true; });
+  button.click();
+  await Promise.resolve();
+  ui.notify({ connection: "connecting" });
+  expect(get("Connecting privately…")).toBeTruthy();
+  expect(root.className).toBe("open");
+  expect(button.disabled).toBe(true);
+  get("Only my contacts").click();
+  get("contact").click();
+  get("Copy contact").click();
+  forms()[0].submit();
+  ui.event("focus");
+  ui.notify("changed");
+  expect(ui.calls).toEqual([]);
+  ui.notify({ connection: "direct" });
+  ui.notify("address-ready");
+  expect(ui.calls).toEqual([{ action: "show", chat: page === "new" ? null : first.chat }]);
+  const fresh = open(null, true, { ownName: "fresh" });
+  await ui.reply(fresh);
+  expect(get("fresh")).toBeTruthy();
+  expect(get("Hide my internet address")).toBe(button);
+  expect(button.getAttribute("aria-checked")).toBe("false");
+  expect(button.disabled).toBe(false);
+  expect(ui.calls.at(-1)).toEqual({ action: "privacy" });
+  await ui.reply(fresh);
+  if (peer) {
+    expect(get("Name or account ID")).toBe(peer);
+    expect(peer.value).toBe("agenc:river:typing");
+    expect(get("Message settings").getAttribute("aria-expanded")).toBe("true");
+  } else expect(get("Account and privacy")).toBeTruthy();
+  expect(get("pane")).toBe(pane);
+  expect(pane.scrollTop).toBe(73);
+  if (page === "new") expect(root.getAttribute("data-list")).toBe("false");
+});
+
+it.each(["lock", "Lock button", "timeout", "signed out", "profile locked", "deleted", "other account", "failed"])(
+  "clears every private node during a tagged address change on %s and drops late data", async why => {
+    const ui = await mount(open(null, true, { ownName: "private-name" }));
+    get("Message settings").click();
+    await ui.reply(open(null, true, { ownName: "private-name" }));
+    const peer = get("Name or account ID");
+    peer.typeText("private-paste");
+    get("Hide my internet address").click();
+    ui.notify("address", myAccount);
+    expect(peer.isConnected).toBe(true);
+    ui.notify("address-ready");
+    if (why === "lock") ui.notify("lock");
+    else if (why === "Lock button") get("Lock Messages").click();
+    else if (why === "timeout") {
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(peer.isConnected).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+    } else await ui.reply(why === "signed out" ? open(null, false, { signedOut: true }) :
+      why === "other account" ? open(null, true, { account: "somebody-else" }) :
+      why === "failed" ? { ok: false, error: "failed" } :
+      { ok: true, inbox: { state: "locked", mode: why === "deleted" ? "new" : "saved" } });
+    expect(root.className).toBe("locked");
+    expect(peer.isConnected).toBe(false);
+    expect(get("Unlock Messages")).toBeTruthy();
+    ui.notify("address-ready");
+    await ui.settle(open());
+    expect(root.className).toBe("locked");
+    expect(JSON.stringify(root)).not.toMatch(/private-paste|private-name|somebody-else|xxxxxxxxxxxxxxxxxxxxxx/);
+  });
+
+it("allows Back but no send and honors Block while waiting for the new session", async () => {
+  const ui = await mount(open());
+  ui.notify("settings");
+  await ui.reply(open());
+  ui.notify("address", myAccount);
+  get("Back").click();
+  get("Message").typeText("keep local");
+  get("Message").enter();
+  ui.notify("blocked", first.account);
+  expect(root.all().some(c => c.value === "keep local" || c.textContent === first.account)).toBe(false);
+  expect(ui.calls).toEqual([{ action: "privacy" }]);
+  ui.notify("address-ready");
+  expect(ui.calls.at(-1)).toEqual({ action: "show", chat: null });
+});
+
+it("never queues Enter during a tagged address change, even during a device check", async () => {
+  const view = open({ ...first, checkingDevice: true });
+  const ui = await mount(view);
+  ui.notify("settings");
+  await ui.reply(view);
+  ui.notify("address", myAccount);
+  get("Back").click();
+  get("Message").typeText("keep local");
+  get("Message").enter();
+  ui.notify("address-ready");
+  await ui.reply(open());
+  expect(ui.calls).toEqual([{ action: "privacy" }, { action: "show", chat: first.chat }]);
+  expect(get("Message").value).toBe("keep local");
+});
+
+it("discards the previous helper's pending reply during a tagged address change", async () => {
+  const ui = await mount(open(null));
+  get("Message settings").click();
+  const peer = get("Name or account ID");
+  peer.typeText("keep local");
+  ui.notify("address", myAccount);
+  await ui.reply(open(null, true, { ownName: "stale" }));
+  expect(JSON.stringify(root)).not.toContain("stale");
+  expect(peer.isConnected).toBe(true);
+  ui.notify("address-ready");
+  await ui.reply(open(null, true, { ownName: "fresh" }));
+  expect(get("fresh")).toBeTruthy();
+  expect(peer.value).toBe("keep local");
+});
+
+it("stays as it is, without words, after the person's own Cancel", async () => {
+  const ui = await mount(open({ ...first, request: true }));
+  get("Block").click();
+  // The system asks. The page says nothing beside its question.
+  expect(get("status").textContent).toBe("");
+  await ui.reply({ ok: false, error: "" });
+  expect(get("error").textContent).toBe("");
+  expect(get("Accept").isConnected).toBe(true);
+
+  get("Check contact").click();
+  get("Contact text").typeText("agenc:river:code");
+  forms()[0].submit();
+  await ui.reply({ ok: false, error: "" });
+  await ui.reply(open({ ...first, request: true }));
+  expect(get("Contact text").value).toBe("agenc:river:code");
+  expect(get("error").textContent).toBe("");
+});
+
+it.each([true,false])("keeps the conversation list in place across an address change (hidden %s)", async hidden => {
+  const ui = await mount(open());
+  ui.notify({connection: hidden ? "ready" : "direct"});
+  if (hidden) get("tool toggle-list").click();
+  ui.notify("settings");
+  await ui.reply(open());
+  if (!hidden) root.all().find(n => n.tag === "button" && n.getAttribute("aria-label") === "Conversations")!.click();
+  // Beside a page over a chat the list is away. A narrow window lays it over the page on request.
+  const place = () => [root.getAttribute("data-collapsed"), root.getAttribute("data-list")];
+  const before = place();
+  expect(before[1]).toBe(hidden ? undefined : "true");
+  ui.connection.mockImplementationOnce(async () => { ui.notify("address", myAccount); return true; });
+  get("Hide my internet address").click();
+  expect(root.className).toBe("open");
+  ui.notify("address-ready");
+  expect(ui.connection).toHaveBeenCalledWith(!hidden);
+  // A new helper starts with no selected chat.
+  await ui.reply(open(null));
+  await ui.reply(open(null));
+  expect(place()).toEqual(before);
+  get("Back").click();
+  get("contact").click();
+  await ui.reply(open());
+  expect(root.getAttribute("data-collapsed")).toBe(String(hidden));
+});
+
+it("shows ended access in the agent bar through refreshes and leaves no Stop button", async () => {
+  const accessEnded = "Agent access ended when AgenC quit.";
+  const ui = await mount(open(first, true, { accessEnded }));
+  expect(get("agent-conversations").contains(get(accessEnded))).toBe(true);
+  ui.notify("changed");
+  await ui.reply(open());
+  expect(root.all().filter(node => node.textContent === accessEnded)).toHaveLength(1);
+  expect(root.all().some(node => node.textContent === "Stop")).toBe(false);
+  get("contact").click();
+  await ui.reply(open(second));
+  expect(root.all().some(node => node.textContent === accessEnded)).toBe(false);
+});
+
+it("says that access ended in the chat it belongs to, never on a page opened over that chat", async () => {
+  const accessEnded = "Agent access ended when AgenC quit.";
+  const ui = await mount(open(first, true, { accessEnded }));
+  const said = () => root.all().filter(node => node.textContent === accessEnded).length;
+  expect(said()).toBe(1);
+  get("New conversation").click();
+  expect(said()).toBe(0);
+  ui.notify("changed");
+  await ui.reply(open(first, true, { accessEnded }));
+  expect(said()).toBe(0);
+});
+
+it("shows a pending privacy change beside the last confirmed choice until readback", async () => {
+  const ui = await privacyPage();
+  get("Only my contacts").click();
+  await ui.reply(open(null, false, { directMessages: "everybody", privacyPending: true }));
+  expect(ui.chosen()).toEqual(["Everyone"]);
+  expect(ui.note()).toBe("Waiting for the server to confirm the change.");
+  ui.notify("changed");
+  await ui.reply(onlyContacts);
+  expect(ui.chosen()).toEqual(["Only my contacts"]);
+  expect(ui.note()).toBe("");
+});
+
+it("links the Terms immediately before Create account only and leaves the draft alone", async () => {
+  const ui = await mount({ok:true,inbox:{state:"locked",mode:"new"}});
+  const fields = forms()[0].children;
+  const note = fields[fields.indexOf(get("setup-submit")) - 1];
+  expect(note.children.map(n => n.textContent).join("")).toBe("By creating an account you agree to the Terms and confirm that you are 18 or older.");
+  const terms = get("Terms");
+  expect(terms.tag).toBe("a");
+  expect(terms.getAttribute("href")).toBe("https://agenc.ag/terms");
+  get("Username").typeText("river");
+  terms.click();
+  expect(ui.calls).toEqual([{ action:"terms" }]);
+  await ui.reply({ok:true,inbox:{state:"locked",mode:"new"}});
+  expect(get("Username").value).toBe("river");
+  const absent = () => expect(root.all().some(n => n.textContent === "Terms")).toBe(false);
+  get("Use existing account").click();
+  absent();
+  get("Back").click();
+  expect(get("Terms")).toBeTruthy();
+  forms()[0].submit();
+  await ui.reply(open());
+  absent();
+  for (const mode of ["saved","manual","retry","recover"] as const) {
+    await mount({ok:true,inbox:{state:"locked",mode,...(mode === "retry" && {pendingName:"river"})}});
+    absent();
+  }
+});
+
+it("reports from Contact details with only the chat number and leaves Block alone", async () => {
+  const ui = await mount(open());
+  expect(root.all().some(n => n.textContent === "Report")).toBe(false);
+  get("Details").click();
+  const end = get("contact-end");
+  expect(end.children.filter(n => n.tag === "button").map(n => n.textContent)).toEqual(["Block", "Report"]);
+  get("Report").click();
+  expect(ui.calls).toEqual([{ action:"report", chat:first.chat }]);
+  await ui.reply(open());
+  expect(get("Or write to legal@agenc.ag.").getAttribute("role")).toBe("status");
+  expect(get("contact-end")).toBe(end);
+});
+
+it.each(["reply", "main lock", "renderer timeout"])("keeps an unsent draft through a hidden address read (%s)", async end => {
+  const ui = await mount(open());
+  get("Message").typeText("still writing");
+  ui.notify("settings");
+  await ui.reply(open());
+  ui.notify("address", myAccount);
+  ui.notify("address-ready");
+  expect(ui.calls.at(-1)).toEqual({ action: "show", chat: first.chat });
+  Object.assign(document, { visibilityState: "hidden" });
+  ui.event("visibilitychange");
+  await vi.advanceTimersByTimeAsync(21_000);
+  expect(root.className).toBe("open");
+  if (end === "main lock") ui.notify("lock");
+  Object.assign(document, { visibilityState: "visible" });
+  ui.event("visibilitychange");
+  if (end === "reply") {
+    await ui.reply(open());
+    await ui.reply(open());
+    get("Back").click();
+  } else {
+    if (end === "renderer timeout") await vi.advanceTimersByTimeAsync(20_000);
+    expect(root.className).toBe("locked");
+    await ui.reply(open());
+    ui.notify("changed");
+    await ui.reply(open(null));
+    get(first.account).click();
+    await ui.reply(open());
+  }
+  expect(get("Message").value).toBe("still writing");
+  expect(sent(ui)).toEqual([]);
+});
+
+it("clears Not changed when the pending offline choice is confirmed after a second press", async () => {
+  const ui = await privacyPage();
+  const pending = { directMessages: "everybody", privacyPending: true } as const;
+  get("Only my contacts").click();
+  await ui.reply(open(null, false, pending));
+  ui.notify("changed");
+  get("Only my contacts").click();
+  await ui.reply(open(null, true, pending));
+  ui.notify("changed");
+  await ui.reply(onlyContacts);
+  expect(ui.chosen()).toEqual(["Only my contacts"]);
+  expect(ui.note()).toBe("");
+});
+
+it("catches up after an incoming message during a cancelled address question", async () => {
+  const ui = await privacyPage();
+  ui.notify({ connection: "ready" });
+  let cancel!: () => void;
+  ui.connection.mockReturnValueOnce(new Promise(resolve => { cancel = () => resolve(false); }));
+  ui.calls.length = 0;
+  get("Hide my internet address").click();
+  ui.notify("changed");
+  cancel();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(ui.calls).toEqual([{ action: "show", chat: null }]);
+});
+
+it("does not claim agent access is active during an address pause that can revoke it", async () => {
+  const conversations = [{ account: first.account, chat: first.chat, agent: "Claude Code", stopId: 17 }];
+  const view = open(first, true, { conversations });
+  const ui = await mount(view);
+  ui.notify("settings");
+  await ui.reply(view);
+  const active = () => get("agent-conversations").all().some(c => c.textContent.includes("Active"));
+  expect(active()).toBe(true);
+  ui.notify("address", myAccount);
+  expect(active()).toBe(false);
+  ui.notify("address-ready");
+  await ui.reply(open());
+  await ui.reply(open());
+  expect(active()).toBe(false);
+  ui.notify("changed");
+  await ui.reply(view);
+  expect(active()).toBe(true);
 });

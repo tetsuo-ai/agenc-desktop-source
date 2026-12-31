@@ -24,6 +24,7 @@ export interface MarketConnectionsApi {
   undo(agent: ConnectAgentId): Promise<boolean>;
 }
 
+const TERMS_URL = "https://agenc.ag/terms";
 const OFF: MarketConnectionsState = { enabled: false, agents: [] };
 
 /** The list from the main process, or null when the switch is off (or in a preview without it). */
@@ -129,6 +130,8 @@ export function outsideWhere(name: string, used: MarketPlaceUse | null, view: Ma
 /** Choose an agent and confirm adding Market to its user tools. */
 export function ConnectChoices({ api, onDone }: { readonly api: MarketConnectionsApi; readonly onDone: () => void }) {
   const [picked, setPicked] = useState<ConnectAgentId | null>(null);
+  const first = !api.earlierPairs?.length && !api.agents.some(agent =>
+    agent.connected || agent.reconnectReason || agent.undoSentence || agent.lastUsedAt !== null);
   const open = api.agents.filter((agent) => !agent.connected);
   const chosen = open.find((agent) => agent.id === picked && agent.installed && agent.cannotConnect === null) ?? null;
   return (
@@ -159,6 +162,12 @@ export function ConnectChoices({ api, onDone }: { readonly api: MarketConnection
       {chosen !== null && (
         <div className="market-connect-confirm">
           <span>Give {chosen.label} read-only Market access for this user.</span>
+          {first && <span className="market-muted market-terms">
+            By connecting you agree to the <a href={TERMS_URL} onClick={event => {
+              event.preventDefault();
+              void window.agenc.openExternal(TERMS_URL);
+            }}>Terms</a> and confirm that you are 18 or older.
+          </span>}
           <div className="market-inline">
             <button type="button" className="market-button market-button-primary" disabled={api.busy} title={chosen.connectSentence}
               onClick={() => void api.connect(chosen.id).then((ok) => { if (ok) { setPicked(null); onDone(); } })}>

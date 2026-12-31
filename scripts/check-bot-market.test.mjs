@@ -73,6 +73,17 @@ test("recognizes code of the pilot and of tests by its sentences, also after min
   assert.equal(hidden.in('x="Only the test says this one."')[0].file, "src/shipped.test.ts");
 });
 
+test("does not take code that the source has on two lines for the code of a test", t => {
+  const root = folder(t);
+  write(root, "src/read.mjs", "throw refused\n  ? new RefusedError(`refused: ${why}`)\n  : new UnreachableStoreError(`away: ${why}`);\n");
+  write(root, "src/read.test.mjs", 'const error = no ? new RefusedError("no") : new UnreachableStoreError("busy");\nsay("Only the test says this one.");\n');
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  execFileSync("git", ["add", "src"], { cwd: root });
+  const hidden = findHidden([root]);
+  assert.deepEqual(hidden.in('e=n?new RefusedError("a") : new UnreachableStoreError("b")'), []);
+  assert.equal(hidden.in('x="Only the test says this one."').length, 1);
+});
+
 test("wants a license, a public origin and a license text for every component", () => {
   const row = (name, version = "1.0.0") => ({ "bom-ref": `pkg:npm/${name}@${version}`, name, version, purl: `pkg:npm/${name}@${version}`,
     licenses: [{ license: { id: "MIT" } }], externalReferences: [{ type: "distribution", url: "https://registry.npmjs.org/a.tgz" }] });

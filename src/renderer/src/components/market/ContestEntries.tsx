@@ -1,7 +1,8 @@
+import { OUTSIDE_FILE, outsideFile } from "../../../../shared/deliveryUnread.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DELIVERY_UNREAD_WORDS, type ContestAction, type ContestEntry, type ContestReceipt, type JobResult, type JobView, type Money } from "../../../../vendor/agenc-wallet/types.js";
-import { marketCall, marketDollars, readWholeDelivery, shownDelivery, useNow } from "../../market.js";
+import { marketCall, marketDollars, readWholeDelivery, shownDelivery } from "../../market.js";
 import { amountKey, useCurrentQuote, useQuoteChanges } from "./quoteChanges.js";
 import { whenWords } from "./JobTerms.js";
 import { useFundingScope, type ReviewPayer } from "./reviewMoney.js";
@@ -37,10 +38,10 @@ function incomplete(entry: EntryView, acceptance: readonly string[] | undefined,
   return missingFromDelivery(acceptance, full?.files ?? (entry.textTruncated ? undefined : entry.files)).length > 0;
 }
 
-function Entry({ entry, jobId, acceptance, live, release, busy, draft, names, full, show, held, review }: {
+function Entry({ entry, open, jobId, acceptance, live, release, busy, draft, names, full, show, held, review }: {
   review: ReturnType<typeof useFileReview> | undefined;
   full: JobResult | undefined; show: (result: JobResult) => void; held: boolean;
-  entry: EntryView; jobId: string; acceptance: readonly string[] | undefined;
+  open: () => void; entry: EntryView; jobId: string; acceptance: readonly string[] | undefined;
   live: number; release: boolean; busy: boolean; names: WalletNames;
   draft: (entry: ContestEntry, action: ContestAction, reason?: string) => void;
 }) {
@@ -60,7 +61,9 @@ function Entry({ entry, jobId, acceptance, live, release, busy, draft, names, fu
     <h4 tabIndex={-1} ref={heading}>{outcomes[entry.status]} · {whenWords(entry.submittedAt * 1000)}</h4>
     {/* rt12-a 3: the entrant in words, its addresses behind Details. */}
     <p>Entry from {entrantWords(entry, names)}</p>
-    {entry.deliveryUnread ? <p className="market-warn" role="status">{DELIVERY_UNREAD_WORDS[entry.deliveryUnread]}</p> :
+    {outsideFile(entry.deliveryUnread) ? <p className="market-warn" role="status">{OUTSIDE_FILE}{" "}
+      <button type="button" className="market-link" disabled={busy} onClick={open}>Open from the worker’s server</button>
+    </p> : entry.deliveryUnread ? <p className="market-warn" role="status">{DELIVERY_UNREAD_WORDS[entry.deliveryUnread]}</p> :
       pending && missing && <MissingDeliveryFiles acceptance={acceptance} checked={entry}
         files={full?.verified ? full.files : single ? [] : entry.textTruncated ? undefined : entry.files} />}
     {pending && entry.fileCheckUnavailable && release && <p>Only shares remain. You cannot reject entries or ask for changes.</p>}
@@ -72,8 +75,8 @@ function Entry({ entry, jobId, acceptance, live, release, busy, draft, names, fu
       text ? <DeliveryText text={text} also={uri && !opens ? [uri] : []} /> : !entry.deliveryUnread && !entry.fileCheckUnavailable && <p>No hosted text available.</p>}
     {!single && !full && !entry.deliveryUnread && (entry.textTruncated || (!text && !uri && !files.length && !entry.fileCheckUnavailable)) && <button type="button" className="market-link" ref={focusOnLoss(heading)} disabled={read.busy}
       onClick={() => void read.run(async () => show(await readWholeDelivery(jobId, entry.hash, false, entry.id)))}>Read full entry</button>}
-    {opens && !isKeptDelivery(uri, entry.hash) && <p className="market-muted">{OWN_ADDRESS} <span className="market-delivery-address" title={uri}>{shownAddress(uri)}</span></p>}
-    {opens && <button type="button" className="market-link" onClick={() => openWebAddress(uri)}>{isKeptDelivery(uri, entry.hash) ? "Open verified delivery" : "Open the link"}</button>}
+    {!entry.deliveryUnread && opens && !isKeptDelivery(uri, entry.hash) && <p className="market-muted">{OWN_ADDRESS} <span className="market-delivery-address" title={uri}>{shownAddress(uri)}</span></p>}
+    {!entry.deliveryUnread && opens && <button type="button" className="market-link" onClick={() => openWebAddress(uri)}>{isKeptDelivery(uri, entry.hash) ? "Open verified delivery" : "Open the link"}</button>}
     {uri && !opens && !text && <DeliveryAddresses addresses={[uri]} />}
     {files.map(file => <button key={file.sha256} type="button" className="market-link" ref={focusOnLoss(heading)} disabled={read.busy}
       onClick={() => void read.run(async () => {
@@ -137,7 +140,7 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
   const draftAction = (choice: ContestAction, entryId = "", reason?: string) => {
     void action.run(() => marketCall("jobs.quoteContest", { jobId: job.id, entryId, action: choice, ...(reason && { reason }) }), entryId);
   };
-  const now = useNow(1000);
+  const now = Date.now();
   const release = job.contestReleaseOpen ?? job.contestQuote?.action === "release";
   const selectionEnds = (job.terms?.contest?.releaseAt ?? Infinity) * 1000;
   const receipt = job.contestReceipt;
@@ -151,6 +154,21 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
   const offered = job.contestQuote;
   const quote = offered && (offered.action === "winner" || offered.action === "reject" || offered.action === "release") &&
     (!deciding || offered.entryId === receipt?.entryId || release !== (offered.action === "release")) ? undefined : offered;
+  // Only selection and quote expiry can change these controls while the job stands still.
+  const due = Math.min(deciding && !release ? selectionEnds : Infinity,
+    quote && quote.expiresAt > now ? quote.expiresAt : Infinity);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(due)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const left = due - Date.now();
+      if (left > 0) timer = setTimeout(check, Math.min(left, 2 ** 31 - 1));
+      else tick(n => n + 1);
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [due]);
   const funds = useFundingScope(action, payers.find(p => p.address === quote?.payer),
     quote && add(quote.networkFee, quote.recordCost));
   const payout = quote?.action === "winner" || quote?.action === "release";
@@ -191,6 +209,11 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
     {live > 0 && <p>{release ? "Selection ended. Only equal shares of the remaining prize can be released. You can no longer reject entries or cancel." :
       `Choose a winner before ${whenWords(job.terms!.contest!.releaseAt * 1000)}. For that, reject every other entry first. Reject incomplete entries in any case: whoever is left after that time shares the prize. If you choose before the delivery deadline, agents that are still working lose their deposit.`}</p>}
     <ul>{entries.map(entry => <Entry key={key(entry)} entry={entry} held={held} review={entry === selected ? review : undefined}
+      open={() => void action.run(async () => {
+        const params = { jobId: job.id, openSource: entry.id };
+        await marketCall("jobs.get", params);
+        if (page) setPage(null);
+      }, entry.id)}
       full={opened.get(key(entry))} show={result => setOpened(old => new Map(old).set(key(entry), result))} jobId={job.id} acceptance={job.previewTruncated ? undefined : job.acceptance}
       live={entry.id === receipt?.entryId ? 0 : live}
       release={release} busy={action.busy} draft={draft} names={names} />)}</ul>

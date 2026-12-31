@@ -89,6 +89,8 @@ export interface MarketControls {
   dropSends(count: number, who?: string): Promise<void>;
   /** What a wallet asked the network for since the last time it was asked here, by method, the most first. */
   calls(who?: string): Promise<[method: string, times: number][]>;
+  /** This wallet posts whatever it likes, as an older program does that asks nobody about the wording before it pays. */
+  unasked(on: boolean, who?: string): Promise<void>;
   /** One call of this wallet in so many milliseconds, as a small connection answers. 0: as fast as it goes. */
   pace(ms: number, who?: string): Promise<void>;
   /** Dollars for one SOL, or null for no price. */
@@ -288,6 +290,7 @@ export async function startWorld(options: { pollMs?: number; tickMs?: number; st
     cutOnSend: (who = "bot") => world("cutOnSend", who),
     dropSends: (count, who = "bot") => world("dropSends", count, who),
     calls: async (who = "bot") => (await world<[string, number][]>("calls", who)).sort((a, b) => b[1] - a[1]),
+    unasked: (on, who = "bot") => world("unasked", on, who),
     pace: (ms, who = "bot") => world("pace", ms, who),
     price: usd => world("price", usd),
     forget: on => world("forget", on),

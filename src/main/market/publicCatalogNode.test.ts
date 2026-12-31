@@ -21,11 +21,13 @@ describe("the public catalog's Node", () => {
     const stub = join(dir, "service.mjs");
     // Like the wallet bundle: node:sqlite at the top, then one answer per question.
     writeFileSync(stub, 'import "node:sqlite";\n' +
-      "process.on(\"message\", (m) => process.send({ id: m.id, page: { services: [], total: 0, node: process.execPath, env: process.env } }));\n");
-    const client = createPublicCatalogClient(stub, process.execPath);
+      "process.on(\"message\", (m) => process.send({ id: m.id, page: { services: [], total: 0, node: process.execPath, env: process.env, args: process.argv.slice(2) } }));\n");
+    const cache = join(dir, "public settlements.json");
+    const client = createPublicCatalogClient(stub, process.execPath, undefined, cache);
     try {
       const page = await client.search({ limit: 1 } as Parameters<typeof client.search>[0]) as unknown as { node: string; env: NodeJS.ProcessEnv };
       expect(page.node).toBe(process.execPath);
+      expect(page).toMatchObject({ args: ["public-discovery", "--file", cache] });
       // The bundle is one file. These keep its WebSocket library (ws) from looking for add-ons around it.
       expect(page.env).toMatchObject({ WS_NO_BUFFER_UTIL: "1", WS_NO_UTF_8_VALIDATE: "1" });
     } finally {

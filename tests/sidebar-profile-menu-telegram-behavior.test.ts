@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 const repo = resolve(import.meta.dirname, "..");
 const electron = createRequire(import.meta.url)("electron") as string;
 
-// The profile popup holds Telegram agents, Feedback and Settings, never the
+// The profile popup holds updates, Telegram agents, Feedback and Settings, never the
 // name again, and Telegram agents opens the same dialog Settings opens.
 it("lists Telegram agents, Feedback and Settings and opens the Telegram agents dialog from the profile menu", async () => {
   const directory = await mkdtemp(join(tmpdir(), "agenc-profile-telegram-"));
@@ -72,8 +72,9 @@ it("lists Telegram agents, Feedback and Settings and opens the Telegram agents d
     const r = JSON.parse(line.slice("PROFILE_TG_RESULT:".length));
 
     expect(r.closed).toMatchObject({ menu: false, triggerName: "Elon Mua", triggerExpanded: "false" });
-    // Exactly three items, no name row and no divider.
+    // Exactly four items, no name row and no divider.
     expect(r.opened.items).toEqual([
+      { role: "menuitem", text: "Check for updates" },
       { role: "menuitem", text: "Telegram agents" },
       { role: "menuitem", text: "Feedback" },
       { role: "menuitem", text: "Settings" },

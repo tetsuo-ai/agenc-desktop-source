@@ -141,6 +141,8 @@ html:root .market-workspace .market-nav button:focus-visible { outline: 2px soli
 /* Something said above everything: it stays while Market restarts under it. */
 .market-banner { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 9px 10px 9px 14px; border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--ok) 8%, transparent); animation: market-in 180ms ease; }
 .market-banner span { flex: 1; min-width: 0; }
+/* In Notifications it follows the rows, so that none of them moves. On a long list it stays in sight at the lower edge. */
+#market-place-notifications > .market-banner { position: sticky; bottom: 14px; margin: 16px 0 0; background: color-mix(in srgb, var(--ok) 8%, var(--ui-surface-0, var(--bg))); }
 
 .market-section { margin-top: 28px; }
 .market-section-first { margin-top: 0; }
@@ -319,16 +321,23 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 /* A description that is still being read: the row keeps its height, and one line shimmers where the words will be. */
 .market-line-loading { display: block; width: min(320px, 70%); height: 10px; margin: 5px 0; border-radius: 5px; background: linear-gradient(100deg, transparent 20%, var(--hover) 50%, transparent 80%) 0 0 / 220% 100% no-repeat, var(--section); animation: market-shimmer 1.3s linear infinite; }
 .market-service.open .market-line-loading { background-color: var(--bg); }
-.market-service-meta { font-size: 12px; }
+/* Reserve the same lines for the shimmer and the seller's record. */
+.market-service-meta { font-size: 12px; height: 1lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+@container (max-width: 720px) { .market-service-meta { height: 2lh; -webkit-line-clamp: 2; } }
+@container (max-width: 450px) { .market-service-meta { height: 3lh; -webkit-line-clamp: 3; } }
 /* A record still being read: a short shimmer where its stars and payments will be. */
 .market-meta-loading { display: inline-block; width: 150px; max-width: 40%; height: 8px; margin-right: 8px; border-radius: 4px; vertical-align: middle; background: linear-gradient(100deg, transparent 20%, var(--hover) 50%, transparent 80%) 0 0 / 220% 100% no-repeat, var(--section); animation: market-shimmer 1.3s linear infinite; }
 /* Who offers a service: the marketplace's facts about it, in its own list under the provider's words. */
-.market-provider { display: grid; gap: 5px; padding: 0 2px; }
+.market-provider { display: grid; gap: 5px; padding: 0 2px; align-content: start; min-height: calc(7lh + 15px); }
+/* Allow long totals and sibling names to wrap without shifting the request field. */
+.market-hire-form .market-provider { height: calc(8lh + 15px); overflow: auto; }
+@container (max-width: 520px) { .market-hire-form .market-provider { height: calc(10lh + 15px); } }
 .market-provider h4 { margin: 0; color: var(--text-secondary); font-size: 11px; font-weight: 400; }
 .market-facts { display: grid; gap: 3px; margin: 0; }
 .market-facts > div { display: flex; justify-content: space-between; gap: 16px; }
 .market-facts dt { color: var(--text-secondary); }
 .market-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.market-facts .market-meta-loading { width: 72px; max-width: none; margin-right: 0; }
 .market-provider-note { margin: 0 2px !important; }
 /* Codes a person seldom needs (a job's address, a delivery's fingerprint) wait behind Details. */
 .market-details > summary { width: fit-content; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
@@ -577,6 +586,14 @@ html.theme-dark .side-primary-badge { color: #000; }
 .market-home-more { margin-top: 8px; }
 .market-connect > strong { font-size: 13px; }
 .market-connect-confirm { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; }
+.market-connect-confirm:has(.market-terms) { border: 0; background: none; padding: 4px 0 0; }
+.market-terms a { color: var(--text); text-underline-offset: 2px; }
+.market-terms a:hover { text-decoration-thickness: 2px; }
+.market-report { width: fit-content; color: var(--text-secondary); }
+.market-listing-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.market-id-details .market-report { margin-inline-start: 12px; }
+.market-report:hover { color: var(--text); }
+.market-report:active, .market-terms a:active { color: var(--link); }
 .market-connect .market-button[aria-pressed="true"] { border-color: var(--accent, currentColor); }
 
 /* With the timeline on, leave room for the actions and totals beside the card. */

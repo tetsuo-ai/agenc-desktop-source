@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 import type { ConversationControls } from "./managed.js";
 import type { ConversationState } from "./conversationView.js";
 import { peerBudget } from "./agentContext.js";
-import type { MessageIdentity } from "./agentTools.js";
+import { sameIdentity, type MessageIdentity } from "./agentTools.js";
 
 // The host alone knows turn provenance and enforces Ask across the session.
 // A tool argument, UI setting, caller label or model promise cannot attest it.
@@ -30,7 +30,10 @@ export interface MessageGrantPolicy {
   stopped?(sessionId: string, agent: string): void;
 }
 
+type EmptyWaits = { turn: string; count: number; ms: number };
+
 export type Grant = {
+  waits?: EmptyWaits;
   sessionId: string;
   agent: string;
   label: string;
@@ -70,7 +73,7 @@ export function contactTitle(pin: MessageIdentity & { display?: string }) {
 export class Conversations implements ConversationControls {
   readonly grants = new Map<string, Grant>();
   // Only skips the opening question. No message or read permission survives a wait.
-  readonly previews = new Map<string, { turn: string; agent: string; contact: string; pin?: MessageIdentity }>();
+  readonly previews = new Map<string, { turn: string; agent: string; contact: string; pin?: MessageIdentity; waits?: EmptyWaits }>();
   // Keep the first delivery revocable until the limited runtime receives it.
   // Share this message has only this pin and never creates a grant.
   readonly pendingShares = new Map<string, MessageIdentity>();
@@ -142,11 +145,23 @@ export class Conversations implements ConversationControls {
     return this.grants.get(id) === grant && !grant.controller.signal.aborted;
   }
 
-  add(grant: Omit<Grant, "stopId">) {
+  openChats() {
+    return Array.from(this.grants.values(), ({ pin: { owner, peer, chat } }) => ({ owner, peer, chat }));
+  }
+
+  add(grant: Omit<Grant, "stopId">, sent = false) {
     // The chat allowed last gets this contact's lines. An older one ends as with Stop,
     // so a reply it is still writing is never sent.
-    for (const [id, { pin, label }] of this.grants) {
+    for (const [id, older] of this.grants) {
+      const { pin, label } = older;
       if (id === grant.sessionId || pin.peer !== grant.pin.peer || pin.chat !== grant.pin.chat) continue;
+      // A new send samples the end of the chat after the question. Keep
+      // the earlier boundary and any already charged, undispatched batch.
+      // A Share has its own exact preview and cursor. Never copy history.
+      if (sent && sameIdentity(pin, grant.pin) && this.active(id, older.agent)) {
+        grant.cursor = older.cursor;
+        grant.pending = older.pending;
+      }
       this.revoke(id);
       this.pause(id, pin, label, movedOn);
     }

@@ -50,3 +50,30 @@ it.each([true, false])("asks for the agreement only on a job with private files 
   expect(sent).toEqual({ jobId: "job_1", review: { action: "change", quoteId: "quote_1", note: "Row 4 is wrong.", attachments: [], files: [], ...(privateFiles && { publicNote: true }) } });
   await act(async () => root.unmount());
 });
+
+it("opens only the delivery the person chose and never hands its address to the browser", async () => {
+  const dom = installMiniDom();
+  vi.stubGlobal("Event", MiniEvent);
+  const externalDelivery = "b".repeat(64);
+  const pending = { ...job, deliveryUnread: "external", externalDelivery };
+  const presses: unknown[] = [];
+  call.mockImplementation(async (method: string, params: { openSource?: string }) => {
+    if (params.openSource) presses.push([method, params]);
+    return method === "jobs.reviewRecord" ? record({}) : { job: pending };
+  });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as Element);
+  try {
+    await act(async () => root.render(createElement(MarketJobs, { role: "buying", focusJobId: job.id, onRole: () => {}, onFocused: () => {}, onFindSomeone: () => {}, refresh: () => {},
+      data: { overview: { network: "mainnet", main: { address: "fixture" }, agents: [], capabilities: [] }, buying: [pending], working: [], approvals: [], offerAsks: [], workAsks: [] } } as never)));
+    expect(presses).toEqual([]);
+    const buttons = [...dom.document.querySelectorAll("button")];
+    expect(buttons.some(b => b.textContent === "Ask for changes")).toBe(true);
+    expect(buttons.some(b => b.textContent === "Turn it down")).toBe(true);
+    const open = buttons.filter(b => b.textContent === "Open from the worker’s server");
+    expect(open).toHaveLength(1);
+    expect(dom.document.body.textContent).toContain("The worker's server will see your internet address.");
+    await act(async () => { open[0]!.dispatchEvent(new MiniEvent("click")); });
+    expect(presses).toEqual([["jobs.get", { jobId: job.id, openSource: externalDelivery }]]);
+  } finally { await act(async () => root.unmount()); }
+});

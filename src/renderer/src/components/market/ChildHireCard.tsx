@@ -12,7 +12,7 @@ import type { Money } from "../../../../vendor/agenc-wallet/types.js";
 import { marketDollars } from "../../market.js";
 import { whenWords } from "./JobTerms.js";
 import { receiptAmount } from "../../../../shared/market.js";
-import { formatDuration } from "../../../../vendor/agenc-wallet/format.js";
+import { durationWords } from "./plainWords.js";
 
 const sol = (lamports: string) => {
   const amount = BigInt(lamports);
@@ -34,7 +34,7 @@ export function ChildDependencyDisclosure({ policy, cap }: { policy: ChildHirePo
       <p>The seller may hire one supplier and pays up to {amount(cap)} from its own funds.</p>
       <p>
         Allowed services: {policy.allowedListings.join(", ")}. The seller keeps{" "}
-        {formatDuration(policy.returnBeforeSecs)} to finish your job.
+        {durationWords(policy.returnBeforeSecs)} to finish your job.
       </p>
       <p>
         {policy.sharing === "public-brief"
@@ -267,7 +267,7 @@ export function ChildHireCard({
           ["Review fees and rent reserved", amount(view.reviewReserve)],
           ["In all, at most", amount(view.maxDebit)],
           ["Supplier cutoff", time(view.cutoff)],
-          ["Supplier review", formatDuration(view.policy.reviewWindowSecs)],
+          ["Supplier review", durationWords(view.policy.reviewWindowSecs)],
           ["Quote expires", new Date(q.expiresAt).toLocaleString()],
         ].map(
           ([label, value]) =>

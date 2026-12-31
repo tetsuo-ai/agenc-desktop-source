@@ -1,6 +1,6 @@
 import type { ConversationView, StopConversation } from "../../../main/messages/conversationView.js";
-import type { Answer, ConnectionState, Inbox, Keep, Line, MessagesApi, Request, Thread } from "../../../shared/messages.js";
-import { marketNotice, mostLines, privateOffline, removedHere, signInHidden } from "../../../shared/messages.js";
+import type { Answer, ConnectionState, Inbox, Keep, Line, MessagesApi, MessagesUpdate, Request, Thread } from "../../../shared/messages.js";
+import { addressTimeout, marketNotice, mostLines, personName, privateOffline, removedHere, signInHidden } from "../../../shared/messages.js";
 import { dictation, type Phase } from "./dictation.js";
 import { followMessagesTheme } from "./theme.js";
 import { drawWritingCursor } from "../writingCursor.js";
@@ -41,6 +41,8 @@ let choosing: false | "contact" | "new" | "settings" = false;
 // Pasted under New conversation for a contact that is known already. Contact details takes it over once.
 let pastedContact = "";
 let settingsRequested = false;
+// Only main can mark the end of the session as an address change.
+let address: { timer?: ReturnType<typeof setTimeout>; since?: number; left: number; ready: boolean } | undefined;
 let seller: { name: string; account: string } | undefined;
 // The seller whose conversation is being opened. The person shown before must not stay on the page meanwhile.
 let openingSeller = "";
@@ -79,7 +81,8 @@ status.className = "status";
 // pending. Update the words in place, without rebuilding a form or draft.
 let connection: ConnectionState = "hidden";
 let disconnected = false;
-let changingAddress = false;
+let choosingAddress: HTMLButtonElement | undefined;
+const waitingForAddress = () => !!address || (!!choosingAddress && inbox.state === "open");
 const unsaved = "Your address stays hidden for now. Could not save this setting. Check it before restarting AgenC.";
 function clearPrivateNotice() {
   if (connection === "direct" && (message.textContent === privateOffline || message.textContent === unsaved))
@@ -112,7 +115,7 @@ function connectionNotice(withSwitch: boolean) {
   const retry = el("button","Try again");
   const settings = el("button","Connection settings");
   retry.type = settings.type = "button";
-  retry.onclick = () => { void api.connection("retry").catch(()=>{}); };
+  retry.onclick = () => { if (!waitingForAddress()) void api.connection("retry").catch(()=>{}); };
   settings.onclick = showAccountSettings;
   box.append(line,retry,settings);
   paintConnection = (signup = false) => {
@@ -139,15 +142,27 @@ function addressSwitch(compact = false) {
   const help = el("p");
   help.id = "address-help";
   toggle.onclick = async () => {
-    toggle.disabled = changingAddress = true;
+    if (waitingForAddress() || !toggle.isConnected) return;
+    choosingAddress = toggle;
+    toggle.disabled = true;
     try {
-      if (await api.connection(connection === "direct") === "unsaved" && connection !== "direct")
+      if (await api.connection(connection === "direct") === "unsaved" && toggle.isConnected && connection !== "direct")
         message.textContent = unsaved;
     }
-    catch { message.textContent = "Could not change the connection. Check your settings."; }
-    finally { toggle.disabled = changingAddress = false; }
+    catch { if (toggle.isConnected) message.textContent = "Could not change the connection. Check your settings."; }
+    finally {
+      if (choosingAddress === toggle) {
+        choosingAddress = undefined;
+        if (refresh && !loading) {
+          refresh = false;
+          reload();
+        }
+      }
+      toggle.disabled = !!address;
+    }
   };
   paintSwitch = () => {
+    toggle.disabled = !!address || !!choosingAddress;
     const hidden = connection !== "direct";
     toggle.setAttribute("aria-checked",String(hidden));
     help.textContent = hidden ? "Messages uses Tor to hide your internet address from the chat server." :
@@ -163,6 +178,7 @@ function addressSwitch(compact = false) {
 
 // What became of a choice of who can write. It stands beside the setting, which shows the server's answer.
 const wait = "Please wait…";
+const unspoken = new Set<Request["action"]>(["copy", "privacy", "send", "block", "checkContact", "checkFirstContact", "acceptIdentity"]);
 const accountDeleted = "Account deleted.";
 const unchanged = "Not changed. Try again.";
 let privacyNote = "";
@@ -177,7 +193,7 @@ async function choosePrivacy(value: "everybody" | "contacts") {
   const reply = await act({ action: "privacy", value });
   if (generation !== epoch) return;
   const now = inbox.state === "open" ? inbox.directMessages : undefined;
-  const failed = !reply?.ok || (now !== wished && now !== null);
+  const failed = !reply?.ok || (now !== wished && now !== null && !(inbox.state === "open" && inbox.privacyPending));
   if (failed) message.textContent = "";
   notePrivacy(failed ? unchanged : "");
 }
@@ -207,10 +223,11 @@ function button(title: string, fn: () => void, css = "", defer?: Person) {
   x.type = "button";
   x.onclick = () => {
     // Locking and going back ask nobody and change nothing, so a refresh does not hold them up.
-    if (fn === lock || (fn === back && loading === "refresh")) {
+    if (fn === lock || (fn === back && (loading === "refresh" || waitingForAddress()))) {
       if (x.isConnected) fn();
       return;
     }
+    if (waitingForAddress()) return;
     if (waits(x)) {
       // Rows may be rebuilt. Resolve the same account and chat in the new list.
       if (!defer) later(() => { if (x.isConnected && !x.disabled) fn(); });
@@ -281,6 +298,7 @@ function form(title: string, submitLabel: string, go: () => void, ...fields: HTM
   }
   f.onsubmit = (e) => {
     e.preventDefault();
+    if (waitingForAddress()) return;
     // A page can hold several forms. The answer stands in the one it is about.
     if (title) f.append(message);
     if (waits(f)) later(() => { if (f.isConnected) go(); });
@@ -288,7 +306,7 @@ function form(title: string, submitLabel: string, go: () => void, ...fields: HTM
   };
   return f;
 }
-function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"saved"}, history?: Keep) {
+function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"saved"}, history?: Keep, name?: string) {
   ++epoch;
   if (revealing) next = { ...next, notice:signInHidden };
   revealing = false;
@@ -296,6 +314,11 @@ function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"sa
   afterRefresh = undefined;
   loading = refresh = false;
   settingsRequested = false;
+  clearTimeout(address?.timer);
+  address = undefined;
+  choosingAddress = undefined;
+  pastedContact = "";
+  unfolded = paintPrivacy = undefined;
   privacyNote = "";
   seller = undefined;
   openingSeller = "";
@@ -311,6 +334,8 @@ function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"sa
   otherExpanded = expanded = collapsed = false;
   root.removeAttribute("data-slide");
   root.removeAttribute("data-collapsed");
+  root.removeAttribute("data-list");
+  root.removeAttribute("data-thread");
   choosing = verifying = false;
   uncertain.clear();
   pinned.clear();
@@ -329,7 +354,7 @@ function reset(next: Extract<Inbox, {state:"locked"}> = {state:"locked",mode:"sa
   root.replaceChildren();
   inbox = next;
   root.className = "locked";
-  welcome(next, undefined, history);
+  welcome(next, undefined, history, next.mode === "recover" ? "" : name, name);
 }
 function lock() {
   reset({ state:"locked", mode:"saved", touchID:inbox.state === "open" && inbox.touchID });
@@ -344,14 +369,16 @@ function lock() {
 }
 
 function reload() {
-  if (loading) {
+  if (address && !address.ready) return;
+  if (loading || choosingAddress) {
     refresh = true;
     return;
   }
   if (inbox.state === "open") void act({ action: "show", chat: inbox.current?.chat ?? null }, true);
 }
 async function act(request: Request, background = false) {
-  if (loading) return;
+  if (loading || (waitingForAddress() && !(address?.ready && background && request.action === "show"))) return;
+  const returning = !!address;
   blockedDuringRequest.clear();
   loading = background ? "refresh" : true;
   revealing = request.action === "reveal";
@@ -360,8 +387,8 @@ async function act(request: Request, background = false) {
   let ask = false;
   // A quiet refresh changes nothing a person waits for. Its buttons must not flicker.
   if (!background) root.setAttribute("aria-busy", "true");
-  // A send says nothing here. The mark of its line tells how it went.
-  status.textContent = background || request.action === "copy" || request.action === "privacy" || request.action === "send" ? "" : wait;
+  // A send says nothing here. The mark of its line tells how it went. A question of the system needs no words beside it.
+  status.textContent = background || unspoken.has(request.action) ? "" : wait;
   if (!background) {
     message.textContent = "";
     message.removeAttribute("data-quiet");
@@ -381,6 +408,14 @@ async function act(request: Request, background = false) {
       }
       return;
     }
+    if (returning) {
+      if (!reply.ok && reply.covered) return;
+      if (!reply.ok || reply.inbox.state !== "open" || reply.inbox.signedOut ||
+          inbox.state !== "open" || reply.inbox.account !== inbox.account) return reset();
+      clearTimeout(address?.timer);
+      address = undefined;
+      paintSwitch?.();
+    }
     if (!reply.ok) {
       // Another window covers this one. It refreshes again as soon as it shows.
       if (background && reply.covered) return;
@@ -398,12 +433,12 @@ async function act(request: Request, background = false) {
       }
       if (request.action === "start") return reset({state:"locked",mode:"saved",notice:reply.error});
       if (request.action === "open" && (reply.blockedAccount || reply.confirmAccount)) return reply;
+      if (request.action === "checkContact" || request.action === "acceptIdentity") refresh = true;
       if (!background || !message.textContent) {
         message.textContent = reply.error;
         quietNotice = background ? reply.error : "";
       }
       if (request.action === "open" && reply.checkAccount) return reply;
-      if (request.action === "checkContact" || request.action === "acceptIdentity") refresh = true;
       if (request.action === "send") {
         refresh = true;
         if (reply.unsent) {
@@ -447,12 +482,23 @@ async function act(request: Request, background = false) {
     quietNotice = "";
     const previous = inbox;
     if (reply.inbox.state === "locked") {
-      if (background && reply.inbox.mode === "saved" && !reply.inbox.notice && message.textContent === signInHidden)
-        return reset({ ...reply.inbox, notice:signInHidden });
+      // The page asked by itself and Messages is still locked. Text that was never sent waits on, as over any lock.
+      const unsent = background && (reply.inbox.mode === "saved" || reply.inbox.mode === "manual") ? heldDraft : undefined;
+      if (background && reply.inbox.mode === "saved" && !reply.inbox.notice && message.textContent === signInHidden) {
+        reset({ ...reply.inbox, notice:signInHidden });
+        heldDraft = unsent;
+        return;
+      }
       // An interrupted signup or refused name keeps the chosen retention,
       // but never carry it across a lock, an unlock or a restored account.
       const retry = request.action === "signup" && (reply.inbox.mode === "new" || reply.inbox.mode === "retry");
-      return reset(reply.inbox, retry ? request.history : undefined);
+      // The typed name stays in its field, so a refused name or a wrong code needs only its own correction.
+      const name = reply.inbox.mode === "saved" || reply.inbox.mode === "manual" ? undefined
+        : request.action === "signup" || request.action === "recover" ? request.name
+        : request.action === "resume" && previous.state === "locked" ? previous.pendingName : undefined;
+      reset(reply.inbox, retry ? request.history : undefined, name);
+      heldDraft = unsent;
+      return;
     }
     // Unblocking is not a request to select the restored conversation.
     inbox = request.action === "unblock" && reply.inbox.state === "open" && reply.inbox.current?.account === request.account
@@ -468,7 +514,8 @@ async function act(request: Request, background = false) {
     checkDevice(inbox.state === "open" && !inbox.signedOut ? inbox.current : null);
     if (previous.state === "open" && inbox.state === "open") {
       // Without a connection the server could not say who can write.
-      ask = !inbox.signedOut && settingsShown() && !previous.online && inbox.online && inbox.directMessages == null;
+      const keepForm = returning && settingsShown();
+      ask = keepForm || (!inbox.signedOut && settingsShown() && !previous.online && inbox.online && inbox.directMessages == null);
       const before = previous.current;
       const after = inbox.current;
       const sameKey = previous.account === inbox.account && before?.chat === after?.chat &&
@@ -484,7 +531,7 @@ async function act(request: Request, background = false) {
         }
         // The other person can write first. The words typed here come back with the text field after Answer.
         if (!sameKey || after?.changed || after?.closedForIdentity) draft = "";
-        choosing = verifying = false;
+        if (!keepForm) choosing = verifying = false;
         if (background) message.textContent = "";
       }
       if (request.action === "block" || (request.action === "privacy" && (!background || message.textContent !== signInHidden)))
@@ -499,7 +546,7 @@ async function act(request: Request, background = false) {
         before?.cannotCheck === after?.cannotCheck && before?.codeRequired === after?.codeRequired;
       // A chat can change its notice and pause its editor in place. The forms have different controls.
       const accessChanged = previous.signedOut !== inbox.signedOut;
-      if (sameIdentity && sameCheck && updateOpen && (!accessChanged || (after && !choosing && !after.request)) &&
+      if ((keepForm || (sameIdentity && sameCheck)) && updateOpen && (!accessChanged || (after && !choosing && !after.request)) &&
           (background || request.action === "send" || request.action === "read" ||
             request.action === "copy" || request.action === "privacy" || request.action === "unblock")) {
         if (request.action === "send" && editor) {
@@ -646,7 +693,7 @@ function setupScreen(title: string, description: string, controls: HTMLElement, 
 
 const restoring = "This signs out your other computer and gives you a new contact text to send to your contacts. Your old messages stay on the old computer.";
 function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode === "recover",
-    initialHistory: Keep = "forever", draftName = "") {
+    initialHistory: Keep = "forever", draftName = "", restoreName = "") {
   message.textContent = state.notice ?? "";
   if (state.notice === accountDeleted || state.notice === removedHere) message.setAttribute("data-quiet", "");
   if (state.mode === "manual") {
@@ -671,7 +718,7 @@ function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode ==
   const login = field("Username");
   login.maxLength = recover ? 64 : 32;
   login.minLength = 3;
-  login.value = state.pendingName ?? (recover ? "" : draftName);
+  login.value = state.pendingName ?? (recover ? restoreName : draftName);
   login.readOnly = !!state.pendingName;
   if (recover && state.pendingName) {
     // The code was entered here already. The other computer may have none to show any more.
@@ -687,7 +734,7 @@ function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode ==
       code.value = "";
       void act({action:"recover", name:login.value.trim(), password});
     }, setupField(login, "Username", "Your username"), setupField(code, "Sign-in code", "From your other computer"));
-    const back = button("Back", () => welcome(state, false, initialHistory, draftName));
+    const back = button("Back", () => welcome({ ...state, notice:undefined }, false, initialHistory, draftName));
     setupScreen("Restore Messages", restoring, restore, back);
     if (document.hasFocus()) login.focus();
     return;
@@ -701,11 +748,25 @@ function welcome(state: Extract<Inbox,{state:"locked"}>, recover = state.mode ==
       keep.disabled = login.disabled = false;
     });
   }, setupField(login, "Username", "Choose a name"), encryptionNotice(), setupField(keep, "Local message history"));
+  if (!state.pendingName) {
+    const terms = el("a", "Terms");
+    terms.setAttribute("href", "https://agenc.ag/terms");
+    terms.onclick = event => {
+      event.preventDefault();
+      void api.request({ action:"terms" }).catch(() => {
+        if (terms.isConnected) message.textContent = "Read the Terms at https://agenc.ag/terms.";
+      });
+    };
+    const note = el("p", "", "setup-terms");
+    note.append(el("span", "By creating an account you agree to the "), terms, el("span", " and confirm that you are 18 or older."));
+    signup.insertBefore(note, signup.querySelector(".setup-submit"));
+  }
   const submit = signup.querySelector("button")!;
   const validate = () => { submit.disabled = login.value.trim().length < login.minLength; };
   login.oninput = validate;
   validate();
-  const other = button("Use existing account", () => welcome(state, true, keep.value as Keep, login.value));
+  // An answer belongs to the page it was given on.
+  const other = button("Use existing account", () => welcome({ ...state, notice:undefined }, true, keep.value as Keep, login.value));
   setupScreen("Set up Messages",
     "Choose a name so people can find you. Your account and your messages stay on this computer. Nobody can reset it for you.",
     signup, state.pendingName ? undefined : other, true);
@@ -771,11 +832,8 @@ let expanded = false;
 let otherExpanded = false;
 let collapsed = false;
 function toggleList() {
-  if (root.getAttribute("data-thread") !== "true") {
-    root.removeAttribute("data-list");
-    root.setAttribute("data-collapsed","true");
-    return;
-  }
+  // Without a chat only a narrow window has this button. There the list lies over the page.
+  if (root.getAttribute("data-thread") !== "true") return root.setAttribute("data-list","false");
   collapsed = !collapsed;
   root.setAttribute("data-slide","true");
   root.setAttribute("data-collapsed", String(collapsed));
@@ -790,9 +848,6 @@ function syncListToggle() {
   toggle.setAttribute("aria-label",toggle.title);
   toggle.setAttribute("aria-expanded",String(!collapsed));
 }
-function personName(c: Person) {
-  return c.name || c.account.slice(0,7) + "…" + c.account.slice(-4);
-}
 function choose(c: Person) {
   if (window.matchMedia?.("(max-width:680px)").matches) collapsed = true;
   void act({action:"show",chat:c.chat});
@@ -803,6 +858,7 @@ const settingsShown = () => choosing === "settings" || (!!unfolded?.isConnected 
 // This request only opens a page. An existing account must already be
 // unlocked, and every change still needs an action in the private view.
 function showAccountSettings() {
+  if (waitingForAddress()) return;
   settingsRequested = !!loading;
   if (loading || inbox.state !== "open") return;
   choosing = "settings";
@@ -1217,6 +1273,7 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
     const press = x.onclick as () => void;
     // Say so at once, also while the press waits for a refresh.
     x.onclick = () => {
+      if (waitingForAddress()) return;
       if (document.hasFocus()) {
         wished = value;
         notePrivacy(wait);
@@ -1232,8 +1289,10 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
   const problem = el("p");
   problem.setAttribute("role","status");
   let allowed: Open["directMessages"];
+  let pending = false;
   paintPrivacy = () => {
-    problem.textContent = privacyNote || (allowed === null ? "Could not confirm this setting with the server." :
+    problem.textContent = privacyNote || (pending ? "Waiting for the server to confirm the change." :
+      allowed === null ? "Could not confirm this setting with the server." :
       allowed === "nobody" ? "The server currently allows no one to write to you." : "");
     problem.hidden = !problem.textContent;
   };
@@ -1248,6 +1307,8 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
     unanswered.hidden = next.directMessages !== "contacts";
     published.hidden = !next.listed;
     allowed = next.directMessages;
+    if (privacyNote === unchanged && wished && allowed === wished) privacyNote = "";
+    pending = !!next.privacyPending;
     paintPrivacy?.();
     const people = next.blocked ?? [];
     if (previous?.length === people.length && previous.every((p, i) =>
@@ -1343,7 +1404,13 @@ function settings(view: Open, pane: HTMLElement, own: HTMLElement) {
   label.placeholder = "Only on this computer";
   label.value = c.label ?? "";
   const end = el("div", "", "contact-end");
-  end.append(encryptionNotice(),blockControl(c));
+  const fallback = el("small");
+  fallback.setAttribute("role", "status");
+  end.append(encryptionNotice(), blockControl(c), button("Report", async () => {
+    try { await api.request({ action:"report", chat:c.chat }); }
+    catch { /* The computer may have no mail app. */ }
+    if (end.isConnected) fallback.textContent = "Or write to legal@agenc.ag.";
+  }), fallback);
   page.append(form("Local name","Save name", () => void act({action:"label", ...key, label:label.value.trim()}),label),end);
   pane.append(page);
   return () => {};
@@ -1384,9 +1451,13 @@ function showLine(m: Line, contact: Person, signedOut?: boolean): Drawn {
   node.append(bubble);
   const drawn: Drawn = { node, line: m, change(next, signedOut) {
     const before = states[drawn.line.state].mark, state = states[next.state], time = new Date(next.time);
-    // Words that go leave their place empty, so that nothing in the bubble moves.
-    if (word.textContent) word.style.minWidth = word.getBoundingClientRect().width + "px";
-    word.textContent = signedOut && next.state === "queued" ? "Not sent" : state.shown ?? "";
+    const label = signedOut && next.state === "queued" ? "Not sent" : state.shown ?? "";
+    // Keep the stamp still through the change of mark, then give back the label and its gap.
+    if (word.textContent && !label && movement()) {
+      word.style.minWidth = word.getBoundingClientRect().width + "px";
+      word.onanimationend = () => word.removeAttribute("style");
+    } else if (label) word.removeAttribute("style");
+    word.textContent = label;
     word.className = next.state;
     clock.textContent = Number.isFinite(+time) ? time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
     spoken.textContent = state.spoken ?? "";
@@ -1596,15 +1667,15 @@ function composer(c: Thread, pane: HTMLElement, whisper: HTMLButtonElement) {
   };
   // The place to write keeps its cursor while a button is pressed.
   submit.onmousedown = capsule.onmousedown = whisper.onmousedown = event => event.preventDefault();
-  capsule.onclick = event => { if (event?.isTrusted && phase !== "idle") void voice.toggle(); };
+  capsule.onclick = event => { if (!waitingForAddress() && event?.isTrusted && phase !== "idle") void voice.toggle(); };
   whisper.hidden = !api.whisper;
   whisper.onclick = event => {
-    if (!event?.isTrusted || !input.isConnected) return;
+    if (waitingForAddress() || !event?.isTrusted || !input.isConnected) return;
     if (phase === "idle" && voiceNote && message.textContent === voiceNote) message.textContent = "";
     void voice.toggle();
   };
   submit.onclick = () => {
-    if (!input.isConnected || !document.hasFocus() || input.disabled || input.readOnly) return;
+    if (waitingForAddress() || !input.isConnected || !document.hasFocus() || input.disabled || input.readOnly) return;
     if (phase !== "idle" || !input.value.trim()) return;
     if (tooLong()) return;
     if (loading === "refresh") {
@@ -1629,7 +1700,7 @@ function composer(c: Thread, pane: HTMLElement, whisper: HTMLButtonElement) {
   input.onkeydown = (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
-    if (!input.value.trim() || phase !== "idle" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (waitingForAddress() || !input.value.trim() || phase !== "idle" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     // Goes out once, as soon as the other device has been checked.
     if (held && document.hasFocus() && !input.disabled && !input.readOnly) waitingSend = { input, text: input.value };
     else submit.click();
@@ -1694,6 +1765,12 @@ function comparison(c: Thread) {
     return compare;
 }
 
+// A return from Details or older messages keeps the arrow keys without the Tab outline.
+function focusLines(lines: HTMLElement | null) {
+  lines?.setAttribute("data-returned", "");
+  lines?.focus({ preventScroll: true });
+}
+
 function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof contacts>, signedOut = false) {
   const header = el("header","","chat-title");
   const safety = c.changed || c.codeMismatch ? "Identity changed" :
@@ -1728,7 +1805,10 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
   lines.setAttribute("aria-label", "Conversation");
   // A click among the lines is no keyboard focus. Only the Tab key brings the frame.
   lines.onpointerdown = () => lines.setAttribute("data-clicked","");
-  lines.onblur = () => lines.removeAttribute("data-clicked");
+  lines.onblur = () => {
+    lines.removeAttribute("data-clicked");
+    lines.removeAttribute("data-returned");
+  };
   const read = el("div", "", "read");
   const history = el("small");
   // As in a chat with an agent: who has scrolled up gets an arrow back to the newest line.
@@ -1979,7 +2059,7 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
       position(moved && kept === undefined && thread.unread > 40 ? 0 : top + depth() - before);
       if (last?.isConnected) glide(moving, edge - last.getBoundingClientRect().top);
       // The arrow keys then read on from the same place.
-      if (pressed) lines.focus({ preventScroll: true });
+      if (pressed) focusLines(lines);
       prior = all;
       above = head;
       drawnOn = today;
@@ -1994,33 +2074,39 @@ function conversation(c: Thread, pane: HTMLElement, sidebar: ReturnType<typeof c
 }
 // Stop must reach the host even during a refresh or an outstanding send.
 // A page can revoke access only. Granting it always needs the native sheet.
-function conversationControls(pane: HTMLElement) {
+function conversationControls(pane: HTMLElement, inThread: boolean) {
   const panel = el("div", "", "agent-conversations");
   panel.setAttribute("role", "status");
   pane.append(panel);
   let prior = "";
+  let ended: string | undefined;
   return (view: Open) => {
     const rows = (view.conversations ?? []).map(state => {
       const contact = view.contacts.find(c => c.account === state.account && c.chat === state.chat);
       return { ...state, name: contact ? personName(contact) : state.account };
     });
-    const key = JSON.stringify(rows);
+    // It belongs to the chat it happened in, not to a page opened over that chat.
+    if (!inThread || !view.current || view.signedOut || rows.some(r => r.chat === view.current?.chat)) ended = undefined;
+    else ended ??= view.accessEnded;
+    const key = JSON.stringify([rows, ended, !!address]);
     if (prior === key) return;
     prior = key;
     panel.replaceChildren();
+    if (ended) panel.append(el("small", ended, "agent-conversation"));
     for (const { account, chat, agent, name, paused, stopId, idle, idlePaused, pauseReason } of rows) {
       const row = el("div", "", "agent-conversation");
       const info = el("div");
-      info.append(el("strong", agent + " · " + name + (paused || idlePaused ? " · Paused" : " · Active")),
-        el("small", idlePaused ? pauseReason ?? "Paused after 50 turns without you. Replies use credits. Write in the agent chat to resume or press Stop."
+      info.append(el("strong", agent + " · " + name + (address ? " · Reconnecting…" : paused || idlePaused ? " · Paused" : " · Active")),
+        el("small", address ? "Checking agent access." : idlePaused ? pauseReason ?? "Paused after 50 turns without you. Replies use credits. Write in the agent chat to resume or press Stop."
           : paused ?? ((idle ? "Replies while you are away, at most 50 times in a row." : "New messages wait for your next turn.") +
           " The agent can handle up to 10 messages per minute each way. Model costs may apply.")));
       const stop = el("button", paused ? "Dismiss" : "Stop", "danger");
       stop.type = "button";
+      stop.disabled = !!address;
       stop.title = paused ? "Dismiss this notice" : "Stop " + agent + " in this conversation";
       stop.setAttribute("aria-label", (paused ? "Dismiss pause for " : "Stop ") + agent + " with " + name);
       stop.onclick = async () => {
-        if (!stop.isConnected || !document.hasFocus() || stop.disabled) return;
+        if (waitingForAddress() || !stop.isConnected || !document.hasFocus() || stop.disabled) return;
         const generation = epoch;
         stop.disabled = true;
         try {
@@ -2058,7 +2144,8 @@ function render(moveFocus = false) {
   if (inThread && window.matchMedia?.("(max-width:680px)").matches) collapsed = true;
   // The list stays as it is while a seller's conversation opens.
   const kept = inThread || (!!openingSeller && !!c);
-  root.setAttribute("data-collapsed",String((kept && collapsed) || (newChat && ((!!c && !openingSeller) || !inbox.contacts.length))));
+  const hideList = (kept && collapsed) || (newChat && ((!!c && !openingSeller) || !inbox.contacts.length));
+  root.setAttribute("data-collapsed", String(hideList));
   root.removeAttribute("data-slide");
   root.setAttribute("data-thread",String(inThread));
   const sidebar = contacts(inbox);
@@ -2067,7 +2154,6 @@ function render(moveFocus = false) {
     const toggle = tool("Conversations","panel",() => {
       const visible = root.getAttribute("data-list") === "true";
       root.setAttribute("data-list",String(!visible));
-      root.setAttribute("data-collapsed",String(visible));
     });
     nav.append(toggle);
     pane.append(nav);
@@ -2080,7 +2166,7 @@ function render(moveFocus = false) {
       el("div","","drag-space"),tool("Lock Messages","lock",lock));
     root.append(title);
   }
-  const updateConversations = conversationControls(pane);
+  const updateConversations = conversationControls(pane, inThread);
   const restored = el("p", "Relay restored. Some messages may be missing.", "warning");
   restored.setAttribute("role", "alert");
   pane.append(restored);
@@ -2100,11 +2186,11 @@ function render(moveFocus = false) {
   updateOpen(inbox);
   if (moveFocus && document.hasFocus()) {
     const target = (inThread ? pane.querySelector<HTMLTextAreaElement>("textarea:enabled") : null) ??
-      pane.querySelector<HTMLElement>("input, textarea:enabled, .compare button") ??
-      pane.querySelector<HTMLElement>(".lines");
+      pane.querySelector<HTMLElement>("input, textarea:enabled, .compare button");
     if (choosing === "settings") pane.querySelector<HTMLElement>(".exit-new")?.focus({ preventScroll: true });
     else if (verifying) pane.querySelector<HTMLElement>("input")?.focus();
-    else target?.focus();
+    else if (target) target.focus();
+    else focusLines(pane.querySelector(".lines"));
   }
 }
 // Take the person shown before off the page at once. What is typed now must not land in their message field.
@@ -2136,10 +2222,45 @@ async function openSeller() {
   // Not opened. The page for a new conversation says why.
   if (!reply?.ok || inbox.state !== "open" || !inbox.current) render(true);
 }
-api.subscribe((kind, account) => {
+// Main holds the reply while the pane is hidden. Its own lock still arrives immediately.
+function timeAddressRead() {
+  if (!address) return;
+  clearTimeout(address.timer);
+  const now = performance.now();
+  if (address.since !== undefined) address.left -= now - address.since;
+  address.since = document.visibilityState === "hidden" ? undefined : now;
+  if (address.since !== undefined) address.timer = setTimeout(() => update("lock"), address.left);
+}
+window.addEventListener("visibilitychange", timeAddressRead, true);
+function update(kind: MessagesUpdate, account?: string) {
+  if (kind === "address") {
+    if (inbox.state !== "open" || inbox.signedOut || inbox.account !== account || address) return reset();
+    // Discard every pending action and late IPC answer. Keep the same nodes
+    // until a fresh read of this account, even if the switch returns first.
+    ++epoch;
+    choosingAddress = undefined;
+    afterRefresh = waitingSend = seller = undefined;
+    loading = refresh = settingsRequested = false;
+    root.removeAttribute("aria-busy");
+    checkDevice(null);
+    endQuietReconnect();
+    address = { left: addressTimeout, ready: false };
+    timeAddressRead();
+    inbox = { ...inbox, online: false };
+    updateOpen?.(inbox);
+    paintSwitch?.();
+    return;
+  }
+  if (kind === "address-ready") {
+    if (address) {
+      address.ready = true;
+      reload();
+    }
+    return;
+  }
   if (typeof kind === "object") {
     if ("connection" in kind) {
-      if (kind.connection !== "connecting" || (keepOnline && !kind.online)) endQuietReconnect();
+      if (address || kind.connection !== "connecting" || (keepOnline && !kind.online)) endQuietReconnect();
       else if (connection !== "connecting" && inbox.state === "open" && inbox.online && (kind.online || (inbox.current && !choosing))) {
         // Main already has a stream for ARC. Keep the whole page steady,
         // including snapshots that arrive before ARC is online again.
@@ -2162,6 +2283,7 @@ api.subscribe((kind, account) => {
       paintConnection?.();
       return;
     }
+    if (waitingForAddress()) return;
     seller = kind;
     if (loading && inbox.state === "open" && document.hasFocus()) showOpening(kind.name);
     return void openSeller();
@@ -2192,10 +2314,7 @@ api.subscribe((kind, account) => {
   if (kind === "settings") return showAccountSettings();
   if (kind === "lock") {
     const current = inbox.state === "open" ? inbox.current : null;
-    // Changing the route locks the old session before the switch returns.
-    // Keep the warning if a send may have left without a receipt.
-    const interrupted = inbox.state !== "locked" && (!changingAddress || uncertain.size || editor?.input.readOnly ||
-      current?.lines.some(line => line.mine && (line.state === "sending" || line.state === "unsure")));
+    const interrupted = inbox.state !== "locked";
     // A connection loss or sleep can interrupt typing. Keep only text that
     // has never been submitted, in memory. An explicit Lock already reset it.
     const pending = current && inbox.state === "open" && draft && !editor?.input.readOnly &&
@@ -2214,7 +2333,8 @@ api.subscribe((kind, account) => {
   } else if (inbox.state === "locked" && inbox.mode === "saved" && !loading) {
     void act({action:"start"},true);
   } else reload();
-});
+}
+api.subscribe(update);
 window.addEventListener("focus", () => seller ? void openSeller() : reload());
 window.addEventListener("blur", () => {
   if (afterRefresh) dropped();

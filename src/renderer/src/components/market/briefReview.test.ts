@@ -18,7 +18,7 @@ const cards = (terms: object, more: Partial<ApprovalView> = {}) => [
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} }));
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([[1, "1 second"], [600, "10 minutes"], [3_599, "3599 seconds"]])("says it on both cards for %s seconds", (reviewWindowSecs, words) => {
+it.each([[1, "less than a minute"], [600, "10 minutes"], [3_599, "3599 seconds"]])("says it on both cards for %s seconds", (reviewWindowSecs, words) => {
   for (const html of cards({ reviewWindowSecs })) {
     const open = html.replace(/<details.*?<\/details>/gs, "");
     expect(open).toContain(`<p class="market-warn">You have ${words} to look at the delivery. After that the provider is paid automatically.</p>`);
