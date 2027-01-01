@@ -446,6 +446,55 @@ it("keeps both centered forms in place when an error appears", async () => {
   expect(result.dark).toEqual([true,true]);
 }, 20_000);
 
+it("gives the place of the signup form to the moving mark while the account is made, and back with an error", async () => {
+  const result = await measureInLook(String.raw`
+    window.measure = async () => {
+      document.documentElement.dataset.messagesTheme = "dark:original:look:flat";
+      document.body.innerHTML = "<main></main>";
+      let answer, update;
+      window.messages = {
+        subscribe(f) { update = f; },
+        async request(req) {
+          if (req.action === "signup") return new Promise(done => { answer = done; });
+          return { ok:true, inbox:{ state:"locked", mode:"new" } };
+        }
+      };
+      await import("./src/renderer/src/messages/index.ts");
+      const wait = () => new Promise(done => setTimeout(done, 450));
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const seen = selector => document.querySelector(selector).checkVisibility({ visibilityProperty:true, opacityProperty:true });
+      await wait();
+      const input = document.querySelector(".setup-field input");
+      input.value = "river";
+      input.dispatchEvent(new Event("input"));
+      const top = box(".setup-field input").top;
+      update({ connection:"connecting" });
+      await wait();
+      const waiting = [seen(".connecting"), seen(".setup-field input"), box(".connecting svg").height,
+        box(".connecting").top > box(".setup-submit").bottom, box(".setup-field input").top - top];
+      document.querySelector(".setup-submit .accent").click();
+      await wait();
+      const middle = (box(".connecting").left + box(".connecting").right) / 2;
+      const making = [seen(".connecting"), seen(".setup-field input"), box(".connecting svg").height,
+        Math.abs(middle - innerWidth / 2) < 1, box(".connecting").top > 100 && box(".connecting").bottom < innerHeight - 100,
+        document.querySelector(".outline").getAnimations().length];
+      // The connection stands. Now only the answer is missing.
+      update({ connection:"ready" });
+      const words = document.querySelector(".connecting").textContent;
+      answer({ ok:false, error:"Choose another name." });
+      await wait();
+      return { waiting, making, words, answered:[seen(".connecting"), seen(".setup-field input"),
+        box(".setup-field input").top - top, document.activeElement === input] };
+    };
+  `, { dark: "theme-dark tl-look" }, { focused:true });
+  expect(result.dark).toEqual({
+    waiting: [true, true, 16, true, 0],
+    making: [true, false, 52, true, true, 1],
+    words: "creating your account",
+    answered: [false, true, 0, true],
+  });
+}, 20_000);
+
 it("keeps the light signup title and first field at their original positions with Terms above the buttons", async () => {
   const result = await measureInLook(String.raw`
     window.measure = async () => {

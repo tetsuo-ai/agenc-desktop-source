@@ -35,7 +35,7 @@ export function eachLine(input: Readable, listener: (line: string) => void): voi
  * (ownSession.ts): no terminal of Desktop's, and a stop reaches every process it left in its group.
  */
 export function spawnPiped(file: string, args: readonly string[], options: { cwd: string; env: Record<string, string> }): AgentProcess {
-  const child = spawnChild(file, [...args], { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: OWN_SESSION });
+  const child = spawnChild(file, [...args], { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: OWN_SESSION, windowsHide: true });
   let stderr = "";
   child.stderr?.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-8000); });
   const lineListeners: Array<(line: string) => void> = [];

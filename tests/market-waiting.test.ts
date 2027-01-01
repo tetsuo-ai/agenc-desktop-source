@@ -472,11 +472,11 @@ describe("a service that needs another approval", () => {
     for (const renewal of ["refused", "needs_money", "waiting"]) {
       const { waiting, props } = model({ renewal }), said = renewal === "refused" ? refused : line;
       expect(waiting).toHaveLength(1);
-      expect(waiting[0]).toMatchObject({ title: "Writer", meta: ["Alice"], note: said, action: { label: "Renew approval" } });
+      expect(waiting[0]).toMatchObject({ title: "Writer", meta: ["Alice"], note: said, action: { label: renewal === "refused" ? "Edit on Home" : "Renew approval" } });
       for (const child of [createElement(OfferRenewal, props), createElement(WaitingList, { rows: waiting })]) {
         const html = renderToStaticMarkup(createElement("div", { className: theme }, child));
         expect(text(html).split(text(said))).toHaveLength(2);
-        expect(text(html).split("Renew approval")).toHaveLength(2);
+        expect(text(html).split("Renew approval")).toHaveLength(renewal === "refused" ? 1 : 2);
       }
     }
   });
@@ -569,7 +569,7 @@ describe("a service that needs another approval", () => {
     });
     try {
       const service = { agentId: "seller", offerId: "writing" };
-      await draw("refused");
+      await draw("waiting");
       await click("Renew approval");
       expect(call.mock.calls).toEqual([["earn.renew", service]]);
       call.mockClear();

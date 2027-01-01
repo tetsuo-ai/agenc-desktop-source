@@ -1,3 +1,4 @@
+import { shownExact, shownReceipt, shownPrice } from "./displayAmount.js";
 import { focusOnLoss, useFocusBack } from "./marketFocus.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { paidAloneWords, TermsSummary, whenWords } from "./JobTerms.js";
@@ -15,10 +16,10 @@ import { HirePayout, operatorPart } from "./HirePayout.js";
 import { FundingFigures, SellerDetails } from "./SellerQuote.js";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { ApprovalView, Money, ServiceView } from "../../../../vendor/agenc-wallet/types.js";
-import { exactAmount, formatUsd } from "../../../../vendor/agenc-wallet/format.js";
-import { approvalFromMain, approvalPayerName, jobRoomSize, receiptAmount, STILL_SAVING, usdcUnits, type MarketOfferAsk } from "../../../../shared/market.js";
+import { formatUsd } from "../../../../vendor/agenc-wallet/format.js";
+import { approvalFromMain, approvalPayerName, jobRoomSize, STILL_SAVING, usdcUnits, type MarketOfferAsk } from "../../../../shared/market.js";
 import { needsNewSubmission, type WorkCard } from "./workQuoteExpiry.js";
-import { MarketError, dismissWork, newWorkPrice, marketCall, marketDollars, restartWallet, servicePaymentNote, useNow } from "../../market.js";
+import { MarketError, dismissWork, newWorkPrice, marketCall, restartWallet, servicePaymentNote, useNow } from "../../market.js";
 import { Select, type SelectOption } from "../Select.js";
 import { timelineEnabled } from "../../timeline.js";
 import { readableText } from "../../../../shared/exactText.js";
@@ -28,15 +29,19 @@ import { isWebAddress, webAddressesIn } from "./webAddress.js";
 import { offerUnpriced } from "./offerUnpriced.js";
 import { briefReviewNote, hireAddresses, IF_NEEDED_LABEL, POST_LIMIT_WORDS, requiredFileSettlementNote, unpricedNote } from "./chatCardWords.js";
 import { CREATOR_RENT_LABEL, CREATOR_STAKE_LABEL, DEPOSIT_LABEL, FIRST_RECORD_LABEL, RENT_LABEL } from "./approvalSplit.js";
+import { DecisionButtons } from "./Terms.js";
 
 export { focusOnLoss, useFocusBack };
 
 export function Report({ kind, address }: { kind: "service" | "job"; address: string }) {
-  const [failed, setFailed] = useState(false);
+  const [press, setPress] = useState(0);
   return <>
     <button type="button" className="market-link market-report"
-      onClick={() => void window.agenc.marketReport(kind, address).catch(() => setFailed(true))}>Report</button>
-    {failed && <small className="market-muted" role="status">Or write to legal@agenc.ag.</small>}
+      onClick={() => {
+        setPress(n => n + 1);
+        void window.agenc.marketReport(kind, address).catch(() => {});
+      }}>Report</button>
+    {press > 0 && <small key={press} className="market-muted" role="status">Or write to legal@agenc.ag.</small>}
   </>;
 }
 
@@ -349,7 +354,7 @@ export function ratingLine(service: ServiceView): string | null {
       ? `${service.rating.toFixed(1)} of 5 from ${plural(service.ratingCount, "rating", "ratings")}`
       : "not rated yet",
   ];
-  const paid = marketDollars(service.paid);
+  const paid = shownPrice(service.paid);
   if (service.jobsDone > 0 && paid !== null) parts.push(`${plural(service.buyers, "buyer", "buyers")} paid ${paid}`);
   return parts.join(" · ");
 }
@@ -397,15 +402,15 @@ export function approvalButton(quote: ApprovalView, action: "Approve" | "Retry" 
   const usdc = usdcUnits(quote.price) !== null;
   if (!payer || (quote.price.mint && !usdc) ||
       (!usdc && (quote.price.usdCents == null || quote.fees.usdCents == null || moves.usdCents == null))) return null;
-  const sol = exactAmount(moves);
-  const amount = usdc ? exactAmount(quote.price) + " + " + sol : marketDollars(moves);
+  const sol = shownExact(moves);
+  const amount = usdc ? shownExact(quote.price) + " + " + sol : shownPrice(moves);
   const words = typeof action === "string" ? action + " " + amount : action.form;
   return paymentLabel(words + " from " + payer, usdc ? null : sol);
 }
 
 /** "$5" for whole dollars, "$2.50" otherwise. */
 export function plainDollars(cents: number): string {
-  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+  return formatUsd(cents).replace(/\.00$/, "");
 }
 
 /**
@@ -426,7 +431,7 @@ export function Costs({ rows, exact = false }: {
       {priced.map((row) => (
         <div key={row.label} className={row.strong ? "strong" : row.part ? "part" : undefined}>
           <dt>{row.label}</dt>
-          <dd className="market-cost-amount">{exact ? receiptAmount(row.amount) : marketDollars(row.amount)}{row.sol && ` + ${exactAmount(row.sol)}`}</dd>
+          <dd className="market-cost-amount">{exact ? shownReceipt(row.amount) : shownPrice(row.amount)}{row.sol && ` + ${shownExact(row.sol)}`}</dd>
         </div>
       ))}
     </dl>
@@ -559,7 +564,7 @@ export function JobQuoteDetails({ approval, compact = false }: { approval: Appro
       <p className="market-muted">
         {service === null ? "Anyone can read a request. " : ""}
         {approval.contestCosts
-          ? `Each entrant puts down ${marketDollars(approval.contestCosts.entryDeposit) ?? "a deposit"}, separate from your total. Entry records also hold ${marketDollars(approval.contestCosts.entryRent) ?? "a refundable amount"}. Both come back to a submitter on settlement. A no-show forfeits the entry deposit to the treasury. An entrant without a worker record pays ${marketDollars(approval.contestCosts.firstWorkerRecord) ?? "a fee"} to start one. After the selection window, anyone can release an equal share to each remaining submitter. With no submissions, you can approve a refund to the payer.${fromMain && !isZero(approval.contestCosts.registrationStake) ? " Your main balance can reuse this registration. Recovering its stake requires retiring the registration outside Market." : ""}`
+          ? `Each entrant puts down ${shownPrice(approval.contestCosts.entryDeposit) ?? "a deposit"}, separate from your total. Entry records also hold ${shownPrice(approval.contestCosts.entryRent) ?? "a refundable amount"}. Both come back to a submitter on settlement. A no-show forfeits the entry deposit to the treasury. An entrant without a worker record pays ${shownPrice(approval.contestCosts.firstWorkerRecord) ?? "a fee"} to start one. After the selection window, anyone can release an equal share to each remaining submitter. With no submissions, you can approve a refund to the payer.${fromMain && !isZero(approval.contestCosts.registrationStake) ? " Your main balance can reuse this registration. Recovering its stake requires retiring the registration outside Market." : ""}`
           : !reviewNote && seconds !== undefined && paidAloneWords(seconds)}
       </p>
   </>;
@@ -738,7 +743,7 @@ export function ApprovalCard({
       }}>Refresh quote</button>}
       {!approval.terms && <p className="market-muted">This quote came from an older version of AgenC. Decline it and request a new quote.</p>}
       <ActionError error={error} detail={detail} />
-      <div className="market-actions">
+      <DecisionButtons by="approving">
         <button type="button" className="market-button market-button-primary market-purchase-decision"
           {...(busy === "yes" ? { children: "Approving…" } : priced ?? { children: "Cost unavailable" })}
           disabled={busy !== null || !guard.settled || !priced || !approval.terms || approval.expiresAt <= now} ref={focusOnLoss(heading)} onClick={() => void decide(true)} />
@@ -746,7 +751,7 @@ export function ApprovalCard({
           No thanks
         </button>
         <CardReadyNote guard={guard} />
-      </div>
+      </DecisionButtons>
     </article>
   );
 }
@@ -885,7 +890,7 @@ export function OfferAskCard({ ask, onDecide, compact = false }: {
       {error?.code === STILL_SAVING && <RestartMarket />}
       {/* Market is still working on a yes already given: no button, and no Retry; the card ends with what the change comes to. */}
       {ask.underWay !== true && (
-        <div className="market-actions">
+        <DecisionButtons by="approving">
           <button type="button" className="market-button market-button-primary" disabled={busy !== null || !guard.settled || ask.preparingRoom || unpriced} ref={focusOnLoss(heading)} onClick={() => void decide(true)}>
             {busy === "yes" ? "Saving…" : unpriced ? "Cost unavailable" : words.yes}
           </button>
@@ -893,7 +898,7 @@ export function OfferAskCard({ ask, onDecide, compact = false }: {
             {ask.preparingRoom ? "Cancel setup" : "No thanks"}
           </button>
           <CardReadyNote guard={guard} />
-        </div>
+        </DecisionButtons>
       )}
     </article>
   );

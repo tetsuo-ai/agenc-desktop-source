@@ -97,7 +97,7 @@ it("keeps the address switch at the same height through a connection change", as
         Math.abs(original.getBoundingClientRect().top - before) <= 1 && document.querySelector(".pane").scrollTop === 80;
       original.click();
       await wait();
-      const during = steady() && original.disabled && document.body.innerText.includes("Connecting privately…");
+      const during = steady() && original.disabled && document.body.innerText.includes("connecting privately") && !!document.querySelector(".connection-note .connecting svg").getBoundingClientRect().width;
       update({ connection: "direct" });
       update("address-ready");
       await wait();

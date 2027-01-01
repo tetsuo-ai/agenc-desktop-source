@@ -1,7 +1,7 @@
 // The job program as the wallet runs it, with Desktop's key door open and only the job itself and the room's machine
 // replaced: which effort AgenC gets for a paid job that it does itself, and what the wallet hears a job has to pay.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, type Plugin } from "esbuild";
@@ -20,12 +20,14 @@ const STAND_INS: Readonly<Record<string, string>> = {
   "./job.js": `export * from "./job.ts";
     export const runJob = async o => ({ ok: true, commands: 0, files: 0, pictures: 0, answer: JSON.stringify({ seconds: o.seconds, model: o.model }) });`,
   "./room.js": `export * from "./room.ts"; export const readyRoomHost = async () => ({}); export const roomArch = () => "x64"; export const loadRoomAssets = async () => ({});`,
-  "./probe.js": `import { existsSync } from "node:fs";
-    export const roomSelfTest = async (_, assets, rooms) => existsSync(rooms + "/unknown")
+  "./probe.js": `import { existsSync, writeFileSync } from "node:fs";
+    export const roomSelfTest = async (_, assets, rooms) => {
+      writeFileSync(rooms + "/prepared", "");
+      return existsSync(rooms + "/unknown")
       ? { ok: false, checks: [], failure: "New probe error /Users/alex/state csk-sample1234567890abcd", ms: 1 }
       : existsSync(rooms + "/fail")
       ? { ok: false, checks: [], failure: "the machine stopped without a result (/Users/alex sk-sample Write a poem)", ms: 1 }
-      : ({ ok: true, checks: [], failure: null, ms: 1 });`,
+      : ({ ok: true, checks: [], failure: null, ms: 1 }); };`,
 };
 const standIns: Plugin = { name: "stand-ins", setup(make) {
   make.onResolve({ filter: /^\.\/(?:job|room|probe)\.js$/ }, ({ path, importer }) => importer.endsWith("main.ts") ? { path, namespace: "stand-in" } : undefined);
@@ -34,6 +36,7 @@ const standIns: Plugin = { name: "stand-ins", setup(make) {
 
 describe.skipIf(process.platform === "win32")("a paid job that AgenC does itself", () => {
   let base = "", program = "", folder = "", rooms = "";
+  let prepared: boolean[];
   beforeAll(async () => {
     base = mkdtempSync(join(tmpdir(), "cjr-"));
     program = join(base, "job-room.mjs");
@@ -41,11 +44,14 @@ describe.skipIf(process.platform === "win32")("a paid job that AgenC does itself
       logLevel: "silent", plugins: [standIns],
       banner: { js: 'import { createRequire as __jobRoomRequire } from "node:module"; const require = __jobRoomRequire(import.meta.url);' } });
   }, 60_000);
-  beforeEach(() => { folder = mkdtempSync(join(tmpdir(), "cj-")); rooms = join(folder, "rooms"); });
+  beforeEach(() => { prepared = []; folder = mkdtempSync(join(tmpdir(), "cj-")); rooms = join(folder, "rooms"); });
 
   /** Runs the program with Claude Opus 5.6 behind the key door. `told`: what it printed. */
   async function runWith(env: NodeJS.ProcessEnv, ...args: string[]): Promise<{ code: number | null; told: Record<string, unknown>; said: string }> {
-    const door = await serveJobKeys({ folder: rooms, readLaunch: async () => roomLaunch(), sessionEnv: () => ({ ANTHROPIC_API_KEY: "test-key" }),
+    const door = await serveJobKeys({ folder: rooms, readLaunch: async () => roomLaunch(), sessionEnv: () => {
+        prepared.push(existsSync(join(rooms, "prepared")));
+        return { ANTHROPIC_API_KEY: "test-key" };
+      },
       jobModel: () => ({ provider: "anthropic", model: "claude-opus-5-6" }) });
     try {
       const child = spawn(process.execPath, [program, ...args], { cwd: base, env: { ...env, HOME: base, TMPDIR: base, PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "pipe"] });
@@ -63,6 +69,11 @@ describe.skipIf(process.platform === "win32")("a paid job that AgenC does itself
   const check = (...who: string[]) => { const assets = join(folder, "assets"); mkdirSync(assets, { recursive: true }); return run("self-test", assets, rooms, process.execPath, ...who); };
   /** What the wallet writes into a claim that it takes while an effort is chosen, in Desktop's own words from the file. */
   const taken = (claim: ReturnType<typeof roomClaim>, kept: object | string) => writeFileSync(join(claim.round, "..", "model"), typeof kept === "string" ? kept : JSON.stringify(kept));
+
+  it("starts the isolation probe while waiting for login and checks login again after it", async () => {
+    expect((await check("admit", "external", "public")).told.ok).toBe(true);
+    expect(prepared).toEqual([true, true]);
+  });
 
   it("keeps the same safe reason for the wallet log, the service and Settings", async () => {
     mkdirSync(rooms, { mode: 0o700 });

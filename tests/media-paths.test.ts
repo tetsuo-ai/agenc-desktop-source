@@ -173,3 +173,25 @@ describe("voice transcript presentation", () => {
     );
   });
 });
+
+it("keeps Windows drive paths intact in answers and in earlier Imagine turns", async () => {
+  const { filePathAt } = await import("../src/renderer/src/filePathLinks.js");
+  const { imagineMentions } = await import("../src/main/generatedMedia.js");
+  for (const file of ["D:/Ä/.agenc/imagine/a.png", "D:\\Ä\\.agenc\\imagine\\a.png"]) {
+    expect(filePathAt(file, 0)).toBe(file);
+    expect(mediaPathsFrom(file)).toEqual([file]);
+    expect(imagineMentions(file)).toEqual([file]);
+  }
+});
+
+it("leaves sentence punctuation out of a Windows file link", async () => {
+  const { filePathAt } = await import("../src/renderer/src/filePathLinks.js");
+  expect(filePathAt("D:/v1.2/plan.txt.", 0)).toBe("D:/v1.2/plan.txt");
+});
+
+it("reads Windows file URLs once, with or without Markdown", () => {
+  const url = "file:///C:/J%C3%B6rg%20A/picture.png";
+  for (const text of [url, "![picture](" + url + ")"]) {
+    expect(mediaPathsFrom(text)).toEqual(["C:/Jörg A/picture.png"]);
+  }
+});

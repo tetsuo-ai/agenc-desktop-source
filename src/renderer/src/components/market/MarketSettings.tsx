@@ -1,6 +1,6 @@
 import { LockedSetting } from "./LockedSetting.js";
 import { PaidAgentRow } from "./PaidAgentRow.js";
-import { besideTryAgain, marketCall, marketMessage, timeAgo, useNow } from "../../market.js";
+import { windowsMarket, WINDOWS_WORK, besideTryAgain, marketCall, marketMessage, timeAgo, useNow } from "../../market.js";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { jobRoomSize, type MarketConnectionState, type MarketEarningState, type MarketSharedReadsState } from "../../../../shared/market.js";
 import { CODEX_PLAN_UNAVAILABLE, paidJobsOff } from "../../../../shared/paidAgent.js";
@@ -175,7 +175,7 @@ export function saidByAgentRow(state: MarketEarningState, line: string): boolean
 export function useRoomRecheck(shown: boolean): void {
   const asked = useRef(false);
   useEffect(() => {
-    if (!shown || asked.current) return;
+    if (!shown || asked.current || windowsMarket()) return;
     asked.current = true;
     // How it goes comes with every other change of the state (`onMarketEarning`).
     void Promise.resolve().then(() => window.agenc.marketRecheckRoom()).catch(() => undefined);
@@ -471,6 +471,7 @@ export function MarketSettings(): ReactNode {
         (next) => { if (mounted.current) setState(next); },
         () => { if (mounted.current) setUnreadable(true); },
       );
+    if (windowsMarket()) return () => { mounted.current = false; };
     // The row follows the main process to the end: what it sends, and a read
     // every few seconds while Market switches, an agent finishes a paid job,
     // or something went wrong (earningFollow.ts).
@@ -619,11 +620,15 @@ export function MarketSettings(): ReactNode {
       <h1 className="settings-heading" id={`${id}-heading`}>Market</h1>
       <div className="settings-group-label">Paid jobs</div>
       <div className="settings-group">
+        {windowsMarket() ? <div className="setting-row" {...settingAttrs(MARKET_ROWS.takeJobs)}>
+          <div className="setting-desc">{WINDOWS_WORK}</div>
+        </div> : <>
         <TakeJobsRow state={earning} unreadable={earningUnreadable} busy={earningBusy} error={earningError}
           onChange={(on) => void takeJobs(on)} onRetry={() => void retryEarning()}
           onDownload={() => void downloadJobRoom()} onCancel={() => void cancelJobRoom()} />
         {earning?.paidAgent && <PaidAgentRow key={earning.paidAgent.choice} state={earning.paidAgent} onSaved={setEarning} />}
         <ServiceNeedsMoneyLive />
+        </>}
       </div>
       <div className="settings-group-label">Deliveries</div>
       <div className="settings-group">

@@ -1,3 +1,4 @@
+import { openNoFollowSync } from "../openNoFollow.js";
 import { LoginRefused, RenewalNotRun, type HostLogin, type HostLoginCredential, type HostLoginId } from "./hostLogin/types.js";
 import { isClaudeAccountId } from "./hostLogin/claude.js";
 import { dropLegacyLoginHomes } from "./hostLogin/home.js";
@@ -116,7 +117,7 @@ export function paidSelectionEpoch(folder: string) {
   let before;
   try { before = lstatSync(path); } catch { return "legacy"; }
   if (!before.isFile() || before.size > 1024) return "unreadable:" + randomUUID();
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  const fd = openNoFollowSync(path, constants.O_NONBLOCK ?? 0);
   try {
     const info = fstatSync(fd);
     return info.isFile() && info.ino === before.ino && info.size <= 1024 ? readFileSync(fd, "utf8") : "unreadable:" + randomUUID();
@@ -184,7 +185,7 @@ export function keepProviderAdmission(folder: string, version: string, token: st
 export function providerAdmissionMatches(folder: string, version: string, token: string): boolean {
   try {
     if (!paidLoginCurrent(folder, version, undefined, token) || !paidTokenMatches(folder, version, token)) return false;
-    const fd = openSync(join(folder, admissionFile), constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
+    const fd = openNoFollowSync(join(folder, admissionFile), constants.O_NONBLOCK ?? 0);
     try {
       const file = fstatSync(fd);
       const expected = version + ":" + tokenTag(folder, token);

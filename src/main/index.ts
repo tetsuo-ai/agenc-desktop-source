@@ -3,7 +3,8 @@ import { LAUNCH_SNAPSHOT } from "./launchSnapshot.js";
 // Then what only Market may read, before anything can start a program.
 import "./marketRpcVariable.js";
 import { openChatWallet } from "./chatWallet.js";
-import { macLock } from "./macEarlyLock.js";
+import { registerContactProtocol } from "./contactLaunch.js";
+import { contacts, macLock } from "./macEarlyLock.js";
 import { startTimes } from "./startTimes.js";
 import { guardConsole, redactForLog } from "./logRedaction.js";
 import { resolvePrivateCoreRuntime } from "./privateCoreRuntime.js";
@@ -45,7 +46,7 @@ import { keepPageToItsFolder } from "./shellFiles.js";
 import { DaemonBridge } from "./daemon.js";
 import { idleAvailable, idleEngine } from "./idleEngine.js";
 import { messageSessions } from "./messageSessions.js";
-import { messagesQuit, registerMessages } from "./messages/window.js";
+import { messagesQuit, openMessageContact, registerMessages } from "./messages/window.js";
 declare const __ARC_PINS__: import("./messages/process.js").Pins | null;
 import { registerIpc } from "./ipc.js";
 import { registerLegalNoticesIpc } from "./legalNotices.js";
@@ -80,6 +81,7 @@ import { chatCards } from "./market/chatCards.js";
 import { workAnswers } from "./market/workAnswers.js";
 import { EARNING_WORDS } from "./market/marketEarning.js";
 import { createPaidJobQuit, endWithSystem, type PaidJobQuit } from "./paidJobQuit.js";
+import { browserAddressFile } from "./browserAddress.js";
 import { BrowserPane } from "./browserPane.js";
 import { BrowserMcpServer } from "./browserMcp.js";
 import { DesktopControl } from "./desktopControl.js";
@@ -88,6 +90,8 @@ import {
   buildApplicationMenuTemplate,
   type MenuShortcuts,
 } from "./app-menu.js";
+import { windowPlace } from "./windowPlace.js";
+import { saveBeforeExit, saveWhileTyping } from "./saveBeforeExit.js";
 import { showWhenReady, watchWindowVisibility, windowChromeOptions } from "./windowChrome.js";
 import { resolvePluginLogo } from "./pluginLogos.js";
 import { resolvePackagedAgencHome } from "./privateCoreRuntime.js";
@@ -98,13 +102,7 @@ import { hostedMarketLaunch, prepareHostedMarket } from "./hostedMarketLaunch.js
 import { startDesktopRuntime } from "./runtimeStartup.js";
 import {
   FIRST_RUN_BACKGROUND_COLOR,
-  FIRST_RUN_WINDOW_HEIGHT,
-  FIRST_RUN_WINDOW_WIDTH,
   FirstRunStore,
-  MAIN_WINDOW_HEIGHT,
-  MAIN_WINDOW_MIN_HEIGHT,
-  MAIN_WINDOW_MIN_WIDTH,
-  MAIN_WINDOW_WIDTH,
   expandWindowAfterFirstRun,
   hasLegacyDesktopEvidence,
 } from "./firstRun.js";
@@ -117,7 +115,7 @@ import lightAppIcon from "../../build/icon-light.png?asset";
 guardConsole();
 startTimes?.mark("mainLoaded");
 configureNetworkPrivacyBeforeReady(app, process.platform);
-const startInMarket = prepareHostedMarket(app.commandLine, process.platform, process.argv, process.env);
+const startInMarket = !contacts.initial && prepareHostedMarket(app.commandLine, process.platform, process.argv, process.env);
 
 // Local media in the chat (grok Imagine images, voice notes, videos). Must be registered before app ready.
 protocol.registerSchemesAsPrivileged([MEDIA_SCHEME]);
@@ -154,7 +152,7 @@ if (packagedAgencHome !== undefined) {
 
 const bridge = new DaemonBridge();
 const desktopAuthority = new DesktopControlAuthority(() => bridge.snapshot.agencHome, () => browserMcp.socketPath);
-const browserPane = new BrowserPane();
+const browserPane = new BrowserPane({ address: browserAddressFile(join(desktopUserDataPath, "browser-address")) });
 const terminalHost = new TerminalHost();
 const desktopControl = new DesktopControl(() => {
   const blocker = currentWorkBlocker();
@@ -284,7 +282,9 @@ const updateInstall = createUpdateInstallSteps({
   market: marketHost,
   gate: updateWorkGate,
   blocked: updateInstallationBlocked,
-  stopRuntime: () => Promise.allSettled([bridge.stop(), browserMcp.stop()]).then(results => {
+  stopRuntime: () => Promise.allSettled([
+    saveBeforeExit(mainWindow?.webContents), bridge.stop(), browserMcp.stop(),
+  ]).then(results => {
     if (results.some(result => result.status === "rejected")) throw Error("Runtime shutdown failed");
   }),
   startRuntime: () => startDesktopRuntime({ browserMcp, bridge, report: message => console.log(message), stillWanted: () => !desktopQuitting }),
@@ -316,13 +316,9 @@ async function createWindowOnce(): Promise<void> {
   const state = firstWindowState ?? getFirstRunStore().state();
   firstWindowState = undefined;
   const { needsOnboarding } = await state;
+  const place = windowPlace(join(desktopUserDataPath, "window.json"), needsOnboarding, screen);
   const createdWindow = new BrowserWindow({
-    width: needsOnboarding ? FIRST_RUN_WINDOW_WIDTH : MAIN_WINDOW_WIDTH,
-    height: needsOnboarding ? FIRST_RUN_WINDOW_HEIGHT : MAIN_WINDOW_HEIGHT,
-    minWidth: needsOnboarding ? FIRST_RUN_WINDOW_WIDTH : MAIN_WINDOW_MIN_WIDTH,
-    minHeight: needsOnboarding
-      ? FIRST_RUN_WINDOW_HEIGHT
-      : MAIN_WINDOW_MIN_HEIGHT,
+    ...place.options,
     // Taskbar and window icon. macOS takes it from the app bundle instead.
     icon: darkAppIcon,
     // macOS integrates native traffic lights into the renderer; Linux and
@@ -350,6 +346,7 @@ async function createWindowOnce(): Promise<void> {
     },
   });
   mainWindow = createdWindow;
+  place.watch(createdWindow);
   if (startTimes) {
     startTimes.mark("windowCreated");
     createdWindow.once("show", () => startTimes?.mark("windowShown"));
@@ -385,7 +382,7 @@ async function createWindowOnce(): Promise<void> {
     }).finally(() => { closingRemoteDecision = false; });
   });
 
-  showWhenReady(createdWindow);
+  showWhenReady(createdWindow, place.maximized);
 
   // Chromium reports the unthrottled document as visible. Publish the native
   // state for UI effects that only run on screen, including voice capture.
@@ -416,7 +413,11 @@ async function createWindowOnce(): Promise<void> {
 
   // Shells outlive nothing: closing the window they belong to kills them.
   const windowId = createdWindow.id;
+  const shellSession = createdWindow.webContents.session;
+  saveWhileTyping(createdWindow.webContents);
+  createdWindow.on("blur", () => { if (!createdWindow.isDestroyed()) void saveBeforeExit(createdWindow.webContents); });
   createdWindow.on("closed", () => {
+    try { shellSession.flushStorageData(); } catch { /* Already shutting down. */ }
     closeNativeMarketSessions();
     browserMcp.revokeWindow(windowId);
     bridge.resetDesktopToolBindings();
@@ -526,15 +527,7 @@ if (!gotLock) {
   // state() can write the pending marker. Only the lock holder may get
   // this head start, while Electron and the window handlers get ready.
   firstWindowState = getFirstRunStore().state();
-  // Launching the app again surfaces the existing window (or recreates
-  // it if it somehow got lost) instead of a silent no-op.
-  app.on("second-instance", (_event, argv) => {
-    stayOpenAfterAll();
-    // The running process keeps its original keyring and profile.
-    if (hostedMarketLaunch(process.platform, argv) && !app.commandLine.hasSwitch("use-mock-keychain")) {
-      void noticeTarget.open().catch(() => console.warn("Could not open Market in the running app"));
-      return;
-    }
+  function bringForward() {
     if (mainWindow === null || mainWindow.isDestroyed()) {
       void createWindow();
       return;
@@ -542,6 +535,18 @@ if (!gotLock) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+  }
+  // Launching the app again surfaces the existing window (or recreates
+  // it if it somehow got lost) instead of a silent no-op.
+  app.on("second-instance", (_event, argv) => {
+    stayOpenAfterAll();
+    if (contacts.second(argv)) return;
+    // The running process keeps its original keyring and profile.
+    if (hostedMarketLaunch(process.platform, argv) && !app.commandLine.hasSwitch("use-mock-keychain")) {
+      void noticeTarget.open().catch(() => console.warn("Could not open Market in the running app"));
+      return;
+    }
+    bringForward();
   });
 
   void app.whenReady().then(() => {
@@ -550,6 +555,7 @@ if (!gotLock) {
       app.once("will-quit", startTimes.finish);
       ipcMain.handle("agenc:startTime", (_event, name, timestamp) => startTimes?.renderer(name, timestamp));
     }
+    registerContactProtocol(app, process.platform);
     configureSystemHostResolver(app, process.platform);
     keepPageToItsFolder(session.defaultSession, shellUrl);
     if (typeof __ARC_PINS__ !== "undefined" && __ARC_PINS__) {
@@ -580,6 +586,16 @@ if (!gotLock) {
       }
       browserMcp.setMessageHost(host);
     }
+    let nextFocus = 0;
+    contacts.ready(contact => {
+      stayOpenAfterAll();
+      if (typeof __ARC_PINS__ !== "undefined" && __ARC_PINS__) return openMessageContact(contact);
+      // Editions without Messages can only surface the normal window.
+      if (performance.now() < nextFocus) return;
+      nextFocus = performance.now() + 2000;
+      if (mainWindow) bringForward();
+      else app.emit("activate");
+    });
     protocol.handle(MEDIA_SCHEME.scheme, mediaHandler(mediaKey, mediaFiles, resolvePluginLogo));
     // BrowserWindow's `icon` is ignored on macOS. Keep the running Dock icon
     // legible in both native appearances and cover electron-vite development,
@@ -799,7 +815,7 @@ if (!gotLock) {
     // Market goes last: a wallet in the background gives its agents their
     // Earns back only once Core's daemon is down, so no new job's Core session
     // starts in a daemon that is stopping (marketHost.stop).
-    const stopAll = Promise.allSettled([stopCore && bridge.stop(), browserMcp.stop(), desktopAuthority.dispose()])
+    const stopAll = Promise.allSettled([saveBeforeExit(mainWindow?.webContents), stopCore && bridge.stop(), browserMcp.stop(), desktopAuthority.dispose()])
       .then(() => marketHost.stop());
     // Also bounds a daemon this app is still starting, which needs time to
     // come up before it can be shut down.

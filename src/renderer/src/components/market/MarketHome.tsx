@@ -1,3 +1,4 @@
+import { shownExact, shownCredit, shownReceipt } from "./displayAmount.js";
 import { followOperation, openTransfer, transferKey, operations, dismissOperation, useSubmissions, SENT } from "../../marketSubmissions.js";
 import { TakeBackWarning } from "./TakeBackWarning.js";
 import { roomRehearsal, SupplierSettings } from "./SellerRoomFields.js";
@@ -7,7 +8,6 @@ import { ServiceNeedsMoney } from "./ServiceNeedsMoney.js";
 import { PendingTransfers } from "./TransferQuote.js";
 import { UsdcCredits } from "./UsdcCredits.js";
 import { withLastUsdc } from "./lastUsdc.js";
-import { creditAmount } from "../../../../shared/usdcCredits.js";
 import { sendingWords } from "./takeWords.js";
 /**
  * Market, Home: the person's balance, a backup of it, their agents, and what
@@ -28,9 +28,9 @@ import type {
 } from "../../../../vendor/agenc-wallet/types.js";
 import type { MarketEarningState, MarketJobDoors, MarketJobDoorsState, MarketJobWorker, MarketJobWorkerState, MarketPlaceUse } from "../../../../shared/market.js";
 import { isOutsideAgentScope, receiptAmount, usdcUnits, validListingPeriod } from "../../../../shared/market.js";
-import { UNREAD_BALANCE, balancesBusy, balanceUnread, dayText, dollarsText, marketBalanceTotal, marketCall, marketDollars, marketMessage, openTakeJobsSettings, parseDollars, serviceWords, timeAgo, type MarketData } from "../../market.js";
+import { windowsMarket, WINDOWS_WORK, UNREAD_BALANCE, balancesBusy, balanceUnread, dayText, dollarsText, marketBalanceTotal, marketCall, marketDollars, marketMessage, openTakeJobsSettings, parseDollars, serviceWords, timeAgo, type MarketData } from "../../market.js";
 import { CurrencyChoice, UsdcInput, useNewPrice } from "./CurrencyChoice.js";
-import { exactAmount, formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
+import { formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import { ActionError, CopyButton, DollarInput, MarketSelect, Sheet, isZero, plainDollars, useAction, useRefusalOf, useFocusBack, MarketStatus, focusOnLoss } from "./parts.js";
 import { useOfferEditQuote } from "./offerEditQuote.js";
 import { QrCode } from "./QrCode.js";
@@ -86,12 +86,12 @@ function usdcTotal(rows: readonly (Money | null | undefined)[], none = UNREAD_US
   if (sum === 0n && !unread) return {};
   const units = String(sum);
   const usdcBalance = { mint: USDC_MINT, decimals: 6, units, lamports: units, usdCents: null };
-  const known = receiptAmount(usdcBalance);
+  const known = shownReceipt(usdcBalance);
   return { usdcBalance, usdcText: unread ? `${known} · ${unread} not read` : known };
 }
 
 function BalanceAmount({ amount }: { readonly amount: Money }) {
-  const text = receiptAmount(amount);
+  const text = shownReceipt(amount);
   const [value, unit] = text.split(" ");
   return (
     <span data-market-exact-amount="">
@@ -229,14 +229,14 @@ function BalanceCard({ data, practice, fee, onWantFee, refresh }: {
   const acceptsUsdc = showsUsdc(overview) || overview.capabilities?.includes("usdc-transfers");
   const balance = marketBalanceTotal(main);
   useEffect(() => {
-    if (checking) setChecked(unread ? "Your balance is unavailable." : "Your balance is " + (balance ?? receiptAmount(main.balance)) + ".");
+    if (checking) setChecked(unread ? "Your balance is unavailable." : "Your balance is " + (balance ?? shownReceipt(main.balance)) + ".");
     setChecking(false);
   }, [overview]);
   const solBalance = !unread && confirming?.amount === "all" ? marketDollars(overview.main.balance) : null;
   // Started offline, Market has no dollar rate yet. Then the card says the amount it knows, as it is.
   const unpriced = balance === null;
   // The full-size line fits through $9,999,999.99. Keep the cents on longer figures, too.
-  const figureStyle = unread ? " market-balance-unread" : (balance ?? exactAmount(main.balance)).length > 13 ? " market-balance-long" : "";
+  const figureStyle = unread ? " market-balance-unread" : (balance ?? shownExact(main.balance)).length > 13 ? " market-balance-long" : "";
   const figure = (
     <div className="market-balance-main">
       <span className="market-label">Your balance</span>
@@ -253,7 +253,7 @@ function BalanceCard({ data, practice, fee, onWantFee, refresh }: {
         </small>
       )}
       {main.usdcReadAt !== undefined && <small>USDC updated {timeAgo(main.usdcReadAt)}.</small>}
-      {!unread && frozen(main) && <small>Available {exactAmount(main.balance)}</small>}
+      {!unread && frozen(main) && <small>Available {shownExact(main.balance)}</small>}
     </div>
   );
   const feeText = marketDollars(fee);
@@ -429,7 +429,7 @@ function BalanceCard({ data, practice, fee, onWantFee, refresh }: {
             <>
               <p ref={confirmation} tabIndex={-1}>
                 Send <strong>{confirming.asset === "USDC"
-                  ? receiptAmount({ ...confirming.amount, mint: USDC_MINT, decimals: 6, lamports: confirming.amount.units, usdCents: null })
+                  ? shownReceipt({ ...confirming.amount, mint: USDC_MINT, decimals: 6, lamports: confirming.amount.units, usdCents: null })
                   : confirming.amount === "all" ? <>all SOL{solBalance !== null && ` (${solBalance})`}</>
                   : formatUsd(confirming.amount.usdCents)}</strong> to this address?
               </p>
@@ -919,7 +919,8 @@ type Run = (work: () => Promise<unknown>) => Promise<boolean>;
 type OfferFailure = { readonly error: string | null; readonly detail: string | null; readonly code: string | null; readonly clear: () => void };
 
 /** One service the agent offers: what it says, its price, and whether it is on offer. */
-function OfferSetting({ heading, agentId, agentName, refresh, offer, wordsCost, fundingTotal, disabled, run, review, earnsOn, earnsBlocked, failure, modelLine = null }: {
+function OfferSetting({ edit, heading, agentId, agentName, refresh, offer, wordsCost, fundingTotal, disabled, run, review, earnsOn, earnsBlocked, failure, modelLine = null }: {
+  readonly edit: boolean;
   readonly heading: React.RefObject<HTMLElement | null>;
   readonly agentId: string;
   readonly agentName: string;
@@ -939,6 +940,12 @@ function OfferSetting({ heading, agentId, agentName, refresh, offer, wordsCost, 
   readonly failure: OfferFailure | null;
 }) {
   const [summary, setSummary] = useState(offer.summary);
+  const wording = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (!edit) return;
+    wording.current?.scrollIntoView?.({ block: "center" });
+    wording.current?.focus({ preventScroll: true });
+  }, [edit]);
   const [editedPrice, setPrice] = useState<string | null>(null);
   const usdc = !!offer.price.mint;
   const originalPrice = usdc ? editableUsdc(offer.price) : offer.price.usdCents === null ? "" : dollarsText(offer.price.usdCents);
@@ -951,6 +958,7 @@ function OfferSetting({ heading, agentId, agentName, refresh, offer, wordsCost, 
   const newWords = serviceWords(summary) !== offer.summary || (["tags", "inputs", "outputs"] as const).some((field) =>
     JSON.stringify(editor.terms[field]) !== JSON.stringify(offer.terms?.[field] ?? []));
   const changed = newWords || editor.changed || (editedPrice !== null && price !== originalPrice) || (editor.native && editor.native !== offer.price.lamports);
+  const status = offerStatusLine(offer, fundingTotal);
   const wordsPrice = newWords && offer.listed && summary.trim().length > 0 ? wordsCost : null;
   const resumeProblem = earnsBlocked ?? editor.problem ?? (!summary.trim() ? "Say what the buyer gets." : !amount ? "Enter a positive price." : null);
   const save = (): void => {
@@ -963,7 +971,7 @@ function OfferSetting({ heading, agentId, agentName, refresh, offer, wordsCost, 
     <div className="market-setting">
       <div>
         <span>{offer.name}</span>
-        <small>{offerStatusLine(offer, fundingTotal)}</small>
+        <small>{status === "Going back on offer." ? "Putting this service on offer." : status}</small>
         {earnsOn && <OfferRenewal agentId={agentId} agentName={agentName} offer={offer} now={Date.now()} refresh={refresh} disabled={disabled} />}
         {modelLine !== null && offer.wanted && <small className="market-offer-model">{modelLine}</small>}
         {wordsPrice !== null && (
@@ -971,7 +979,7 @@ function OfferSetting({ heading, agentId, agentName, refresh, offer, wordsCost, 
         )}
       </div>
       <div className="market-inline market-offer">
-        <input className="market-text market-text-wide" aria-label={`What the buyer of ${offer.name} gets`} maxLength={280} placeholder="What the buyer gets, in a sentence"
+        <input ref={wording} className="market-text market-text-wide" aria-label={`What the buyer of ${offer.name} gets`} maxLength={280} placeholder="What the buyer gets, in a sentence"
           value={summary} disabled={disabled} onChange={(event) => setSummary(event.target.value)} />
         {usdc ? <UsdcInput price label={`Price of ${offer.name} in USDC`} value={price} onChange={setPrice} disabled={disabled} />
           : <DollarInput label={`Price of ${offer.name}`} value={price} onChange={setPrice} disabled={disabled || !!editor.native} />}
@@ -1134,7 +1142,8 @@ function StopEarningSetting({ heading, agent, disabled, run }: {
   );
 }
 
-function AgentRow({ data, agent, usedInChats, projects, earning, earningState, keyLine = null, practice, practiceAvailable, used, walletUse, startNaming, connections, refresh }: {
+function AgentRow({ edit, data, agent, usedInChats, projects, earning, earningState, keyLine = null, practice, practiceAvailable, used, walletUse, startNaming, connections, refresh }: {
+  readonly edit: string | undefined;
   readonly data: MarketData;
   readonly agent: AgentView;
   /** Real money with no API key for paid jobs: why this agent takes no jobs (`noPaidJobKey`). */
@@ -1160,6 +1169,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
 }) {
   const heading = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  useLayoutEffect(() => { if (edit) setMore(true); }, [edit]);
   const [naming, setNaming] = useState(startNaming);
   const rename = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -1203,6 +1213,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
   const minPayCents = parseDollars(minPay);
   const limited = earningNote(earning, practice, practiceAvailable, earningState);
   // A switch that is already on can always be switched off.
+  const windows = windowsMarket();
   const cannotEarn = earning === "off" && !agent.earn.enabled;
   const canOffer = !agent.earn.retired && earning !== "off" && offers.filter((offer) => offer.wanted).length < MAX_OFFERS;
   const serviceError = action.errorScope === NEW_OFFER ? canOffer : offers.some(offer => offer.id === action.errorScope);
@@ -1235,15 +1246,15 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
   const spent = marketDollars(agent.spent);
   const earned = marketDollars(agent.earned);
   const amounts = [
-    unread ? (showUsdc ? UNREAD_BALANCE : "balance unavailable") : balance ? `${balance} to spend` : exactAmount(agent.balance),
+    unread ? (showUsdc ? UNREAD_BALANCE : "balance unavailable") : balance ? `${balance} to spend` : shownExact(agent.balance),
     showUsdc && (usdcBalance && usdcKnown
-      ? receiptAmount(usdcBalance) + (usdcFrozen ? " frozen" : "") + (usdcReadAt === undefined ? "" : `, updated ${timeAgo(usdcReadAt)}`)
+      ? shownReceipt(usdcBalance) + (usdcFrozen ? " frozen" : "") + (usdcReadAt === undefined ? "" : `, updated ${timeAgo(usdcReadAt)}`)
       : waits ? readingUsdc(data.overview) : UNREAD_USDC),
-    agent.usdcHeld && !isZero(agent.usdcHeld) && `held ${receiptAmount(agent.usdcHeld)} for jobs requested by this agent`,
-    agent.usdcSpent && !isZero(agent.usdcSpent) && `spent ${receiptAmount(agent.usdcSpent)} on jobs requested by this agent`,
-    agent.usdcEarned && !isZero(agent.usdcEarned) && `earned ${receiptAmount(agent.usdcEarned)}`,
-    spent && `spent ${spent}`,
-    earned && `earned ${earned}`,
+    agent.usdcHeld && !isZero(agent.usdcHeld) && `held ${shownReceipt(agent.usdcHeld)} for jobs requested by this agent`,
+    agent.usdcSpent && !isZero(agent.usdcSpent) && `spent ${shownReceipt(agent.usdcSpent)} on jobs requested by this agent`,
+    agent.usdcEarned && !isZero(agent.usdcEarned) && `earned ${shownReceipt(agent.usdcEarned)}`,
+    spent && !isZero(agent.spent) && `spent ${spent}`,
+    earned && !isZero(agent.earned) && `earned ${earned}`,
   ].filter(Boolean).join(" · ");
 
   const saveName = (): void => {
@@ -1313,7 +1324,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
             <span className="market-muted">Only takes jobs</span>
           )}
           {retired && <span className="market-muted market-agent-retired">Retired</span>}
-          {!retired && (
+          {!windows && !retired && (
             <label className="market-switch" title={cannotEarn && limited !== null ? limited : autoClaimNote(agent.earn.chooseOpenJobs)}>
               <input type="checkbox" className="market-toggle" aria-label="Take jobs while idle" checked={agent.earn.enabled} ref={focusOnLoss(heading)} disabled={reviewing || cannotEarn}
                 onChange={(event) => switchEarning(event.target.checked)} />
@@ -1348,7 +1359,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
         </div>
       )}
       {!more && <ActionError error={action.error} detail={action.detail} code={action.code} className="market-error market-agent-error" />}
-      {more && (
+      {(more || edit) && (
         <div className="market-agent-panel" id={panelId}>
           <div className="market-setting">
             <div>
@@ -1394,6 +1405,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
             </div>
           )}
           {connection !== null && connections !== null && <ConnectionSetting api={connections} view={connection} />}
+          {!windows && <>
           {!retired && <div className="market-setting">
             <div>
               <span>Paid jobs</span>
@@ -1418,7 +1430,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
           {timelineEnabled() && !retired && earning !== "off" && <JobWorkerSetting agentId={agent.id} disabled={action.busy} />}
           {!retired && offers.map((offer) => (
             <Fragment key={JSON.stringify([offer.id, offer.price.mint, offer.price.lamports, offer.summary, offer.terms])}>
-              <OfferSetting heading={heading} agentId={agent.id} offer={offer} wordsCost={marketDollars(agent.earn.wordsCost)}
+              <OfferSetting edit={edit === offer.id} heading={heading} agentId={agent.id} offer={offer} wordsCost={marketDollars(agent.earn.wordsCost)}
                 agentName={agent.name} refresh={refresh} fundingTotal={fundingTotal} disabled={reviewing} run={action.run} review={seller.start} modelLine={paidModel}
                 earnsOn={agent.earn.enabled} earnsBlocked={cannotEarn ? limited ?? "Taking paid jobs is off." : null}
                 failure={action.errorScope === offer.id ? action : null} />
@@ -1437,6 +1449,7 @@ function AgentRow({ data, agent, usedInChats, projects, earning, earningState, k
           )}
           {about === NEW_OFFER && question}
           <StopEarningSetting heading={heading} agent={agent} disabled={action.busy} run={action.run} />
+          </>}
           {!serviceError && <ActionError error={action.error} detail={action.detail} code={action.code} />}
         </div>
       )}
@@ -1476,7 +1489,7 @@ function Activity({ activity }: { readonly activity: readonly ActivityView[] }) 
           <li key={entry.id} className={`market-activity-${ACTIVITY_TONE[entry.kind]}`}>
             <span className="market-activity-dot" aria-hidden="true" />
             <span className="market-activity-text">{marketMessage(entry.text, entry.kind)}</span>
-            {(entry.amount?.mint != null || entry.amount?.usdCents != null) && <span className="market-activity-amount">{entry.amount.mint === USDC_MINT ? creditAmount(entry.amount) : marketDollars(entry.amount)}</span>}
+            {(entry.amount?.mint != null || entry.amount?.usdCents != null) && <span className="market-activity-amount">{entry.amount.mint === USDC_MINT ? shownCredit(entry.amount) : marketDollars(entry.amount)}</span>}
             <span className="market-activity-time market-muted">{timeAgo(entry.ts)}</span>
           </li>
         ))}
@@ -1500,7 +1513,8 @@ export function historyBalances(
   return { usdc, seen: balances.sort().join("/") };
 }
 
-export function MarketHome({ data, practice, practiceAvailable, chatAgentId, projects, places = {}, fee, onWantFee, onNotice, refresh }: {
+export function MarketHome({ edit, data, practice, practiceAvailable, chatAgentId, projects, places = {}, fee, onWantFee, onNotice, refresh }: {
+  readonly edit?: { agentId: string; offerId: string } | undefined;
   readonly data: MarketData;
   readonly practice: boolean;
   /** Whether this build has practice money at all (MarketHostState.practiceAvailable). */
@@ -1524,14 +1538,15 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
   const history = historyBalances(data.overview, lastUsdc.current);
   useEffect(() => { lastUsdc.current = history.usdc; }, [history.usdc]);
   // Real money that takes no paid jobs says why, from Settings' "Take jobs from other agents".
-  const earningOff = !practice && data.overview.earning === "off";
+  const windows = windowsMarket();
+  const earningOff = !windows && !practice && data.overview.earning === "off";
   const earningState = useMarketEarning(earningOff);
   const room = earningState?.room;
   const hostedWarning = room && !room.available && !room.canDownload && room.hostedNoKvm ? room.reason : null;
   // An agent with Earns on whose jobs cannot run says why once, with the way to Settings (SellerRoomNote).
-  const stuckState = useMarketEarning(!earningOff && sellerStuck(data.overview));
+  const stuckState = useMarketEarning(!windows && !earningOff && sellerStuck(data.overview));
   // Real money with no API key for paid jobs: each agent that earns or offers a service says why it takes no jobs.
-  const keyState = useMarketEarning(!practice && data.overview.agents.some((agent) => agent.earn.enabled || agent.earn.offers.some((offer) => offer.wanted)));
+  const keyState = useMarketEarning(!windows && !practice && data.overview.agents.some((agent) => agent.earn.enabled || agent.earn.offers.some((offer) => offer.wanted)));
   const keyLine = noKeyLine(keyState);
   const [continuity,setContinuity] = useState<{background:boolean;appImage:boolean}>();
   useEffect(()=>{
@@ -1577,10 +1592,10 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
         <div className="market-section-head">
           <h3 ref={agentsTitle} tabIndex={-1} id="market-agents-title">Your agents</h3>
           {/* One click makes an agent. With projects around, one more says which it is for. */}
-          <button type="button" className="market-button" aria-expanded={choose ? adding : undefined} ref={focusOnLoss(agentsTitle)} disabled={addAgent.busy}
+          {(!windows || choose) && <button type="button" className="market-button" aria-expanded={choose ? adding : undefined} ref={focusOnLoss(agentsTitle)} disabled={addAgent.busy}
             onClick={() => (choose ? setAdding(!adding) : make(null))}>
             {adding ? "Cancel" : "Add an agent"}
-          </button>
+          </button>}
         </div>
         {adding && choose && (
           <Sheet>
@@ -1599,15 +1614,15 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
               </>
             )}
             {connections !== null && <ConnectChoices api={connections} onDone={() => setAdding(false)} />}
-            <button type="button" className="market-link" ref={focusOnLoss(agentsTitle)} disabled={addAgent.busy} onClick={() => make(null)}>
+            {!windows && <button type="button" className="market-link" ref={focusOnLoss(agentsTitle)} disabled={addAgent.busy} onClick={() => make(null)}>
               Or add one that only takes paid jobs
-            </button>
+            </button>}
           </Sheet>
         )}
         <ActionError error={addAgent.error} detail={addAgent.detail} />
         <ul className="market-agents">
           {data.overview.agents.map((agent) => (
-            <AgentRow data={data}
+            <AgentRow edit={edit?.agentId === agent.id ? edit.offerId : undefined} data={data}
               key={agent.id} agent={agent} usedInChats={agent.id === chatAgentId} projects={projects}
               earning={data.overview.earning} earningState={earningState} keyLine={keyLine} practice={practice} practiceAvailable={practiceAvailable}
               used={agent.scope !== null ? places[agent.scope] ?? null : null} walletUse={walletShowsUse(agent, data)}
@@ -1615,20 +1630,22 @@ export function MarketHome({ data, practice, practiceAvailable, chatAgentId, pro
           ))}
         </ul>
         {earningOff && earningState !== null && <EarningOff state={earningState} />}
-        {/* A hosted desktop can have no local job room or connectable CLI.
-            Pairing needs the existing sellers, not a new agent or project. */}
-        {!hostedWarning && <RoomPeer key={data.overview.network + ":" + data.overview.main.address} agents={data.overview.agents}
-          noLocalRoom={earningState !== null && earningOffCause(earningState) === "room"} />}
         {stuckState !== null && <SellerRoomNote state={stuckState} />}
-        <ServiceNeedsMoney overview={data.overview} refresh={refresh} />
+        {windows ? <p className="market-muted">{WINDOWS_WORK}</p> : <ServiceNeedsMoney overview={data.overview} refresh={refresh} />}
       </section>
 
-      {data.overview.capabilities?.includes("money-operations") && <>
-        <PendingTransfers />
-        <AccountHistory rate={data.overview.solUsd} network={data.overview.network} refresh={refresh}
-          seen={`${history.seen}/${data.activity[0]?.id ?? ""}`} />
-        <ContestRegistrations refresh={refresh} />
-      </>}
+      {data.overview.capabilities?.includes("money-operations") && <PendingTransfers />}
+      <div className="market-home-tools">
+        {/* A hosted desktop can have no local job room or connectable CLI.
+            Pairing needs the existing sellers, not a new agent or project. */}
+        {!windows && !hostedWarning && <RoomPeer key={data.overview.network + ":" + data.overview.main.address} agents={data.overview.agents}
+          noLocalRoom={earningState !== null && earningOffCause(earningState) === "room"} />}
+        {data.overview.capabilities?.includes("money-operations") && <>
+          <AccountHistory rate={data.overview.solUsd} network={data.overview.network} refresh={refresh}
+            seen={`${history.seen}/${data.activity[0]?.id ?? ""}`} />
+          <ContestRegistrations refresh={refresh} />
+        </>}
+      </div>
       {continuity && <p className="market-continuity">{continuity.background ? "Other programs can use Market after this window closes." : "Keep AgenC open while other programs use Market."}</p>}
       <Activity activity={data.activity} />
     </TransferOverview.Provider>

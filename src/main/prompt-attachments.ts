@@ -1,5 +1,4 @@
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { openNoFollow } from "./openNoFollow.js";
 import { extname } from "node:path";
 
 import type { MessageContent } from "../vendor/agenc-sdk/index.js";
@@ -63,7 +62,7 @@ export async function readApprovedImageDataUrl(
   provider?: string | null,
 ): Promise<string> {
   const mimeType = imageMimeTypeForPath(path);
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await openNoFollow(path);
   try {
     const info = await handle.stat();
     if (!info.isFile() || info.size <= 0) {

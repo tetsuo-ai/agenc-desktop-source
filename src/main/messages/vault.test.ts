@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -184,4 +184,18 @@ it("keeps the attempted code only with a sealed pause", () => {
     save({ peers: { [peer]: { ...pending, ...bad } } });
     expect(() => vault.read()).toThrow(/unlock/);
   }
+});
+
+it("writes a muted contact in the version 1 shape accepted by 0.1.51", () => {
+  const { vault, path, save } = fixture();
+  const before = { accepted:true, label:"June" };
+  vault.write({...profile,peers:{[peer]:{...before,muted:true}}});
+  // The old reader checks known fields individually. Unknown peer keys pass through.
+  const data = JSON.parse(readFileSync(path,"utf8"));
+  expect(data).toEqual({...profile, version:1, relay:"sample", peers:{[peer]:{...before,muted:true}}});
+  const p = data.peers[peer];
+  expect(typeof p.label === "string" && typeof p.accepted === "boolean").toBe(true);
+  expect(vault.read()?.peers[peer].muted).toBe(true);
+  save({peers:{[peer]:{...before,muted:"yes"}}});
+  expect(() => vault.read()).toThrow(/unlock/);
 });

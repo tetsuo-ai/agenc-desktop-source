@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readUpdatePreferences, writeUpdatePreferences } from "../src/main/updatePreferences.js";
 
@@ -36,4 +36,30 @@ describe("update preferences", () => {
       expect(await readUpdatePreferences(path)).toEqual({ automaticChecks: true });
     },
   );
+});
+
+vi.mock("node:fs/promises", async original => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return { ...fs, rename: vi.fn(fs.rename) };
+});
+
+it("retries a shared Windows preference file but keeps the old value on persistent failure", async () => {
+  const move = vi.mocked((await import("node:fs/promises")).rename);
+  const busy = Object.assign(Error("busy"), { code: "EBUSY" });
+  const path = await file();
+  await writeUpdatePreferences(path, { automaticChecks: true });
+  move.mockRejectedValueOnce(busy);
+  await writeUpdatePreferences(path, { automaticChecks: false }, "win32");
+  expect(await readUpdatePreferences(path)).toEqual({ automaticChecks: false });
+  move.mockClear().mockRejectedValue(busy);
+  try {
+    await expect(writeUpdatePreferences(path, { automaticChecks: true }, "win32")).rejects.toThrow("busy");
+    expect(move).toHaveBeenCalledTimes(4);
+    expect(await readUpdatePreferences(path)).toEqual({ automaticChecks: false });
+    for (const platform of ["darwin", "linux"] as const) {
+      move.mockClear();
+      await expect(writeUpdatePreferences(path, { automaticChecks: true }, platform)).rejects.toThrow("busy");
+      expect(move).toHaveBeenCalledOnce();
+    }
+  } finally { move.mockReset(); }
 });

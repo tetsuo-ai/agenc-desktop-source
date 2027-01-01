@@ -9,13 +9,14 @@ import { ensureZeroDataRetentionDefault } from "../zeroDataRetentionDefault.js";
 import { AgentMark, CustomAgentGlyph, type ChatAgent } from "./AgentPicker.js";
 import { GrokOauthProgressNotice } from "./GrokOauthProgress.js";
 import { ChatDialog } from "./ModalOverlay.js";
+import { TermsLink } from "./TermsLink.js";
 import { withheldKeyWords } from "./ProviderKeyNotice.js";
 import { ApiKeyIcon, LocalModelIcon } from "./WelcomeCardIcons.js";
 
 interface ChoiceModel { readonly provider: string; readonly model: string; readonly label: string }
 type Page = "agent" | "key" | "x" | "local";
 
-export function ModelChoice({ agents, agentsLoading, localModels, onRefreshLocal, status, connectedModels, onPick, onCloudModel, onClose, routine, session, needsModel }: {
+export function ModelChoice({ agents, agentsLoading, localModels, onRefreshLocal, status, connectedModels, onPick, onCloudModel, onClose, routine, session, needsModel, welcome }: {
   readonly agents: readonly OutsideAgentView[];
   readonly agentsLoading: boolean;
   readonly localModels: ModelInventory | null;
@@ -28,6 +29,8 @@ export function ModelChoice({ agents, agentsLoading, localModels, onRefreshLocal
   readonly routine: boolean;
   readonly session: boolean;
   readonly needsModel: boolean;
+  /** The first page of a new installation: our Terms stand beside the way out. */
+  readonly welcome: boolean;
 }) {
   const [page, setPage] = useState<Page | null>(null);
   const [provider, setProvider] = useState<(ProviderMeta & { envVar: string }) | null>(null);
@@ -155,6 +158,7 @@ export function ModelChoice({ agents, agentsLoading, localModels, onRefreshLocal
         )}
         {problem && <p role="alert">{problem}</p>}
         <div className="model-choice-actions">
+          {welcome && <p className="model-choice-terms">By continuing you agree to the <TermsLink />.</p>}
           {page !== null && <button type="button" className="btn-secondary" onClick={() => {
             leaveCloud();
             if (provider) setProvider(null);

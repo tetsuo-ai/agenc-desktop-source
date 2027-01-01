@@ -27,14 +27,18 @@ const MEDIA_TYPES: Record<string, string> = {
  * The path in an address the app's own window made (`mediaSrc` in MediaImage.tsx). `key` is made anew in each run and only that
  * window gets it, through its preload, so an address from anywhere else names nothing.
  */
-export function mediaPathFromUrl(url: string, key: string): string | null {
+export function mediaPathFromUrl(url: string, key: string, platform = process.platform): string | null {
   const own = `agenc-media://${key}/`;
   if (key.length === 0 || !url.startsWith(own)) return null;
   try {
     const encoded = url.slice(own.length).split("?")[0] ?? "";
     const path = decodeURIComponent(encoded);
-    if (!path.startsWith("/") || path.includes("\0") || !MEDIA_EXTENSIONS.test(path)) return null;
-    if (path.split("/").some(segment => segment === ".." || segment === ".")) return null;
+    if (path.includes("\0") || !MEDIA_EXTENSIONS.test(path)) return null;
+    if (platform === "win32") {
+      const drive = path.replace(/^\\\\\?\\/, "");
+      if (!/^(?:[a-z]:[\\/]|\/(?![\\/]))/i.test(drive) || drive.replace(/^[a-z]:/i, "").includes(":")) return null;
+      if (drive.split(/[\\/]/).some(part => part === "." || part === "..")) return null;
+    } else if (!path.startsWith("/") || path.split("/").some(segment => segment === ".." || segment === ".")) return null;
     return path;
   } catch { return null; }
 }

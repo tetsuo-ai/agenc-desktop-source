@@ -37,6 +37,10 @@ module.exports = ({ projectDir }) => {
     ? Object.fromEntries(["nsis", "deb", "appImage", "dmg", "mac", "snap"].map(target => [target, { artifactName: testName }]))
     : {};
   return {
+    // A global protocol also registers AppImages. Give only the installed
+    // Debian release a handler. Builder appends %U after the switch terminator.
+    ...(shipMessages && process.env.AGENC_ALLOW_NON_MAIN_BUILD !== "1" &&
+      process.env.AGENC_TEST_CDP !== "1" && { deb: { mimeTypes: ["x-scheme-handler/agenc"], executableArgs: ["--"] } }),
     ...testTargets,
     ...(shipMessages && { afterExtract: prepareMessages }),
     async afterPack(context) {

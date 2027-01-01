@@ -316,7 +316,7 @@ it("matches setup geometry on New conversation, keeps the rail on the right and 
       await pause();
       const hidden = !q("aside").checkVisibility({visibilityProperty:true}) && toggle.checkVisibility() &&
         toggle.getAttribute("aria-expanded") === "false" && bounds(".pane").width === innerWidth;
-      const fullWidth = await checkSearch(".chat-title [aria-label='Unread conversations']");
+      const fullWidth = !q(".chat-title [aria-label='Unread conversations']") && !!q(".chat-title [aria-label='Mute notifications']");
       toggle.click();
       await pause();
       toggle.click();
@@ -450,7 +450,7 @@ it("puts the first keystroke into the composer after finding, answering and sele
   expect(result.chat).toEqual({found:true,gated:true,steady:true,answered:true,selected:true});
 },30_000);
 
-it("marks the place to write like a chat with an agent, grows with the draft, and marks unread chats at the left edge", async () => {
+it("marks the place to write like a chat with an agent, grows with the draft, and marks unread chats and requests with a line and their number", async () => {
   const result = await measureInLook(String.raw`
     window.measure = async () => {
       document.documentElement.dataset.messagesTheme = "dark:original:look:flat:pill";
@@ -458,8 +458,13 @@ it("marks the place to write like a chat with an agent, grows with the draft, an
       const chat = { chat: 1, account: "peer", name: "lena", unread: 0, waiting: 0, verified: true, safety: "123",
         changed: false, stopped: "", checkingDevice: false, readThrough: null, lines: [] };
       const inbox = { state: "open", account: "me", online: true, history: "forever", current: chat,
-        contacts: [chat, { ...chat, chat: 2, account: "other", name: "mia", unread: 3 }], restored: false };
-      window.messages = { subscribe() {}, async request() { return structuredClone({ ok: true, inbox }); } };
+        contacts: [chat, { ...chat, chat: 2, account: "other", name: "mia", unread: 3 },
+          { ...chat, chat: 3, account: "new", name: "noah", unread: 2, request: true }], restored: false };
+      let update;
+      window.messages = { subscribe(fn) { update = fn; }, async request(r) {
+        if (r.action === "mute") { chat.muted = r.muted; return true; }
+        return structuredClone({ ok: true, inbox });
+      } };
       await import("./src/renderer/src/messages/index.ts");
       const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
       await frame();
@@ -483,15 +488,56 @@ it("marks the place to write like a chat with an agent, grows with the draft, an
       const written = { atTheEnd: Math.abs(now.left - last.right) < 2 && now.top < last.bottom && now.bottom > last.top,
         grew: field.offsetHeight > box.height, layers: text.offsetHeight === field.offsetHeight && text.clientWidth === field.clientWidth,
         once: getComputedStyle(field).color === "rgba(0, 0, 0, 0)" && getComputedStyle(text).color !== "rgba(0, 0, 0, 0)" };
-      const badge = document.querySelector(".contact .badge"), row = badge.closest(".contact-line").getBoundingClientRect();
-      const mark = badge.getBoundingClientRect();
-      return { empty, written, unread: { marks: document.querySelectorAll(".contact .badge").length, left: Math.round(mark.left - row.left),
-        width: Math.round(mark.width), tall: mark.height > 20 && mark.height < row.height, color: getComputedStyle(badge).backgroundColor } };
+      const unread = [...document.querySelectorAll(".contact .badge")].map(badge => {
+        const line = badge.closest(".contact-line"), row = line.getBoundingClientRect(), edge = getComputedStyle(line, "::before");
+        const place = badge.getBoundingClientRect(), more = line.querySelector(".more").getBoundingClientRect();
+        return { number: badge.textContent, color: getComputedStyle(badge).backgroundColor, edge: edge.backgroundColor, width: edge.width, left: edge.left,
+          right: Math.round(row.right - place.right), inside: place.left >= more.left - 4 && place.right <= more.right,
+          middle: Math.abs(place.top + place.height / 2 - row.top - row.height / 2) < 1 };
+      });
+      const root = document.documentElement;
+      root.setAttribute("data-palette", "light");
+      const light = getComputedStyle(document.querySelector("[data-unread=request] .badge"));
+      const inLight = [light.backgroundColor, light.color];
+      root.setAttribute("data-palette", "dark");
+      const badge = document.querySelector(".contact .badge"), options = badge.closest(".contact-line").querySelector(".more");
+      // With the keyboard on the row its options show. The number stands beside them then.
+      badge.closest(".contact").focus();
+      await new Promise(done => setTimeout(done, 300));
+      const beside = badge.getBoundingClientRect().right <= options.getBoundingClientRect().left && getComputedStyle(options).opacity === "1";
+      field.focus();
+      const toggle = document.querySelector(".toggle-list");
+      const x = toggle.getBoundingClientRect().x;
+      const stripe = () => getComputedStyle(toggle,"::before");
+      const hidden = stripe().content === "none";
+      toggle.click();
+      await frame();
+      const yellow = stripe().backgroundColor === getComputedStyle(badge).backgroundColor && stripe().width === "3px";
+      const bell = document.querySelector('[aria-label="Mute notifications"]');
+      const path = bell.querySelector("path").getAttribute("d");
+      bell.click();
+      await frame();
+      const muted = document.querySelector('[aria-label="Turn notifications on"]');
+      const crossed = muted.querySelector("path").getAttribute("d") !== path && chat.muted;
+      muted.click();
+      await frame();
+      inbox.contacts[1].unread = 0;
+      update("changed");
+      await frame();
+      const orange = stripe().backgroundColor;
+      inbox.contacts[2].unread = 0;
+      update("changed");
+      await frame();
+      const steady = toggle.getBoundingClientRect().x === x && stripe().content === "none" && field.isConnected &&
+        field.value === "First line\nSecond line" && !chat.muted;
+      return { hidden, yellow, orange, inLight, beside, crossed, steady, empty, written, unread };
     };
   `, { chat: "tl-motion" }, { focused: true });
   expect(result.chat).toEqual({
+    hidden:true, yellow:true, orange:"rgb(255, 123, 46)", inLight:["rgb(224, 101, 0)", "rgb(0, 0, 0)"], beside:true, crossed:true, steady:true,
     empty: { shown: "true", inField: true, width: 3, height: 18, native: "rgba(0, 0, 0, 0)", placeholder: "", choice: "pill" },
     written: { atTheEnd: true, grew: true, layers: true, once: true },
-    unread: { marks: 1, left: 0, width: 3, tall: true, color: "rgb(226, 197, 91)" },
+    unread: [["3", "rgb(226, 197, 91)"], ["2", "rgb(255, 123, 46)"]].map(([number, color]) =>
+      ({ number, color, edge: color, width: "3px", left: "0px", right: 14, inside: true, middle: true })),
   });
 }, 30_000);

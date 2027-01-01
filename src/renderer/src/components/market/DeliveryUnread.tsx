@@ -32,7 +32,7 @@ export function deliveryUnreadLines(
   privateDelivery = false,
 ): string[] {
   const paidBy = paidByLine(job, now);
-  if (privateDelivery) return ["This delivery is private, so it is not shown here. Read it with Inspect verified delivery, or Collect private delivery.", ...paidBy];
+  if (privateDelivery) return ["This delivery is private, so it is not shown here. Choose Collect private delivery to read it.", ...paidBy];
   const why = job.deliveryUnread;
   // Not looked for yet (it was delivered a moment ago), or by a Market from before 0.1.23 that does not say why.
   if (why === undefined) return ["This delivery has not been read here yet. Market looks for it again by itself.", ...paidBy];

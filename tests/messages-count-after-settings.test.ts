@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
 
-import { installMiniDom } from "./helpers/mini-dom.js";
+import { installMiniDom, MiniEvent } from "./helpers/mini-dom.js";
 
 const mocks = vi.hoisted(() => ({
   api: null as unknown,
@@ -94,4 +94,48 @@ it("still counts the unread messages when the sidebar comes back from Settings",
   await wait(0);
   await show(true, true);
   expect(badge()).toBe("4");
+});
+
+it("retains a single activation before the recreated shell subscribes", async () => {
+  vi.stubGlobal("__MESSAGES_PILOT__", true);
+  await import("../src/preload/index.js");
+  vi.unstubAllGlobals();
+  const api = mocks.api as { onMessagesActivate(fn:()=>void):()=>void };
+  for (const listener of mocks.listeners.get("agenc:messagesActivate") ?? []) listener({});
+  const receive = vi.fn();
+  const remove = api.onMessagesActivate(receive);
+  expect(receive.mock.calls).toEqual([[]]);
+  remove();
+  api.onMessagesActivate(receive)();
+  expect(receive).toHaveBeenCalledOnce();
+});
+
+it("keeps the name and sound choices disabled with banners off while the badge stays available", async () => {
+  const dom = installMiniDom();
+  const values = { notifications:true, names:true, sound:false, badge:true };
+  dom.window.agenc = { platform:"linux", messagesAlerts:async (v = values) => v };
+  const { createRoot } = await import("react-dom/client");
+  const { MessagesSettings, settingsSearchEntries } = await import("../src/renderer/src/components/SettingsView.js");
+  const panel = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as unknown as Element);
+  const draw = () => act(async () => panel.render(createElement(MessagesSettings,{manage:vi.fn(),voice:vi.fn()})));
+  const shown = () => dom.document.querySelectorAll("button").filter(b => b.getAttribute("role") === "switch" && b.getAttribute("aria-label") !== "Let agents use Messages" && b.getAttribute("aria-label") !== "Let others find me");
+  const found = () => settingsSearchEntries([{ id:"messages", label:"Messages" }]).some(entry => JSON.stringify(entry).includes('"Sound"'));
+  try {
+    await draw();
+    // Linux has no sound that the app could turn on or off, so it offers no switch for it, on the page and in the search.
+    expect(shown().map(b => b.getAttribute("aria-label"))).toEqual(["Desktop notifications","Show who wrote","Unread badge"]);
+    expect(found()).toBe(false);
+    expect(dom.document.body.textContent).not.toContain("Dock icon");
+    dom.window.agenc.platform = "darwin";
+    await draw();
+    const switches = shown();
+    expect(switches.map(b => b.getAttribute("aria-label"))).toEqual(["Desktop notifications","Show who wrote","Sound","Unread badge"]);
+    expect(found()).toBe(true);
+    expect(switches.map(b => b.getAttribute("aria-checked"))).toEqual(["true","true","false","true"]);
+    await act(async () => { switches[0].dispatchEvent(new MiniEvent("click")); });
+    expect(switches.map(b => b.hasAttribute("disabled"))).toEqual([false,true,true,false]);
+  } finally {
+    await act(async () => panel.unmount());
+    vi.unstubAllGlobals();
+  }
 });

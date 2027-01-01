@@ -1,8 +1,11 @@
+import { parseContactLink, validCode } from "../../shared/contactLink.js";
 import { createHash } from "node:crypto";
 import type { Peer } from "./vault.js";
 import type { PeerStore } from "./inbox.js";
 import { IdentityDiffers, SafeError, type Session } from "./process.js";
-import { isReservedName, sameName } from "./reserved.js";
+import { sameName } from "./reserved.js";
+
+export { validCode };
 
 export const cannotCheck = "This version of Messages cannot check contacts. Update AgenC and try again.";
 export const stillConnecting = "Messages is still connecting. Try again in a moment.";
@@ -16,16 +19,21 @@ export const contactMismatch = "This account does not match the contact code. No
 const wrongAccount = "This contact text belongs to another account.";
 const waitingForKey = "Waiting for this account's identity. Check again in a moment.";
 const invalid = "Paste the complete contact text without changing it.";
-const codePattern = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
-export const validCode = (code: unknown): code is string => typeof code === "string" && codePattern.test(code);
-export const containsContact = (text: string) =>
-  /(?:agenc:[A-Za-z_][A-Za-z0-9_-]{2,31}:|agenc-messages:1:[A-Za-z_][A-Za-z0-9_-]{2,31}:a_[A-Za-z0-9_-]{22}:)[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]/.test(text);
+// Block the fragment itself, independent of how a browser spells or normalizes
+// the host. Decode ASCII escapes here only, never when accepting a contact.
+export function containsContact(text: string) {
+  const visible = text.replace(/[\t\r\n]/g, "")
+    .replace(/%([0-7][\da-f])/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/agenc:/gi, "agenc:");
+  return /(?:(?:agenc:|#)[A-Za-z_][A-Za-z0-9_-]{2,31}:|agenc-messages:1:[A-Za-z_][A-Za-z0-9_-]{2,31}:a_[A-Za-z0-9_-]{22}:)[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]/.test(visible);
+}
 
 export function readContactText(text: unknown) {
-  const match = typeof text === "string" &&
-    /^[ \r\n]*agenc:([A-Za-z_][A-Za-z0-9_-]{2,31}):([A-Za-z0-9_-]{43})[ \r\n]*$/.exec(text);
-  if (!match || isReservedName(match[1]!) || !validCode(match[2])) throw new SafeError(invalid);
-  return { name: match[1]!, code: match[2] };
+  // A copied link or contact text often brings spaces or line breaks along.
+  const pasted = typeof text === "string" && /^[ \r\n]*(\S+)[ \r\n]*$/.exec(text);
+  const contact = parseContactLink(pasted ? pasted[1] : text);
+  if (!contact) throw new SafeError(invalid);
+  return contact;
 }
 
 export async function ownCode(session: Session): Promise<string> {
@@ -413,8 +421,9 @@ export class ContactCodes {
     const correcting = !displayed && !existing && (saved ? saved !== contact.code : opening && this.held(account));
     if (correcting && saved && await this.unchanged(raw, account, saved)) throw this.mismatch(account);
     if (replacing || correcting) {
-      if (!await this.peers.confirmReplacement?.(account, contact.name, this.signal) || !current())
-        throw new SafeError("Contact unchanged.");
+      const confirmed = await this.peers.confirmReplacement?.(account, contact.name, this.signal);
+      if (confirmed === false) throw new SafeError(""); // Cancel leaves the form alone.
+      if (!confirmed || !current()) throw new SafeError("The contact changed. Check again.");
       const second = await resolve();
       if (!current() || (displayed && (!sameReport(first.lookup, second.lookup) || !sameReport(first.person, second.person))))
         throw new SafeError("The contact changed. Check again.");

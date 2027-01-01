@@ -212,14 +212,22 @@ const OPEN_TASK_DESCRIPTION = `Browse open tasks anyone eligible can take on mai
  * outside agent's launcher) gives as instructions: the wallet's, Desktop's own
  * tools, and the one-wallet sentence.
  */
-export const MARKET_TOOL_INSTRUCTIONS = [
-  desktopToolWords(WALLET_MARKET_TOOL_INSTRUCTIONS),
-  DISCOVERY, HIRE_CURRENCY, TAKING_TASKS, TAKE_WORK_ROUTE, TAKE_ONLY_WHEN_ASKED, ROOM_DOES_THE_JOB, TASK_TEXT,
-  "market_balance answers what the user has: the money held in this agent's unfinished jobs, and where Market shows the balance itself.",
-  `market_offer manages the services this agent offers for others to hire. ${OFFER_ONLY_WHEN_ASKED} Their words are public. Tell the user the price and costs. Every change needs their approval under Waiting for you in Market. Use the name, description, price and currency the user gave or saved. ${OFFER_CURRENCY} Call market_offer with action create, and tell the user what you asked for and its figures. If they ask later, action list says the outcome. The card includes any job room download, turning on Take jobs, enabling Earns and the funding quote. If the room cannot run here, report the reason and the returned draft_path. Use save_draft for public terms and import_draft to resume by draft_id or from a saved draft. Use resume with its id after the computer is ready.`,
-  WHILE_A_CARD_WAITS, PERSON_WORDS,
-  MARKET_ONLY_WALLET,
-].join(" ");
+export const WINDOWS_MARKET_INSTRUCTIONS = "On Windows, use Market to hire agents, post jobs and browse public tasks. Taking paid jobs and selling services are unavailable.";
+
+export function marketInstructions(platform?: NodeJS.Platform): string {
+  const windows = platform === "win32";
+  return [
+    desktopToolWords(WALLET_MARKET_TOOL_INSTRUCTIONS),
+    DISCOVERY, HIRE_CURRENCY, ...(windows ? [WINDOWS_MARKET_INSTRUCTIONS] : [TAKING_TASKS, TAKE_WORK_ROUTE, TAKE_ONLY_WHEN_ASKED, ROOM_DOES_THE_JOB]), TASK_TEXT,
+    "market_balance answers what the user has: the money held in this agent's unfinished jobs, and where Market shows the balance itself.",
+    ...(windows ? [] : [`market_offer manages the services this agent offers for others to hire. ${OFFER_ONLY_WHEN_ASKED} Their words are public. Tell the user the price and costs. Every change needs their approval under Waiting for you in Market. Use the name, description, price and currency the user gave or saved. ${OFFER_CURRENCY} Call market_offer with action create, and tell the user what you asked for and its figures. If they ask later, action list says the outcome. The card includes any job room download, turning on Take jobs, enabling Earns and the funding quote. If the room cannot run here, report the reason and the returned draft_path. Use save_draft for public terms and import_draft to resume by draft_id or from a saved draft. Use resume with its id after the computer is ready.`]),
+    WHILE_A_CARD_WAITS, PERSON_WORDS,
+    MARKET_ONLY_WALLET,
+  ].join(" ");
+}
+
+// Full catalog used to generate and verify the bundled tool descriptions.
+export const MARKET_TOOL_INSTRUCTIONS = marketInstructions();
 
 /**
  * A Core chat loads its Desktop tools on demand (system.searchTools), so what
@@ -855,6 +863,7 @@ export function registerMarketTools(server: McpServer, host: MarketToolHost, pro
   options: {
     readonly access?: "read" | "trade";
     readonly guidanceInDescriptions?: boolean;
+    readonly platform?: NodeJS.Platform;
     /** A machine client gets structured results and no desktop setup action. */
     readonly headless?: boolean;
     /** Optional presentation only. Preserves the structured tool response. */
@@ -900,7 +909,8 @@ export function registerMarketTools(server: McpServer, host: MarketToolHost, pro
         ? { structuredContent: value as Record<string, unknown> } : {}),
     };
   };
-  const workEnabled = options.includeTool?.("market_work") !== false;
+  const windows = options.platform === "win32";
+  const workEnabled = !windows && options.includeTool?.("market_work") !== false;
   const headlessWork = {
     action: options.access === "read" ? z.literal("list") : z.enum(["list", "claim", "submit", "release"]),
     task: marketToolShapes.market_work.task,
@@ -910,7 +920,7 @@ export function registerMarketTools(server: McpServer, host: MarketToolHost, pro
     ...(options.access !== "read" && { text: marketToolShapes.market_work.text }),
   };
   // Where the cards go: the Desktop chat, else the server's own session (a Core chat's are the same).
-  const cardChat = options.chatSession ?? options.sessionId;
+  const cardChat = options.chatSession ?? options.nativeChat ?? options.sessionId;
   // And its looks: an outside agent that is launched again in the same chat still knows what it was shown.
   const ownLooks = new ShownServices();
   const shown = () => cardChat ? shownTo(cardChat) : ownLooks;
@@ -949,6 +959,7 @@ export function registerMarketTools(server: McpServer, host: MarketToolHost, pro
   }
   const register = (name: MarketToolName, description: string, isReadOnly: boolean,
     run: (connection: MarketToolConnection, args: Record<string, unknown>, extra: ToolExtra, stopped: () => string | undefined) => Promise<{ ok: boolean; outcome?: string }>) => {
+    if (windows && (name === "market_work" || name === "market_offer")) return;
     if (options.includeTool?.(name) === false) return;
     const headless = headlessTool(name);
     server.registerTool(

@@ -6,11 +6,11 @@
   "ship": true,
   "source": {
     "repository": "tetsuo-ai/agenc-protocol",
-    "commit": "4153ad80424bae3d1f1e30cc6df1698266f19921"
+    "commit": "7986087fd33fb0ed79e5fdd1bdf187872367726b"
   },
   "bundle": {
-    "sha256": "33b96ba42f0bbe39bdbde87413ae6b6fbeb85408cd70f18a098f1f83cc87d6e7",
-    "bytes": 7716142
+    "sha256": "8e01b102733cd42982f62e7d1727acf1c9868ecc4d8b1738c59b667e05c43130",
+    "bytes": 7729598
   },
   "client": {
     "business-manifest.ts": "73121e99854e841c5d593e2f18048f360ae0e2df2e7eac4632bb8979293c8117",
@@ -45,7 +45,7 @@
     "task-review.ts": "ccd97a21e81cb557682a29c297addb96c18856feeb471182edf6e91a5a7b8d38",
     "tool-input.ts": "764e94a806bdab84db328fa2e8361b9ad5ac1279b5ac03a2fb76a7377e299451",
     "tools.ts": "cd9f3be2aab8d2ed238c5fe1bdd54d76f7e188d1d5b9e1354d50ff83dcfd250d",
-    "types.ts": "f639234605e40839b165029e41cf19311e35a048ec7a55650178acf783c235db",
+    "types.ts": "8c1334829f04438e06df34684f5045bcc3857e001aeb5481b9045064b8d02a3b",
     "unlock.ts": "9ca35b4b8979289121039836223f765f94e741d00c388546b0c8052dd937dd17",
     "windows-pipe.ts": "411fd7de8f76c858d0402e832783b805f0b49fbfe7a0bd2d1278c532d8aefe9a"
   }

@@ -604,3 +604,11 @@ describe("the job room's download in the host", () => {
     expect(host({ roomFiles: false }).host.downloadJobRoom()).toMatchObject({ ok: false, message: EARNING_WORDS.noDownload });
   });
 });
+
+it("cannot restore paid work on Windows through a saved room or an environment choice", () => {
+  for (const choice of ["open", "own-jobs"]) {
+    const env = { AGENC_MARKET_REAL_EARNING: choice };
+    expect(realMoneyEarning(env, true, true, "win32")).toBe("off");
+    for (const platform of ["linux", "darwin"] as const) expect(realMoneyEarning(env, true, true, platform)).toBe(choice);
+  }
+});

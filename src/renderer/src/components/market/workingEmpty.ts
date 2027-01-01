@@ -1,3 +1,4 @@
+import { windowsMarket } from "../../market.js";
 import type { AgentView } from "../../../../vendor/agenc-wallet/types.js";
 
 /**
@@ -7,6 +8,7 @@ import type { AgentView } from "../../../../vendor/agenc-wallet/types.js";
  * the wallet says it (`earn.needsMoney`).
  */
 export function workingEmptyWords(agents: readonly Pick<AgentView, "name" | "earn">[]): string {
+  if (windowsMarket()) return "No paid jobs to show.";
   const earning = agents.filter((agent) => agent.earn?.enabled === true);
   if (earning.length === 0) return "Nothing yet. Switch on Earns for an agent on Home, and the jobs it does show up here.";
   const waiting = earning.map((agent) => agent.earn.needsMoney?.text).find((text): text is string => typeof text === "string" && text.length > 0);

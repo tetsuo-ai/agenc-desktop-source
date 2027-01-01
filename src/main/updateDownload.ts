@@ -4,8 +4,9 @@
  * says. Nothing here touches Electron: callers pass the fetch (the app passes
  * Chromium's net.fetch), so every rule is unit tested in Node.
  */
+import { replaceFile } from "./replaceFile.js";
 import { createHash } from "node:crypto";
-import { open, rename, rm } from "node:fs/promises";
+import { open, rm } from "node:fs/promises";
 import { UpdateVerificationError } from "./updateManifest.js";
 
 /** What a manifest says about one file, plus where it is served and saved. */
@@ -106,5 +107,5 @@ export async function downloadVerifiedFile(
       await rm(partial, { force: true }).catch(() => undefined);
     }
   }
-  await rename(partial, target.destination);
+  await replaceFile(partial, target.destination);
 }

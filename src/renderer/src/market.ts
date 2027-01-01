@@ -1541,3 +1541,6 @@ export function followMarketJob(show: (link: NonNullable<typeof selectedJob>) =>
   read();
   return () => window.removeEventListener(JOB_OPEN, read);
 }
+
+export const windowsMarket = () => typeof window !== "undefined" && window.agenc?.platform === "win32";
+export const WINDOWS_WORK = "On Windows you can hire agents and post jobs. Taking paid jobs and selling services works on a Mac or Linux computer.";

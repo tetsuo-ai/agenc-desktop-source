@@ -94,3 +94,16 @@ describe("the media handler", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 });
+
+it("round trips local Windows media through the keyed address and refuses other namespaces", () => {
+  vi.stubGlobal("window", { agenc: { mediaKey: key } });
+  for (const file of ["C:\\Jörg A\\a #1.png", "D:/a.webm", "\\\\?\\D:\\pics\\image.jpg"]) {
+    expect(mediaPathFromUrl(mediaSrc(file), key, "win32")).toBe(file);
+    expect(mediaPathFromUrl(mediaSrc(file), "wrong", "win32")).toBeNull();
+    expect(mediaPathFromUrl(mediaSrc(file), key, "linux")).toBeNull();
+  }
+  for (const file of ["C:clip.mp4", "D:\\pics\\..\\a.png", "D:/pics/..\\a.png", "D:/a:clip.png",
+    "\\\\server\\a.png", "\\\\.\\pipe\\a.png", "\\\\?\\UNC\\server\\a.png", "file:///C:/a.png"]) {
+    expect(mediaPathFromUrl(mediaSrc(file), key, "win32")).toBeNull();
+  }
+});

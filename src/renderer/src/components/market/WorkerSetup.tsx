@@ -5,6 +5,7 @@ import { OUTSIDE_AGENT_LABELS } from "../../../../shared/outsideAgents.js";
 import { businessCall } from "../../market.js";
 import { centsOf, centsText, quoteDetailRows, sellerLines } from "./chatCardWords.js";
 import { ActionError, focusOnLoss, useAction } from "./parts.js";
+import { DecisionButtons } from "./Terms.js";
 import { whenWords } from "./JobTerms.js";
 
 export function WorkerSetup({
@@ -44,7 +45,7 @@ export function WorkerSetup({
             Quote expires {whenWords(card.funding.expiresAt)}.
           </p>
         )}
-        <div className="market-actions">
+        <DecisionButtons by="approving">
           {!card.outcomeUnknown && (
             <button
               className="market-button market-button-primary"
@@ -69,7 +70,7 @@ export function WorkerSetup({
           >
             {card.outcomeUnknown ? "Dismiss" : "Decline"}
           </button>
-        </div>
+        </DecisionButtons>
         {card.problem !== undefined && !card.preparing && action.error === null && (
           <p className="market-error" role="alert">{card.problem}</p>
         )}

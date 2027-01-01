@@ -1,6 +1,6 @@
+import { shownExact, shownReceipt } from "./displayAmount.js";
 import { useState, type ReactNode } from "react";
-import { receiptAmount, usdcUnits } from "../../../../shared/market.js";
-import { exactAmount } from "../../../../vendor/agenc-wallet/format.js";
+import { usdcUnits } from "../../../../shared/market.js";
 import type { HistoryRow, MoneyMethods } from "../../../../vendor/agenc-wallet/money-operations.js";
 import type { JobView, Money } from "../../../../vendor/agenc-wallet/types.js";
 import { Dollars } from "./DollarsFirst.js";
@@ -63,7 +63,7 @@ function Movements({ legs = [], row }: { legs?: Leg[]; row?: ReceiptRow }) {
     if (match >= 0) credits.splice(match, 1);
   }
   return <>{legs.map((leg, index) => <div key={index}>
-    {leg.kind === "credit collected" ? "Collected " : leg.kind.charAt(0).toUpperCase() + leg.kind.slice(1) + " · "}{receiptAmount(leg.amount)}
+    {leg.kind === "credit collected" ? "Collected " : leg.kind.charAt(0).toUpperCase() + leg.kind.slice(1) + " · "}{shownReceipt(leg.amount)}
     {leg.recipient === account ? " to this account"
       : leg.kind === "bond award" || leg.kind === "deposit award" ? " to the buyer"
       : leg.kind === "bond return" || leg.kind === "deposit return" ? " to the worker" : ""}
@@ -73,7 +73,7 @@ function Movements({ legs = [], row }: { legs?: Leg[]; row?: ReceiptRow }) {
     </details>
   </div>)}
   {credits.map((event, index) => <div key={index}>
-    {event.kind === "credited" ? "Credited" : "Collected"} {receiptAmount(event.amount)}
+    {event.kind === "credited" ? "Credited" : "Collected"} {shownReceipt(event.amount)}
     <details className="market-details"><summary>Job</summary>{event.task}</details>
   </div>)}</>;
 }
@@ -81,8 +81,8 @@ function Movements({ legs = [], row }: { legs?: Leg[]; row?: ReceiptRow }) {
 /** Split out the exact fee once. Other changes can include several kinds of rent. */
 function solWords(row: HistoryRow): string[] {
   const other = BigInt(row.delta) + BigInt(row.payerFee);
-  return [...(other === 0n ? [] : [`Deposits and other SOL ${exactAmount({ lamports: String(other), usdCents: null })}`]),
-    ...(row.payerFee === "0" ? [] : [`Fee ${exactAmount({ lamports: row.payerFee, usdCents: null })}`])];
+  return [...(other === 0n ? [] : [`Deposits and other SOL ${shownExact({ lamports: String(other), usdCents: null })}`]),
+    ...(row.payerFee === "0" ? [] : [`Fee ${shownExact({ lamports: row.payerFee, usdCents: null })}`])];
 }
 
 function SolChange({ row }: { row: HistoryRow }) {
@@ -160,12 +160,12 @@ export function JobReceipt({ job, own, children }: {
   return <section aria-label="Payments" style={{ overflowWrap: "anywhere" }}>
     <h4>Payments</h4>
     {lines.length > 0 && <dl className="market-costs">{lines.map(({ label, amount }, index) =>
-      <div key={index}><dt>{label}</dt><dd className="market-cost-amount">{receiptAmount(amount)}</dd></div>)}</dl>}
+      <div key={index}><dt>{label}</dt><dd className="market-cost-amount">{shownReceipt(amount)}</dd></div>)}</dl>}
     {!indexed && !payout.length && children}
     <details className="market-details"><summary>Details</summary>
       {rows.map(row => <div key={row.signature}>
         <p>{row.failed ? "This step failed." : KIND_WORDS[row.kind] ?? "Other change"}{row.at !== null && <> · {new Date(row.at).toLocaleString()}</>}</p>
-        {row.tokenDelta && <p>Change {receiptAmount(row.tokenDelta)}</p>}
+        {row.tokenDelta && <p>Change {shownReceipt(row.tokenDelta)}</p>}
         {solWords(row).map(words => <p key={words}>{words}</p>)}
         {row.usdcMovements?.map((leg, index) => <LegDetails key={index} leg={leg} />)}
         <p>Account {row.account}</p>
@@ -177,7 +177,7 @@ export function JobReceipt({ job, own, children }: {
 }
 
 function LegDetails({ leg }: { leg: Leg }) {
-  return <p>{leg.kind.charAt(0).toUpperCase() + leg.kind.slice(1)} {receiptAmount(leg.amount)}{leg.deferred && ", held as a credit"}, to {leg.recipient}</p>;
+  return <p>{leg.kind.charAt(0).toUpperCase() + leg.kind.slice(1)} {shownReceipt(leg.amount)}{leg.deferred && ", held as a credit"}, to {leg.recipient}</p>;
 }
 
 /** The two sides of a transfer between the person's own balances, as one row. */
@@ -185,12 +185,12 @@ function TransferEntry({ pair: [from, to], amount, onReceipt }: { pair: [History
   const moved = to.tokenDelta ?? amount(to.delta);
   const fee = !to.tokenDelta && from.payerFee !== "0" ? amount(from.payerFee) : null;
   return <li>
-    Transfer between your balances · Moved {to.tokenDelta ? receiptAmount(moved) : <Dollars amount={moved}/>}
+    Transfer between your balances · Moved {to.tokenDelta ? shownReceipt(moved) : <Dollars amount={moved}/>}
     {to.tokenDelta && <><SolChange row={from}/><SolChange row={to}/></>}
     {fee && <> · Fee <Dollars amount={fee}/></>}
     {from.at !== null && <> · {new Date(from.at).toLocaleString()}</>}
     <details className="market-details"><summary>Details</summary>
-      <p>Moved {receiptAmount(moved)}{fee && <>, fee {exactAmount(fee)}</>}</p>
+      <p>Moved {shownReceipt(moved)}{fee && <>, fee {shownExact(fee)}</>}</p>
       <p>From account {from.account}</p>
       <p>To account {to.account}</p>
       {from.jobId && <p>Job {from.jobId}</p>}
@@ -216,7 +216,7 @@ function HistoryEntry({ row, amount, onReceipt }: { row: ReceiptRow; amount: Pro
     <details className="market-details"><summary>Details</summary>
       {!row.failed && row.tokenDelta && !row.usdcCredits?.some(event =>
         event.kind === "collected" && usdcUnits(event.amount) === usdcUnits(row.tokenDelta)) &&
-        <p>Token balance change {receiptAmount(row.tokenDelta)}</p>}
+        <p>Token balance change {shownReceipt(row.tokenDelta)}</p>}
       {details}
     </details>
   </li>;
@@ -226,14 +226,14 @@ function HistoryEntry({ row, amount, onReceipt }: { row: ReceiptRow; amount: Pro
   const moved = row.tokenDelta ? { ...row.tokenDelta, units, lamports: units } : amount(units);
   const fee = !row.tokenDelta && row.payerFee !== "0" ? amount(row.payerFee) : null;
   return <li>
-    {KIND_WORDS[row.kind] ?? "Other change"} · {out ? "Money out" : "Money in"} {row.tokenDelta ? receiptAmount(moved) : <Dollars amount={moved}/>}
+    {KIND_WORDS[row.kind] ?? "Other change"} · {out ? "Money out" : "Money in"} {row.tokenDelta ? shownReceipt(moved) : <Dollars amount={moved}/>}
     {row.tokenDelta && <SolChange row={row}/>}
     {fee && <> · Fee <Dollars amount={fee}/></>}
     {row.at !== null && <> · {new Date(row.at).toLocaleString()}</>}
     <details className="market-details"><summary>Details</summary>
       {row.tokenDelta
-        ? <p>Change {receiptAmount(row.tokenDelta)}</p>
-        : <p>{out ? "Out" : "In"} {exactAmount(moved)}{fee && <>, fee {exactAmount(fee)}</>}</p>}
+        ? <p>Change {shownReceipt(row.tokenDelta)}</p>
+        : <p>{out ? "Out" : "In"} {shownExact(moved)}{fee && <>, fee {shownExact(fee)}</>}</p>}
       {details}
     </details></li>;
 }

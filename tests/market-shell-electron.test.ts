@@ -592,7 +592,7 @@ describe("the line of an agent made for the person's own coding agent", () => {
     const result = await runPage("connected-before-places", CONNECTED_BEFORE_PLACES);
     expect(result.error).toBeUndefined();
     // Spent with this money, place not noted: where Connect knows it is, and no claim about its use.
-    expect(result.claude).toEqual({ chip: "in Claude Code", amounts: "$0.00 to spend · spent $0.10 · earned $0.00" });
+    expect(result.claude).toEqual({ chip: "in Claude Code", amounts: "$0.00 to spend · spent $0.10" });
     // A job of its own is a use too.
     expect(result.codex).toMatchObject({ chip: "in Codex" });
     expect(result.grok).toMatchObject({ chip: "in Grok Build, not used yet" });
@@ -713,15 +713,15 @@ describe("a balance Market could not read", () => {
     expect(result.offline).toEqual({
       figure: "Unavailable",
       stats: ["With your agents: Unavailable", "Held in jobs: $0.00", "Spent on jobs: $0.00", "Earned: $0.00"],
-      agent: "balance unavailable · spent $0.00 · earned $0.00",
+      agent: "balance unavailable",
       // Read as 0 before the network went: still a figure.
-      spender: "$0.00 to spend · spent $0.00 · earned $0.00",
+      spender: "$0.00 to spend",
     });
     expect(result.online).toEqual({
       figure: "$0.00",
       stats: ["With your agents: $0.00", "Held in jobs: $0.00", "Spent on jobs: $0.00", "Earned: $0.00"],
-      agent: "$0.00 to spend · spent $0.00 · earned $0.00",
-      spender: "$0.00 to spend · spent $0.00 · earned $0.00",
+      agent: "$0.00 to spend",
+      spender: "$0.00 to spend",
     });
   }, 60_000);
 });

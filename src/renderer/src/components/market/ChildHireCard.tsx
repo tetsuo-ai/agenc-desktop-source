@@ -1,3 +1,4 @@
+import { shownReceipt } from "./displayAmount.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { useRef, useState } from "react";
 import type {
@@ -11,16 +12,11 @@ import { childSharePayload } from "../../../../vendor/agenc-wallet/child-hire.js
 import type { Money } from "../../../../vendor/agenc-wallet/types.js";
 import { marketDollars } from "../../market.js";
 import { whenWords } from "./JobTerms.js";
-import { receiptAmount } from "../../../../shared/market.js";
 import { durationWords } from "./plainWords.js";
 
-const sol = (lamports: string) => {
-  const amount = BigInt(lamports);
-  const part = (amount % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "");
-  return (amount / 1_000_000_000n).toString() + (part ? "." + part : "") + " SOL";
-};
+const sol = (lamports: string) => shownReceipt({ lamports, usdCents: null });
 const amount = (value: Money) => {
-  if (value.mint != null) return receiptAmount(value);
+  if (value.mint != null) return shownReceipt(value);
   // In cents, as every Market figure: never the wallet's long exact decimal.
   const dollars = marketDollars(value);
   return dollars ? dollars + " (" + sol(value.lamports) + ")" : sol(value.lamports);

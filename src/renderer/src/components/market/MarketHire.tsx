@@ -39,6 +39,7 @@ import { defaultHirePayer, hireButtonLabel, hirePayerOptions, postButtonLabel } 
 import { ServiceBrowser, type ServiceBrowserProps } from "./ServiceBrowser.js";
 import { ServiceDetails, ProviderFacts } from "./ServiceDetails.js";
 import { withRead } from "./discoveryPages.js";
+import { DecisionButtons } from "./Terms.js";
 export { categoryLabel } from "./ServiceDetails.js";
 export { SERVICES_PAGE } from "./discoveryPages.js";
 export { useServices, type ServiceSearch } from "./useServices.js";
@@ -220,13 +221,13 @@ export function HireForm({ form, main, shown, paused, offline, rpcBusy, confirm,
       <RefreshQuote heading={heading} draft={draft} uncertain={uncertain} busy={blocked} />
       {waiting ? <p className="market-muted" role="status">{waiting}</p> : draft.error && <p role="alert">{draft.error}</p>}
       <ActionError error={action.error} detail={action.detail} />
-      <div className="market-actions">
+      <DecisionButtons by="hiring">
         <button ref={focusOnLoss(heading)} type="button" key={quote?.id} className="market-button market-button-primary market-purchase-decision" disabled={!canHire} onClick={submit}
           {...(hiring || !quote ? { children: hireButtonLabel(undefined, hiring) } : payment ?? { children: "Cost unavailable" })} />
         <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={action.busy} onClick={cancel}>
           Cancel
         </button>
-      </div>
+      </DecisionButtons>
     </div>
   );
 }
@@ -444,7 +445,7 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
         <RefreshQuote heading={heading} draft={draft} uncertain={uncertain} busy={blocked} />
         {waiting ? <p className="market-muted" role="status">{waiting}</p> : draft.error && <p role="alert">{draft.error}</p>}
         <ActionError error={action.error} detail={action.detail} />
-        <div className="market-actions">
+        <DecisionButtons by="posting">
           <button ref={focusOnLoss(heading)} type="button" key={quote?.id} className="market-button market-button-primary market-purchase-decision" disabled={!canPost} onClick={submit}
             {...(action.busy || !quote ? { children: postButtonLabel(undefined, action.busy) } : payment ?? { children: "Cost unavailable" })} />
           <button type="button" ref={focusOnLoss(heading)} className="market-button" key={"add-" + quote?.id} disabled={!canAdd}
@@ -452,7 +453,7 @@ export function PostRequestForm({ form, main, shown, paused, offline, rpcBusy, c
           <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={action.busy} onClick={cancel}>
             Cancel
           </button>
-        </div>
+        </DecisionButtons>
         {unavailable && <p className="market-muted" id={unavailableId}>{unavailable}</p>}
       </div>
     </div>

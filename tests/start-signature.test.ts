@@ -14,7 +14,8 @@ it("starts verification at the packaged Mac lock, before importing the window an
     platform: { value: "darwin" }, resourcesPath: { value: "/test/AgenC.app/Contents/Resources" },
     env: { value: {} },
   }));
-  vi.doMock("electron", () => ({ app: {
+  const on = vi.fn();
+  vi.doMock("electron", () => ({ app: { on,
     isPackaged: true, getAppPath: () => "/test", getPath: () => "/profile",
     commandLine: { hasSwitch: () => false }, getVersion: () => "test",
   } }));
@@ -27,6 +28,8 @@ it("starts verification at the packaged Mac lock, before importing the window an
   vi.resetModules();
   await import("../src/main/macEarlyLock.js");
   expect(lock).toHaveBeenCalledTimes(2);
+  expect(on).toHaveBeenCalledWith("open-url",expect.any(Function));
+  expect(on.mock.invocationCallOrder[0]).toBeLessThan(lock.mock.invocationCallOrder[0]);
   expect(check).toHaveBeenCalledOnce();
   expect(check.mock.invocationCallOrder[0]).toBeGreaterThan(lock.mock.invocationCallOrder[1]);
 });

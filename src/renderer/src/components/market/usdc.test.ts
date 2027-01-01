@@ -1,3 +1,5 @@
+import { shortWorkCard } from "./ChatWorkCards.js";
+import { workPayment } from "./plainWords.js";
 import { act, createElement } from "react";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -182,9 +184,12 @@ describe("USDC in Market", () => {
   it.each([["1000000", "1.00"], ["950000", "0.95"], ["47500", "0.0475"], ["30210791", "30.210791"], ["500000", "0.50"],
     ["100000010", "100.00001"], ["1", "0.000001"], ["0", "0.00"], ["18446744073709551615", "18446744073709.551615"]])(
     "writes %s units of USDC as %s everywhere: two to six decimals, never rounded (0.1.35)", (units, text) => {
-      for (const write of [exactAmount, formatMoney, receiptAmount, creditAmount, marketDollars, exactMoney, exactSol, moneyText, reviewAmount])
+      for (const write of [exactAmount, formatMoney, receiptAmount, creditAmount, marketDollars])
         expect(write(token(units))).toBe(`${text} USDC`);
-      expect(usdcText(BigInt(units))).toBe(`${text} USDC`);
+      const shown = text === "18446744073709.551615" ? "18,446,744,073,709.551615" : text;
+      for (const write of [exactMoney, exactSol, moneyText, reviewAmount])
+        expect(write(token(units))).toBe(`${shown} USDC`);
+      expect(usdcText(BigInt(units))).toBe(`${shown} USDC`);
       expect(receiptAmount(token(`-${units}`))).toBe(`-${text} USDC`);
       // An input and a chat start from this text: it reads back as the same amount.
       expect(parseUsdc(text)?.units ?? "0").toBe(units);
@@ -1059,7 +1064,7 @@ describe("Market Home balance", () => {
       usdcBalance: { ...price, units, lamports: units },
     });
     expect(html).toContain('market-balance-long">$19,434,398,394,808.31</strong>');
-    expect(text(html)).toContain("18446744073.709551615 SOL 18446744073709.551615 USDC");
+    expect(text(html)).toContain("18,446,744,073.709551615 SOL 18,446,744,073,709.551615 USDC");
   });
 
   it("switches to the long style when USDC takes the headline past 13 characters", () => {
@@ -1102,6 +1107,47 @@ describe("Market Home balance", () => {
     expect(view.textContent).toContain("USDC with agents1.00 USDC");
     await press("More");
     expect(view.textContent).toContain("$2.55 is set aside for this agent.");
+  });
+
+  it("shows a token payment without a second zero spent or earned", async () => {
+    const { view } = await mountHome(homeOverview({}, [agent("Writer", {
+      usdcSpent: token("4000000"), usdcEarned: token("7000000"),
+    })], true, false, []));
+    const line = view.querySelector(".market-agent-row")!.textContent;
+    expect(line).toContain("spent 4.00 USDC");
+    expect(line).toContain("earned 7.00 USDC");
+    expect(line).not.toMatch(/(spent|earned) \$0\.00/);
+  });
+
+  it("describes a service being listed without claiming it was off offer", async () => {
+    const seller = agent("Writer", {});
+    seller.earn.offers = [{ name: "Copy", summary: "Write copy", id: "copy", price, wanted: true, listed: true,
+      listing: "listing", status: "getting_ready", statusText: "Going back on offer." }];
+    const { view, press } = await mountHome(homeOverview({}, [seller], true, false, []));
+    await press("More");
+    expect(view.textContent).toContain("Putting this service on offer.");
+    expect(view.textContent).not.toContain("Going back on offer.");
+  });
+
+  it("groups both sides of a deposit plus a fee only in the worker's display", () => {
+    const deposit = token("3210000000");
+    const work = { agentId: "writer", action: "claim", job: { deposit, reward: deposit, releaseBy: null },
+      charge: { lamports: "1000000000000", usdCents: null }, dailyRemaining: fee, flows: [] } as never;
+    expect(workPayment("Take job", work).children).toContain("3,210.00 USDC + 1,000 SOL");
+    expect(shortWorkCard(work).lines[0]!.amount).toBe("3,210.00 USDC");
+    expect(receiptAmount(deposit)).toBe("3210.00 USDC");
+  });
+
+  it("groups exact amounts on cards and leaves the full transfer editable", async () => {
+    const amount = token("3210000000");
+    const result = { network: "mainnet", offline: false, main: { address, usdcBalance: amount }, agents: [] };
+    vi.stubGlobal("window", { agenc: { marketCall: async () => ({ ok: true, result }) } });
+    await expect(freshUsdcAmount("mainnet", address)).resolves.toEqual({ text: "3210.00", units: "3210000000" });
+    for (const shown of [exactMoney(amount), exactSol(amount), moneyText(amount), reviewAmount(amount),
+      hireButtonLabel({ ...quote, price: amount }, false), postButtonLabel({ ...quote, price: amount }, false)]) {
+      expect(shown).toContain("3,210.00 USDC");
+    }
+    expect(exactSol(token("-123456789012"))).toBe("-123,456.789012 USDC");
   });
 
   it("adds main and agent USDC to the corresponding job figures", async () => {
@@ -1301,7 +1347,7 @@ describe("Market Home balance", () => {
   it("adds base units beyond safe integer precision without a SOL rate", () => {
     const large = agent("A", { usdcBalance: { ...price, units: "9007199254740993" } });
     const html = renderHome({ balance: { ...zero, usdCents: null } }, [large, agent("B", { usdcBalance: price })]);
-    expect(html).toContain("USDC with agents</dt><dd>9007199255.740994 USDC</dd>");
+    expect(html).toContain("USDC with agents</dt><dd>9,007,199,255.740994 USDC</dd>");
   });
 
   it("reminds the owner to protect USDC in either wallet and treats an unread balance cautiously", () => {

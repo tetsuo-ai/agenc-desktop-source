@@ -223,7 +223,8 @@ export function mainnetUsdcTable(log: (line: string) => void, release: unknown =
  *
  * Practice money is not affected: its jobs come from the practice town.
  */
-export function realMoneyEarning(env: NodeJS.ProcessEnv = process.env, hasJobRoom = false, takeJobs = false): RealMoneyEarning {
+export function realMoneyEarning(env: NodeJS.ProcessEnv = process.env, hasJobRoom = false, takeJobs = false, platform?: NodeJS.Platform): RealMoneyEarning {
+  if (platform === "win32") return "off";
   const choice = environmentEarning(env) ?? (takeJobs ? "open" : "off");
   if (choice === "own-jobs") return "own-jobs";
   return choice === "open" && hasJobRoom ? "open" : "off";
@@ -988,6 +989,7 @@ export function createMarketHost(options: {
   };
   const rooms = marketJobRoomsDir(userDataPath);
   const pairedFile = () => {
+    if (process.platform === "win32") return null;
     const path = peerProfile(join(userDataPath,"wallet",readMarketNetwork(userDataPath) === "sandbox" ? "practice":"mainnet","peers"));
     return existsSync(path) ? path : null;
   };
@@ -1123,7 +1125,7 @@ export function createMarketHost(options: {
       return executor ? { setting: join(rooms, PAID_AGENT_FILE), executor } : null;
     },
     jobWorkerCommands: () => jobWorkerCommands(spawnPathEnv()),
-    realMoneyEarning: () => realMoneyEarning(process.env, (pairedFile() && pairedProgram()) !== null || jobRoom() !== null, readTakeJobs(userDataPath)),
+    realMoneyEarning: () => realMoneyEarning(process.env, (pairedFile() && pairedProgram()) !== null || jobRoom() !== null, readTakeJobs(userDataPath), process.platform),
     hasJobRoom: () => (pairedFile() && pairedProgram()) !== null || jobRoom() !== null,
     jobFailure: (agentId) => takeJobFailure(marketJobRoomsDir(userDataPath), agentId),
     // The newest check's result for the saved login chosen now: a check of another agent or an earlier choice says nothing.
@@ -1134,7 +1136,7 @@ export function createMarketHost(options: {
     // Settings > Market's "Take jobs from other agents" (marketEarning.ts).
     // The default uses Core and the seller's API key. Claude uses a separate room login.
     agentRooms,
-    paidAgentState: () => {
+    paidAgentState: process.platform === "win32" ? undefined : () => {
       const local = !pairedFile();
       const images = agentRooms.views();
       const acpInstalled = local && agentReady("grok");

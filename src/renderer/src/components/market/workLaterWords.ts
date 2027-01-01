@@ -5,8 +5,8 @@
  * of it (Working on, `earn_<agent>_<task>`). Words only: nothing here decides or moves money.
  */
 
+import { shownPrice } from "./displayAmount.js";
 import type { JobView, WorkAction } from "../../../../vendor/agenc-wallet/types.js";
-import { marketDollars } from "../../market.js";
 import { whenWords } from "./JobTerms.js";
 import { providerSuspended, turnDownStage } from "./turnDown.js";
 
@@ -27,9 +27,9 @@ export function turnDownLaterWords(job: WorkLaterJob, now = Date.now()): string 
   const view = { role: "working" as const, turnDown: null, canDispute: false, reviewEndsAt: null, ...job } as JobView;
   const stage = turnDownStage(view, now);
   const turnDown = view.turnDown ?? null;
-  const bond = marketDollars(turnDown?.bond ?? null);
+  const bond = shownPrice(turnDown?.bond ?? null);
   const ends = turnDown?.disputeEndsAt ?? null;
-  const price = marketDollars(job.price);
+  const price = shownPrice(job.price);
   // rt17-b 4: a posted request pays a reward, not a price, as the buyer's side says.
   const back = `the ${job.kind === "request" ? "reward" : "price"}${price !== null ? ` of ${price}` : ""} goes back to the buyer`;
   switch (stage) {
@@ -58,7 +58,7 @@ export function workLaterWords(action: WorkAction, job: WorkLaterJob | undefined
     case "changes_requested":
       return `${action === "claim" ? "Job taken. Its result was submitted." : start} The buyer asked for changes.`;
     case "paid": {
-      const paid = marketDollars(job.price);
+      const paid = shownPrice(job.price);
       return `${action === "claim" ? "Job taken and submitted." : start} The buyer approved it${paid !== null ? ` and your agent was paid ${paid}` : ""}.`;
     }
     case "failed":

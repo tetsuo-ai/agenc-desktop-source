@@ -147,6 +147,7 @@ export default defineConfig({
       __ARC_PINS__: JSON.stringify(messages?.pins ?? null),
       __MESSAGES_RELEASE__: JSON.stringify(!!release),
       __AGENC_TEST_CDP__: JSON.stringify(testCdp),
+      __MESSAGES_TEST_COPY__: JSON.stringify(process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1"),
       __JOB_ROOM_PINS__: JSON.stringify(jobRoomPins),
       ...planPaidJobs,
     },

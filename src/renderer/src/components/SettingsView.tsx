@@ -225,15 +225,28 @@ const GENERAL_SHOWN_ROWS: Readonly<Record<string, SettingRow>> = linkPreviewsRow
   ? GENERAL_ROWS
   : Object.fromEntries(Object.entries(GENERAL_ROWS).filter(([name]) => name !== "linkPreviews"));
 
+/** Notifications on Linux make no sound that Electron could ask for or silence. */
+const messageSoundShown = () => typeof window === "undefined" || window.agenc?.platform !== "linux";
+
 const MESSAGE_ROWS = settingRows("messages", {
   notifications: {
     name: "Desktop notifications",
-    desc: "Show a silent alert for new messages. Names and message text stay hidden.",
+    desc: "Tell you when somebody writes and you are not looking at that chat.",
     also: ["alerts", "mute", "banners"],
+  },
+  names: {
+    name: "Show who wrote",
+    desc: "Names stand in the notification. The message itself never does.",
+  },
+  sound: {
+    name: "Sound",
+    desc: "Play your computer's notification sound.",
   },
   badge: {
     name: "Unread badge",
-    desc: "Show the unread count beside Messages in the sidebar.",
+    desc: typeof window !== "undefined" && window.agenc?.platform === "darwin"
+      ? "Show the unread count beside Messages in the sidebar and on the Dock icon."
+      : "Show the unread count beside Messages in the sidebar.",
     also: ["counter"],
   },
   contact: {
@@ -355,8 +368,11 @@ export function settingsSearchEntries(sections: readonly { readonly id: Settings
     return also === undefined ? { id, label } : { id, label, also };
   });
   const whisperShown = sections.some(entry => entry.id === "whisper");
+  const windows = typeof window !== "undefined" && window.agenc?.platform === "win32";
   return searchEntries(shown, shown.flatMap(({ id }) => SETTINGS_SEARCH_ROWS[id])
-    .filter(row => whisperShown || row.key !== MESSAGE_ROWS.voice.key));
+    .filter(row => !windows || (row.section !== "messages" && row.under !== MARKET_ROWS.takeJobs.key))
+    .filter(row => (whisperShown || row.key !== MESSAGE_ROWS.voice.key) &&
+      (row.key !== MESSAGE_ROWS.sound.key || messageSoundShown())));
 }
 
 function acceleratorFromKeyEvent(
@@ -1007,10 +1023,18 @@ export function MessagesAgentsRow() {
   </>;
 }
 
-function MessagesSettings({ manage, voice }: { manage: () => void; voice: () => void }) {
+export function MessagesSettings(props: { manage: () => void; voice: () => void }) {
+  if (window.agenc.platform === "win32") return <>
+    <h1 className="settings-heading">Messages</h1>
+    <p className="setting-desc">Messages is not available on Windows yet. It works on a Mac or Linux computer.</p>
+  </>;
+  return <AvailableMessagesSettings {...props} />;
+}
+
+function AvailableMessagesSettings({ manage, voice }: { manage: () => void; voice: () => void }) {
   const [listing, setListing] = useState<ListingView>();
   useEffect(() => window.agenc.watchMessagesListing?.(setListing), []);
-  type Alerts = { notifications: boolean; badge: boolean };
+  type Alerts = import("../../../shared/messages.js").MessageAlerts;
   const [values, setValues] = useState<Alerts | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1039,10 +1063,11 @@ function MessagesSettings({ manage, voice }: { manage: () => void; voice: () => 
       <h1 className="settings-heading">Messages</h1>
       <div className="settings-group-label">Notifications</div>
       <div className="settings-group">
-        {(["notifications", "badge"] as const).map(key => (
+        {(["notifications", "names", "sound", "badge"] as const).filter(key => key !== "sound" || messageSoundShown()).map(key => (
           <Row key={key} setting={MESSAGE_ROWS[key]} descId={`messages-${key}-help`}>
             <Switch label={MESSAGE_ROWS[key].name} describedBy={`messages-${key}-help`}
-              checked={values?.[key] ?? false} disabled={!values || busy}
+              checked={values?.[key] ?? false}
+              disabled={!values || busy || ((key === "names" || key === "sound") && !values.notifications)}
               onChange={checked => void save(key, checked)} />
           </Row>
         ))}
@@ -1144,7 +1169,7 @@ export function SettingsView({
 
   // The search at the top of the nav: its results take the sections' place.
   const whisperShown = isWhisperAvailable();
-  const messagesShown = !!window.agenc.openMessages && !!window.agenc.messagesAlerts;
+  const messagesShown = window.agenc.platform === "win32" || (!!window.agenc.openMessages && !!window.agenc.messagesAlerts);
   const navSections = useMemo(() => SECTIONS.filter(entry =>
     (entry.id !== "whisper" || whisperShown) && (entry.id !== "messages" || messagesShown)), [whisperShown, messagesShown]);
   const searchIndex = useMemo(() => settingsSearchEntries(navSections), [navSections]);

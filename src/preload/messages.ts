@@ -19,6 +19,7 @@ const api: MessagesApi = {
       return Promise.reject(new Error("Press Report in Messages."));
     return ipcRenderer.invoke("messages:request", data);
   },
+  viewing: chat => { void ipcRenderer.invoke("messages:viewing", chat).catch(() => {}); },
   subscribe: (notify) => {
     const update = (_event: unknown, kind: MessagesUpdate, account?: string) => notify(kind, account);
     ipcRenderer.on("messages:update", update);

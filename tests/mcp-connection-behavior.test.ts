@@ -68,7 +68,7 @@ it("connects, cancels, disconnects and configures OAuth in the real Electron plu
       });
     `);
     const output = await new Promise<string>((resolveOutput, reject) => {
-      const child = spawn(electron, ["--headless", "--no-sandbox", "--disable-gpu", `--user-data-dir=${profile}`, join(directory, "main.cjs")], { cwd: repo, env: { ELECTRON_DISABLE_SECURITY_WARNINGS: "true", PATH: process.env.PATH, MCP_PROFILE: profile, MCP_HTML: join(directory, "index.html"), MCP_CAPTURES: captures }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(electron, ["--headless", "--no-sandbox", "--disable-gpu", `--user-data-dir=${profile}`, join(directory, "main.cjs")], { cwd: repo, env: { ELECTRON_DISABLE_SECURITY_WARNINGS: "true", PATH: process.env.PATH, DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY, MCP_PROFILE: profile, MCP_HTML: join(directory, "index.html"), MCP_CAPTURES: captures }, stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "", stderr = "";
       const timer = setTimeout(() => { child.kill("SIGKILL");reject(Error("MCP fixture timed out: " + stderr)); }, 25000);
       child.stdout.on("data", data => { stdout += String(data); });child.stderr.on("data", data => { stderr += String(data); });

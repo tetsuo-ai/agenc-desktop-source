@@ -31,7 +31,8 @@
 
 import { storedUsdc } from "./sellerToolTerms.js";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { replaceFileSync } from "../replaceFile.js";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { validListingPeriod, type MarketNetwork } from "../../shared/market.js";
@@ -396,7 +397,7 @@ export class MarketCallBook {
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
       const temporary = `${file}.${process.pid}.tmp`;
       writeFileSync(temporary, `${JSON.stringify({ version: 1, calls })}\n`, { mode: 0o600 });
-      renameSync(temporary, file);
+      replaceFileSync(temporary, file);
       return true;
     } catch (error) {
       this.#log?.(`market: calls could not be saved (${error instanceof Error ? error.message : String(error)})`);

@@ -9,7 +9,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -300,8 +300,14 @@ export async function startWorld(options: { pollMs?: number; tickMs?: number; st
 
   const pidOf = (paths: BotPaths): number | null => {
     const file = join(paths.wallet, "practice", "service.lock", "pid");
-    if (!existsSync(file)) return null;
-    const pid = Number(readFileSync(file, "utf8"));
+    let pid: number;
+    try {
+      pid = Number(readFileSync(file, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+    if (!Number.isSafeInteger(pid) || pid <= 0) return null;
     try { process.kill(pid, 0); return pid; } catch { return null; }
   };
   async function killWallet(paths: BotPaths): Promise<void> {

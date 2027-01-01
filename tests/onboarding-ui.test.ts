@@ -67,8 +67,11 @@ describe("welcome screen", () => {
       await act(async () => root.render(createElement(ModelChoice, {
         agents: [], agentsLoading: false, localModels: null, onRefreshLocal: vi.fn(), status: [],
         connectedModels: [], onPick, onCloudModel: async () => "grok", onClose: vi.fn(),
-        routine: false, session: false, needsModel: false,
+        routine: false, session: false, needsModel: false, welcome: true,
       })));
+      // Everybody passes this page once. Our Terms stand beside the way out of it.
+      const link = dom.document.querySelector(".model-choice-actions")!.querySelector("a")!;
+      expect([link.parentNode!.textContent, link.getAttribute("href")]).toEqual(["By continuing you agree to the Terms.", "https://agenc.ag/terms"]);
       await signIn(); // Open the X page.
       await signIn();
       expect(alert()?.textContent).toBe("X accepted your sign-in, but your Mac could not save it. Unlock or set up your default keychain in Keychain Access.");

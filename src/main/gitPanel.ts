@@ -615,11 +615,23 @@ export function createGitPanelService(options: GitPanelServiceOptions): GitPanel
       running("");
       let command = real;
       let args: string[] = [];
+      const env = setupEnvironment(root);
+      let windowsVerbatimArguments = false;
       if (platform === "win32") {
-        if (/\.ps1$/i.test(real)) { command = "powershell.exe"; args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", real]; }
-        else if (/\.(cmd|bat)$/i.test(real)) { command = process.env.ComSpec ?? "cmd.exe"; args = ["/d", "/c", real]; }
+        const system = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+        if (/\.ps1$/i.test(real)) {
+          command = path.win32.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
+          args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", real];
+        } else if (/\.(cmd|bat)$/i.test(real)) {
+          // cmd does its own quoting. Expand the approved name once inside
+          // quotes, including any literal percent signs, spaces and ampersands.
+          command = path.win32.join(system, "cmd.exe");
+          env.AGENC_SETUP_SCRIPT = real;
+          args = ["/d", "/v:off", "/s", "/c", '""%AGENC_SETUP_SCRIPT%""'];
+          windowsVerbatimArguments = true;
+        }
       } else if ((stat.mode & 0o111) === 0) { command = "/bin/sh"; args = [real]; }
-      const child = spawn(command, args, { cwd: root, env: setupEnvironment(root), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(command, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, windowsVerbatimArguments });
       const timer = setTimeout(() => child.kill("SIGTERM"), SETUP_TIMEOUT_MS);
       const hold = setTimeout(ended, setupHoldMs);
       const exited = (code: number | null, signal: NodeJS.Signals | null) => {

@@ -195,3 +195,21 @@ it.each(["codex","claude-code","acp:custom"])("does not deliver an unexpected pe
     expect(result.isError).toBe(true);
   } finally { await client.close(); await server.close(); }
 });
+
+it("keeps the owner's Stop instruction when revocation retires the caller", async () => {
+  const server = new McpServer({ name: "messages", version: "1" });
+  let live = true;
+  registerMessageTools(server, async () => {
+    live = false;
+    return { status:"declined", reason:"The owner stopped this conversation. Do not retry." };
+  }, { sessionId:"chat", agent:"core", valid:()=>live });
+  const client = new Client({ name:"agent", version:"1" });
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(b);
+    await client.connect(a);
+    const result = await client.callTool({name:"desktop_messages_receive",arguments:{from:"sam"}});
+    expect(JSON.stringify(result)).toContain("The owner stopped this conversation. Do not retry.");
+    expect(result.isError).toBe(true);
+  } finally { await client.close(); await server.close(); }
+});

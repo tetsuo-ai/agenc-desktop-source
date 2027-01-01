@@ -1,3 +1,4 @@
+import { shownAmounts } from "./displayAmount.js";
 import { workDeadline } from "../../../../shared/marketJobs.js";
 /**
  * The worker cards inside the chat that asked for them (real test 4, tester
@@ -30,6 +31,7 @@ import { ApprovalText } from "../approvalText.js";
 import { lastTryWords } from "./roomResultWords.js";
 import { useWorkQuote } from "./workQuoteExpiry.js";
 import { doneWords, JOB_TAKEN, sendingWords } from "./takeWords.js";
+import { DecisionButtons } from "./Terms.js";
 import type { JobView } from "../../../../vendor/agenc-wallet/types.js";
 
 /** How each worker card's yes ended, kept across the chat being closed and opened again. */
@@ -56,9 +58,9 @@ export function shortWorkCard(quote: WorkerQuote): { readonly lines: readonly Sh
   if (token) {
     for (const { label, amount, flow } of token.rows) {
       const parties = flow && !flow.amount.mint ? `. ${partyWords(flow.from, job)} to ${partyWords(flow.to, job)}.` : "";
-      details.push({ label, value: workAmount(amount) + parties });
+      details.push({ label, value: shownAmounts(workAmount(amount)) + parties });
     }
-    details.push({ label: "It may still spend today", value: workAmount(quote.dailyRemaining) });
+    details.push({ label: "It may still spend today", value: shownAmounts(workAmount(quote.dailyRemaining)) });
   } else {
     const flows = quote.flows ?? [];
     for (const flow of flows) details.push({
@@ -85,7 +87,7 @@ export function shortWorkCard(quote: WorkerQuote): { readonly lines: readonly Sh
   if (!job.direct && job.reviewSeconds > 0) details.push({ label: "Buyer review window", value: durationWords(job.reviewSeconds) });
   if (job.releaseBy !== null) details.push({ label: "Deposit return window ends", value: whenWords(job.releaseBy * 1000) });
   details.push({ label: quote.expiresAt > Date.now() ? "Quote expires" : "Quote expired", value: whenWords(quote.expiresAt) });
-  if (token) return { lines: token.lines, details, note: token.note || null };
+  if (token) return { lines: token.lines.map(row => ({ ...row, amount: shownAmounts(row.amount) })), details, note: token.note || null };
   const lines = [
     lineOf("Reward", job.reward),
     quote.action === "claim" ? lineOf(job.contest ? "Prize after fees if selected" : paysFirstOnly(job) ? "Your agent gets after fees if it delivers first" : "Your agent gets after fees", job.payout) : null,
@@ -214,12 +216,12 @@ export function ChatWorkCard({ quote, name, waiting, onOpenMarket, job: worked }
       </ChatOutcome>
       {phase.kind === "failed" && !takenSince && <p className={waiting ? "market-error" : "market-muted"} role={waiting ? "alert" : undefined}>{phase.message}</p>}
       {waiting && phase.kind !== "done" && phase.kind !== "working" && (expired ? <LapsedPrice quote={quote} announce={quote.expiresAt > shownAt} /> : (
-        <div className="market-actions">
+        <DecisionButtons by="approving">
           <button type="button" className="market-button market-button-primary" ref={focusOnLoss(heading)} disabled={!guard.settled || expired || cut} onClick={() => void answer(true)}
             {...workPayment(title, quote, name, phase.kind === "failed")} />
           <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={!guard.settled || expired} onClick={() => void answer(false)}>Decline</button>
           <CardReadyNote guard={guard} />
-        </div>
+        </DecisionButtons>
       ))}
     </article>
   );
@@ -295,7 +297,7 @@ export function ChatSetupCard({ card, waiting, chatId, onOpenMarket }: {
       {card.paid?.signIn === true && waiting && !preparing && <SetupSignIn card={card} />}
       {short && <p className="market-warn">Your main balance is short for this. Add money in Market first.</p>}
       {waiting && phase.kind !== "done" && !preparing && (
-        <div className="market-actions">
+        <DecisionButtons by="approving">
           {!card.outcomeUnknown && (
             <button type="button" className="market-button market-button-primary" ref={focusOnLoss(heading)} disabled={!guard.settled || short} onClick={() => void answer(true)}>
               {card.problem !== undefined || phase.kind === "failed" ? "Retry" : "Approve worker setup"}
@@ -303,7 +305,7 @@ export function ChatSetupCard({ card, waiting, chatId, onOpenMarket }: {
           )}
           <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={!guard.settled} onClick={() => void answer(false)}>{card.outcomeUnknown ? "Dismiss" : "Decline"}</button>
           <CardReadyNote guard={guard} />
-        </div>
+        </DecisionButtons>
       )}
     </article>
   );

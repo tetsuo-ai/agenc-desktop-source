@@ -38,7 +38,7 @@ import { MESSAGE_SERVER } from "./messageToolNames.js";
 import { createDesktopToolServer, createMessageToolServer } from "./desktopTools.js";
 import type { MarketChats } from "./market/marketChat.js";
 import { agentSellerNames } from "./market/marketContacts.js";
-import { MARKET_TOOL_INSTRUCTIONS, registerMarketTools, type MarketToolHost } from "./market/marketTools.js";
+import { marketInstructions, registerMarketTools, type MarketToolHost } from "./market/marketTools.js";
 import type { DelegationToolHost } from "./delegation/delegateTools.js";
 import { installDesktopSchemaBoundary, MAX_TOOL_INPUT_ELEMENTS } from "./desktopSchemaBoundary.js";
 import { WalletClientError } from "../vendor/agenc-wallet/socket-client.js";
@@ -681,7 +681,7 @@ export class BrowserMcpServer {
       return createMessageToolServer({ sessionId: binding.chatSession, agent: "claude-code", canShare: binding.canShare, stop: binding.messagesOnly.stop },
         () => valid() && binding.canShare?.() === true, this.#market, this.#messages);
     }
-    const server = new McpServer({ name: "agenc-market", version: "1.0.0" }, { instructions: MARKET_TOOL_INSTRUCTIONS, maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
+    const server = new McpServer({ name: "agenc-market", version: "1.0.0" }, { instructions: marketInstructions(process.platform), maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
     installDesktopSchemaBoundary(server, valid, undefined, this.#messages);
     if (this.#messages && binding.chatSession) {
       registerMessageTools(server, this.#messages, {
@@ -713,7 +713,7 @@ export class BrowserMcpServer {
       ...(market?.takeRefusal !== undefined ? { takeRefusal: (agentId: string, said: string, asked: number, code?: string) => market.takeRefusal!(agentId, said, asked, code) } : {}),
       ...(market?.oneJobPerKey !== undefined ? { oneJobPerKey: () => market.oneJobPerKey!() } : {}),
     }, null, {
-      access: binding.marketOnly.market.access, bindingValid: valid, sessionId: binding.id,
+      platform: process.platform, access: binding.marketOnly.market.access, bindingValid: valid, sessionId: binding.id,
       marketChats: this.#marketChats, chatSession: binding.chatSession, nativeChat: binding.nativeChat,
       ...(this.#messages && binding.chatSession ? { sellerNames: agentSellerNames(this.#messages) } : {}),
       standingConnection: binding.marketOnly.market.standingConnection, installation: binding.marketOnly.market.installation,

@@ -11,6 +11,7 @@
  * commands; plugin, MCP, marketplace, git, and gh commands never receive them.
  */
 
+import { replaceFileSync } from "./replaceFile.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -18,7 +19,6 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -87,7 +87,7 @@ function writeStore(store: Record<string, string>): void {
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
-    renameSync(temporaryPath, path);
+    replaceFileSync(temporaryPath, path);
   } finally {
     if (descriptor !== undefined) closeSync(descriptor);
     try {

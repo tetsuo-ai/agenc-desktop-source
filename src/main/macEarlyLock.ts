@@ -5,6 +5,10 @@ import { DROPPED_ENVIRONMENT, LAUNCH_PARENT_PID, refusedSwitch, runsUnderAnother
 import { startMacInstance } from "./macUpdateStartup.js";
 import { startAppSignatureCheck } from "./macAppSignature.js";
 import { resolvePrivateCoreRuntime } from "./privateCoreRuntime.js";
+import { contactLaunch } from "./contactLaunch.js";
+
+// Launch Services can deliver open-url before ready or even the profile lock.
+export const contacts = contactLaunch(app, process.platform, process.argv);
 
 // Reject a forbidden launch before it can acknowledge an update or acquire the profile lock.
 const refused = refusedSwitch(app.isPackaged, process.argv.slice(1), name => app.commandLine.hasSwitch(name));
@@ -14,13 +18,17 @@ if (refused !== null || runsUnderAnotherName(app.isPackaged, app.getAppPath())) 
 }
 
 // A script an earlier AgenC Desktop still starts on this program: before any lock or window, and never as the app.
-const earlier = earlierStart({ packaged: app.isPackaged, platform: process.platform, env: process.env,
+const earlier = contacts.initial ? null : earlierStart({ packaged: app.isPackaged, platform: process.platform, env: process.env,
   args: process.argv.slice(1), resourcesPath: process.resourcesPath });
 if (earlier !== null) {
   app.dock?.hide();
   process.exit(runEarlierStart(earlier, { platform: process.platform, env: process.env,
     core: () => resolvePrivateCoreRuntime(), say: line => { process.stderr.write(line); } }));
 }
+
+// Electron hands off its native command line. Drop the private arguments from
+// the JS copy before any service sees them or records a diagnostic.
+if (contacts.initial) process.argv = process.argv.filter((arg, i) => !i || !/^agenc:/i.test(arg));
 
 if (app.isPackaged) for (const name of DROPPED_ENVIRONMENT) delete process.env[name];
 

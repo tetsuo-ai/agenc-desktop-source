@@ -17,6 +17,10 @@ html:root .market-workspace-panel { min-height: 0; overflow: auto; padding-top: 
 .market-workspace .market-subtitle-limit { color: var(--text); }
 .market-muted { color: var(--text-secondary); }
 .market-label { color: var(--text-secondary); font-size: 12px; }
+/* Use the same ink for a file warning and the backup marker. */
+:where(.market-workspace, .market-toast, .chat-market-cards, .market-backup, .market-warn, .market-warn-box) {
+  --warn: var(--ui-accent);
+}
 .market-warn { color: var(--warn); }
 .market-error { color: var(--err); overflow-wrap: anywhere; }
 .market-chip { white-space: nowrap; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--brand-soft); color: var(--text); font-size: 11px; }
@@ -323,7 +327,7 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-service.open .market-line-loading { background-color: var(--bg); }
 /* Reserve the same lines for the shimmer and the seller's record. */
 .market-service-meta { font-size: 12px; height: 1lh; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
-@container (max-width: 720px) { .market-service-meta { height: 2lh; -webkit-line-clamp: 2; } }
+@container (max-width: 560px) { .market-service-meta { height: 2lh; -webkit-line-clamp: 2; } }
 @container (max-width: 450px) { .market-service-meta { height: 3lh; -webkit-line-clamp: 3; } }
 /* A record still being read: a short shimmer where its stars and payments will be. */
 .market-meta-loading { display: inline-block; width: 150px; max-width: 40%; height: 8px; margin-right: 8px; border-radius: 4px; vertical-align: middle; background: linear-gradient(100deg, transparent 20%, var(--hover) 50%, transparent 80%) 0 0 / 220% 100% no-repeat, var(--section); animation: market-shimmer 1.3s linear infinite; }
@@ -347,6 +351,7 @@ html:root .market-workspace .market-search input:focus { outline: none; }
 .market-details code { font-family: var(--mono); font-size: 11px; }
 .market-service-side { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; gap: 6px; }
 .market-service-price { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.market-hire-form > .market-button { justify-self: start; max-width: 100%; }
 .market-hire-form { display: grid; gap: 9px; padding: 2px 14px 14px; animation: market-in 150ms ease; }
 .market-privacy-preview { display: grid; gap: 5px; margin-top: 8px; overflow-wrap: anywhere; }
 .market-privacy-preview p, .market-privacy-preview li { white-space: pre-wrap; }
@@ -582,24 +587,27 @@ html.theme-dark .side-primary-badge { color: #000; }
 .market-room-pair button { justify-self: start; }
 .market-room-pair summary { cursor: pointer; }
 .market-room-pair details > * + * { margin-top: 8px; }
-/* The buttons under it at the end of Home, each on its own line. */
-.market-home-more { margin-top: 8px; }
+/* Home tools share a row until a panel or a message needs the width. */
+.market-home-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; }
+.market-home-tools:not(:empty) { margin-top: 10px; }
+.market-home-tools > * { min-width: 0; max-width: 100%; margin-top: 0; }
+.market-home-tools > :has(> :not(button, .market-sr)) { flex-basis: 100%; }
+.market-home-tools > * > .market-button { white-space: normal; }
 .market-connect > strong { font-size: 13px; }
 .market-connect-confirm { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; }
 .market-connect-confirm:has(.market-terms) { border: 0; background: none; padding: 4px 0 0; }
-.market-terms a { color: var(--text); text-underline-offset: 2px; }
-.market-terms a:hover { text-decoration-thickness: 2px; }
+.market-terms { margin: 0; color: var(--text); font-size: 12px; }
 .market-report { width: fit-content; color: var(--text-secondary); }
 .market-listing-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
 .market-id-details .market-report { margin-inline-start: 12px; }
 .market-report:hover { color: var(--text); }
-.market-report:active, .market-terms a:active { color: var(--link); }
+.market-report:active { color: var(--link); }
 .market-connect .market-button[aria-pressed="true"] { border-color: var(--accent, currentColor); }
 
 /* With the timeline on, leave room for the actions and totals beside the card. */
 .market-balance.market-wallet {
   display: grid;
-  grid-template-columns: minmax(0, 380px) minmax(232px, 1fr);
+  grid-template-columns: minmax(0, 380px) minmax(280px, 1fr);
   align-items: center;
   gap: 16px 32px;
   padding: 0;
@@ -655,7 +663,7 @@ html.theme-dark .side-primary-badge { color: #000; }
     0 34px 64px -34px rgba(0, 0, 0, 0.24);
 }
 
-/* The balance keeps card proportions until the exact amounts need another line. */
+/* The balance grows with the amounts it shows. */
 .market-wallet > .market-card {
   --card-ink: #f8f9fb;
   --card-ink-2: #bcc2ce;
@@ -665,6 +673,7 @@ html.theme-dark .side-primary-badge { color: #000; }
   --card-shadow: rgb(0 0 0 / 38%);
   container-type: inline-size;
   width: 100%;
+  aspect-ratio: auto;
   min-height: min-content;
   gap: 16px;
   padding: clamp(16px, 6.5%, 24px);
@@ -703,12 +712,14 @@ html.theme-dark .side-primary-badge { color: #000; }
 }
 
 .market-wallet-side { display: grid; align-content: center; gap: 16px; min-width: 0; }
-.market-wallet-side > .market-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); gap: 10px; }
-.market-wallet-side > .market-actions .market-button { min-height: 34px; padding-inline: 8px; }
+/* As many beside each other as fit with their words on one line. One left alone takes the whole row. */
+.market-wallet-side > .market-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.market-wallet-side > .market-actions .market-button { flex: 1 1 122px; min-width: max-content; min-height: 34px; padding-inline: 8px; }
 .market-wallet-side > .market-actions .market-button[aria-expanded="true"] { border-color: var(--border-hover); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--border-hover); }
 .market-wallet .market-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; padding-top: 0; border-top: 0; }
 .market-wallet .market-stats dd { font-size: 15px; overflow-wrap: anywhere; }
 .market-wallet .market-stats > div { gap: 1px; }
+.market-wallet .market-stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 10px; justify-content: space-between; }
 /* A narrow pane stacks both halves on the same left edge. */
 @container (max-width: 600px) {
   .market-balance.market-wallet { grid-template-columns: minmax(0, 1fr); }

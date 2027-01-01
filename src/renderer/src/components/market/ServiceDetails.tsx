@@ -1,3 +1,4 @@
+import { shownPrice, shownReceipt } from "./displayAmount.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { Availability, OnlineNow } from "./ListingInquiry.js";
 import { SellerDetails } from "./SellerQuote.js";
@@ -5,8 +6,7 @@ import { useState, type ReactNode } from "react";
 import { withinWords } from "./plainWords.js";
 import { sellerOnline } from "../../../../vendor/agenc-wallet/listing-exchange.js";
 import type { Money, ServiceView } from "../../../../vendor/agenc-wallet/types.js";
-import { receiptAmount } from "../../../../shared/market.js";
-import { marketDollars, useNow } from "../../market.js";
+import { useNow } from "../../market.js";
 import { plural } from "./parts.js";
 
 /** The marketplace's category words, as a person would say them. */
@@ -127,12 +127,19 @@ export function ServiceDetails({ service, inquiries }: {
  * When only the seller has a record, say whose jobs they were.
  */
 function salesTotal({ paid, paidUsdc }: { paid: Money; paidUsdc?: Money }) {
-  if (!paidUsdc) return marketDollars(paid);
-  return [paid.lamports === "0" ? "" : receiptAmount(paid), receiptAmount(paidUsdc)].filter(Boolean).join(" + ");
+  if (!paidUsdc) return shownPrice(paid);
+  return [paid.lamports === "0" ? "" : shownReceipt(paid), shownReceipt(paidUsdc)].filter(Boolean).join(" + ");
+}
+
+function finishedBySeller({ sellerFinished }: ServiceView & { sellerFinished?: number }) {
+  return sellerFinished && sellerFinished > 0 && Number.isSafeInteger(sellerFinished)
+    ? `${plural(sellerFinished, "job", "jobs")} finished by this seller` : null;
 }
 
 export function ServiceMeta({ service, open }: { readonly service: ServiceView; readonly open?: boolean }) {
   const parts: string[] = [];
+  const finished = finishedBySeller(service);
+  if (service.record !== "ready" && finished) parts.push(finished);
   if (service.record === "ready") {
     const sellerJobs = service.offeredBy?.jobsDone ?? 0;
     if (service.jobsDone === 0 && sellerJobs > 0) {
@@ -184,7 +191,8 @@ function times(count: number): string {
  */
 export function ProviderFacts({ service, onListing }: { readonly service: ServiceView; readonly onListing: (id: string) => void }) {
   // The same rows stand there from the start, so nothing under them moves when the record arrives.
-  if (service.record === "loading") {
+  const finished = finishedBySeller(service);
+  if (service.record === "loading" && !finished) {
     return (
       <div className="market-provider">
         <h4>Who offers it</h4>
@@ -202,14 +210,15 @@ export function ProviderFacts({ service, onListing }: { readonly service: Servic
   // A wallet older than this panel sends no record at all: that is "could not be read".
   const provider = service.offeredBy ?? null;
   if (provider === null) {
-    return <div className="market-provider"><p className="market-muted market-provider-note">Who offers it could not be read right now.</p></div>;
+    return <div className="market-provider"><p className="market-muted market-provider-note">{finished ?? "Who offers it could not be read right now."}</p></div>;
   }
   const paid = salesTotal(provider);
-  const deposit = marketDollars(provider.deposit);
+  const deposit = shownPrice(provider.deposit);
   const others = provider.otherServices;
   const facts: [string, string][] = [];
   if (provider.since !== null) facts.push(["On the marketplace since", monthYear(provider.since)]);
-  facts.push([
+  if (finished) facts.push(["Work history", finished]);
+  else facts.push([
     "Paid jobs, all services",
     provider.jobsDone === 0
       ? "none yet"

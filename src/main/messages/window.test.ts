@@ -14,7 +14,7 @@ vi.mock("../secureStorage.js",()=>({secureStorage:{
 }}));
 
 const mocks = vi.hoisted(() => ({
-  external: vi.fn(), report: vi.fn(),
+  external: vi.fn(), report: vi.fn(), saveDraft: vi.fn(),
   checkSeller: vi.fn(),
   copyContact: vi.fn(),
   information: vi.fn(),
@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   count: vi.fn(),
   resume: vi.fn(),
   account: vi.fn(),
+  asking: vi.fn(),
   cancelResume: vi.fn(),
   stayLocked: vi.fn(),
   pause: vi.fn(),
@@ -36,14 +37,14 @@ const mocks = vi.hoisted(() => ({
   construct: vi.fn(),
   create: vi.fn(),
   ipc: vi.fn(),
-  notice: vi.fn(),
+  notice: vi.fn(), dock: vi.fn(), history: vi.fn(), remove: vi.fn(),
   app: {} as EventEmitter,
   power: {} as EventEmitter,
 }));
 vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
   return {
-    app: mocks.app = Object.assign(new EventEmitter(), { isPackaged: false, getPath: () => "unused" }),
+    app: mocks.app = Object.assign(new EventEmitter(), { isPackaged: false, setBadgeCount:mocks.dock, getPath: () => "unused" }),
     powerMonitor: mocks.power = new EventEmitter(),
     shell: { openExternal: mocks.external },
     ipcMain: { handle: mocks.ipc },
@@ -52,6 +53,8 @@ vi.mock("electron", async () => {
     systemPreferences: { canPromptTouchID: mocks.canPrompt, promptTouchID: mocks.prompt },
     WebContentsView: class { constructor(options: unknown) { return mocks.create(options); } },
     Notification: class extends EventEmitter {
+      static getHistory = mocks.history;
+      static remove = mocks.remove;
       static isSupported() { return true; }
       constructor(options: unknown) { super(); mocks.notice(options, this); }
       show = vi.fn();
@@ -67,12 +70,14 @@ vi.mock("electron", async () => {
 vi.mock("./managed.js", () => ({
   ManagedInbox: class {
     reportDraft = mocks.report;
+    saveDraft = mocks.saveDraft;
     checkSeller = mocks.checkSeller;
     copyContact = mocks.copyContact;
     handle = mocks.handle;
     blockFromChat = mocks.blockFromChat;
     resume = mocks.resume;
     get openAccount() { return mocks.account(); }
+    get asking() { return mocks.asking(); }
     cancelResume = mocks.cancelResume;
     stayLocked = mocks.stayLocked;
     count = mocks.count;
@@ -116,6 +121,14 @@ function child() {
     focus: vi.fn(), close: vi.fn(), loadURL: async (url: string) => { frame.url = url; },
   });
   return { setBackgroundColor: vi.fn(), setBorderRadius: vi.fn(), setBounds: vi.fn(), webContents: wc };
+}
+const sender = { account:"peer", name:"River", chat:42 };
+function unread(n:number) {
+  mocks.account.mockReturnValue("me");
+  mocks.count.mockImplementation(async (_quiet, _totals, report) => {
+    report?.("me", [{ ...sender, unread:n }]);
+    return n;
+  });
 }
 function fixture(initial: number | null = 0, late = false, speech?: Parameters<typeof registerMessages>[2]) {
   vi.useFakeTimers();
@@ -284,7 +297,7 @@ it.each(["detach", "minimize", "hide"])(
     } else parent.emit(reason);
     expect(mocks.focused()).toBe(false);
     expect(await invoke(event, { action: "show" })).toEqual({ ...locked, covered: true });
-    mocks.count.mockResolvedValue(3);
+    unread(3);
     mocks.notify("changed");
     mocks.notify("changed");
     await tick();
@@ -387,11 +400,11 @@ it.each(["parent", "child"])("allows visible refreshes but requires %s focus for
   for (const action of ["read", "send", "reveal", "resume", "delete"])
     expect(await invoke(event, { action })).toMatchObject({ ok: false, unsent: true });
   expect(mocks.handle).toHaveBeenCalledExactlyOnceWith({ action: "show", chat: 1 });
-  mocks.count.mockResolvedValue(1);
+  unread(1);
   mocks.notify("changed");
   await tick();
   expect(wc.focus).not.toHaveBeenCalled();
-  expect(mocks.notice).toHaveBeenCalledOnce();
+  expect(mocks.notice).toHaveBeenCalledTimes(target === "parent" ? 1 : 0);
 });
 
 it.each(["detach", "hide", "minimize"])("holds a completed send during %s and returns it exactly once", async reason => {
@@ -511,18 +524,18 @@ it.each(["lock", "quit"])("ends an outstanding request on %s even before the hel
   expect(mocks.handle).toHaveBeenCalledOnce();
 });
 
-it("uses a generic rate-limited notification before first open and activates the minimized shell", async () => {
+it("uses a named rate-limited notification before first open and activates the minimized shell", async () => {
   const { parent, send } = fixture();
   await tick();
   parent.isMinimized.mockReturnValue(true);
   for (const n of [1, 2]) {
-    mocks.count.mockResolvedValue(n);
+    unread(n);
     mocks.notify("changed");
     await tick();
   }
   expect(mocks.notice).toHaveBeenCalledOnce();
   const [options, notice] = mocks.notice.mock.calls[0];
-  expect(options).toEqual({ title: "AgenC Messages", body: "New private message", silent: true });
+  expect(options).toMatchObject({ title: "River", body: "New message", silent: true });
   expect(notice.show).toHaveBeenCalledOnce();
   notice.emit("click");
   expect(parent.restore).toHaveBeenCalledOnce();
@@ -542,7 +555,7 @@ it("routes a click after shell closure to the next shell, without opening a priv
   current.mockReturnValue(null);
   const activate = vi.fn();
   mocks.app.on("activate", activate);
-  mocks.count.mockResolvedValue(1);
+  unread(1);
   mocks.notify("changed");
   await tick();
   mocks.notice.mock.calls[0][1].emit("click");
@@ -556,13 +569,90 @@ it("routes a click after shell closure to the next shell, without opening a priv
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
+it("delivers a click only to the private page even when it was already attached", async () => {
+  const { parent, attach, send } = fixture();
+  const {wc} = attach();
+  parent.isFocused.mockReturnValue(false);
+  await tick();
+  unread(1);
+  mocks.notify("changed");
+  await tick();
+  parent.isFocused.mockReturnValue(true);
+  mocks.notice.mock.calls[0][1].emit("click");
+  expect(wc.send).toHaveBeenCalledWith("messages:update",{owner:"me",account:"peer",chat:42});
+  expect(send.mock.calls.every(([key,...args]) => key === "agenc:messagesCount" ? typeof args[0] === "number" : !args.length)).toBe(true);
+  expect(mocks.handle).not.toHaveBeenCalled();
+  mocks.construct.mock.calls[0][0].report("signedOut");
+  expect(mocks.notice.mock.calls[0][1].close).toHaveBeenCalled();
+  expect(send).toHaveBeenLastCalledWith("agenc:messagesCount",0);
+});
+
+it("uses only Messages history and the Dock on macOS", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process,"platform")!;
+  Object.defineProperty(process,"platform",{value:"darwin"});
+  try {
+    mocks.history.mockResolvedValue([{groupId:"agenc-messages",id:"old"},{groupId:"elsewhere",id:"other"}]);
+    fixture();
+    unread(4);
+    await tick();
+    expect(mocks.remove).toHaveBeenCalledWith("old");
+    expect(mocks.remove).not.toHaveBeenCalledWith("other");
+    expect(mocks.dock).toHaveBeenLastCalledWith(4);
+    const id = mocks.notice.mock.calls[0][0].id;
+    expect(id).not.toContain("peer");
+    mocks.power.emit("suspend");
+    expect(mocks.remove).toHaveBeenCalledWith(id);
+    expect(mocks.dock).toHaveBeenLastCalledWith(0);
+  } finally { Object.defineProperty(process,"platform",platform); }
+});
+
+it("leaves the chat on the screen out of the number beside Messages, also behind another window, and never out of the Dock's", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process,"platform")!;
+  Object.defineProperty(process,"platform",{value:"darwin"});
+  try {
+    mocks.history.mockResolvedValue([]);
+    const { parent, show, attach, send } = fixture();
+    const { wc, event, frame } = attach();
+    const viewing = wc.ipc.handle.mock.calls.find(([key]) => key === "messages:viewing")![1];
+    const number = (n: number) => expect(send).toHaveBeenLastCalledWith("agenc:messagesCount", n);
+    parent.isFocused.mockReturnValue(false);
+    unread(2);
+    mocks.notify("changed");
+    await tick();
+    number(2);
+    for (const bad of [{ sender: {} }, { senderFrame: null }, { senderFrame: { ...frame } }]) viewing({ ...event, ...bad }, 42);
+    viewing(event, 7);
+    viewing(event, "42");
+    number(2);
+    viewing(event, 42);
+    number(0);
+    // Somebody who works in another window still hears of it from the system.
+    expect(mocks.dock).toHaveBeenLastCalledWith(2);
+    expect(mocks.notice).toHaveBeenCalledOnce();
+    expect(mocks.handle).not.toHaveBeenCalled();
+    // Another page of the app instead of Messages, and back.
+    parent.isFocused.mockReturnValue(true);
+    show(null);
+    number(2);
+    expect(show()).toBe(true);
+    number(0);
+    parent.emit("minimize");
+    mocks.app.emit("browser-window-focus");
+    number(2);
+    parent.emit("restore");
+    number(0);
+    viewing(event, null);
+    number(2);
+  } finally { Object.defineProperty(process,"platform",platform); }
+});
+
 it("suppresses alerts in the focused pane and still refreshes when a UI count was queued first", async () => {
   const { attach, send } = fixture();
   const { wc, event, invoke } = attach();
   await tick();
   wc.send.mockClear();
   await invoke(event, { action: "start" });
-  mocks.count.mockResolvedValue(1);
+  unread(1);
   mocks.notify("changed");
   await tick();
   expect(mocks.notice).not.toHaveBeenCalled();
@@ -622,7 +712,7 @@ it("pauses through overlapping sleep and screen lock, ignores stale counts and r
   expect(mocks.resume).toHaveBeenCalledOnce();
   expect(send).not.toHaveBeenCalledWith("agenc:messagesCount", 8);
   expect(await invoke(event, { action: "start" })).toEqual({ ...locked, covered: true });
-  mocks.count.mockResolvedValue(4);
+  unread(4);
   mocks.power.emit("unlock-screen");
   await tick();
   expect(mocks.resume).toHaveBeenCalledTimes(2);
@@ -636,7 +726,7 @@ it("rests from a quit that waits for a paid job until the app opens again, also 
   await tick();
   // Without the quit, this line would be read, counted and announced.
   parent.isFocused.mockReturnValue(false);
-  mocks.count.mockResolvedValue(4);
+  unread(4);
   mocks.notify("changed");
   await tick();
   expect(mocks.notice).toHaveBeenCalledOnce();
@@ -933,27 +1023,28 @@ it("keeps the switches independent, checks the shell and never publishes message
     const { parent, send, event } = fixture();
     await tick();
     const settings = mocks.ipc.mock.calls.find(([key]) => key === "agenc:messagesAlerts")![1];
-    const off = { notifications: false, badge: true };
-    const on = { notifications: true, badge: false };
+    const off = { notifications: false, badge: true, names:true, sound:false };
+    const on = { notifications: true, badge: false, names:false, sound:true };
     expect(settings({ ...event, senderFrame: { ...event.senderFrame } }, off)).toBeNull();
     expect(settings(event, { ...off, account: "test" })).toBeNull();
     parent.isFocused.mockReturnValue(false);
     expect(settings(event, off)).toBeNull();
     parent.isFocused.mockReturnValue(true);
-    expect(settings(event)).toEqual({ notifications: true, badge: true });
+    expect(settings(event)).toEqual({ ...off, notifications:true });
     expect(settings(event, off)).toEqual(off);
-    mocks.count.mockResolvedValue(1);
+    unread(1);
     mocks.notify("changed");
     await tick();
     expect(send).toHaveBeenLastCalledWith("agenc:messagesCount", 1);
     expect(mocks.notice).not.toHaveBeenCalled();
     expect(settings(event, on)).toEqual(on);
     expect(send).toHaveBeenLastCalledWith("agenc:messagesCount", 0);
-    mocks.count.mockResolvedValue(2);
+    unread(2);
     mocks.notify("changed");
     await tick();
     expect(send).toHaveBeenLastCalledWith("agenc:messagesCount", 0);
     expect(mocks.notice).toHaveBeenCalledOnce();
+    expect(mocks.notice.mock.calls[0][0]).toMatchObject({title:"AgenC Messages", body:"New message", silent:false});
     expect(settings(event, off)).toEqual(off);
     expect(mocks.notice.mock.calls[0][1].close).toHaveBeenCalledOnce();
     expect(send).toHaveBeenLastCalledWith("agenc:messagesCount", 2);
@@ -1059,8 +1150,8 @@ it("limits new request alerts to one a minute without slowing contact alerts", a
   fixture();
   await tick();
   const post = async (requests:number, contacts = 0) => {
-    mocks.count.mockImplementation(async (_quiet, pending) => {
-      pending?.(requests);
+    mocks.count.mockImplementation(async (_quiet, _totals, report) => {
+      report?.("me", [{account:"other",chat:3,request:true,unread:requests},{...sender,unread:contacts}]);
       return requests + contacts;
     });
     mocks.notify("changed");
@@ -1112,8 +1203,9 @@ it("still announces a contact when requests have filled the badge", async () => 
   const {send} = fixture();
   await tick();
   const post = async (total:number) => {
-    mocks.count.mockImplementation(async (_quiet, totals) => {
-      totals?.(1000,total);
+    mocks.count.mockImplementation(async (_quiet, _totals, report) => {
+      report?.("me", [{account:"other",chat:3,request:true,unread:1000},{...sender,unread:total-1000}]);
+      _totals?.(1000,total);
       return 999;
     });
     mocks.notify("changed");
@@ -1812,3 +1904,152 @@ it.each(["Lock", "Lock during old read", "sleep", "screen", "quit", "before-quit
       }
     } finally { f.clean(); }
   });
+
+it("attaches a covered first visit on focus with the newest bounds, unless the person left", () => {
+  const { parent, show } = fixture();
+  parent.isFocused.mockReturnValue(false);
+  show();
+  show(null, false);
+  parent.isFocused.mockReturnValue(true);
+  parent.emit("focus");
+  expect(mocks.create).not.toHaveBeenCalled();
+  parent.isFocused.mockReturnValue(false);
+  show();
+  show({ ...bounds, width: 800 }, false);
+  expect(mocks.create).not.toHaveBeenCalled();
+  parent.isFocused.mockReturnValue(true);
+  parent.emit("focus");
+  parent.emit("focus");
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(mocks.create.mock.results[0].value.setBounds).toHaveBeenLastCalledWith({ ...bounds, width: 800 });
+});
+
+it("returns the prepared report for copying without a mail app, unless locked", async () => {
+  const { invoke, event } = fixture().attach();
+  mocks.report.mockReturnValue("mailto:legal@agenc.ag?subject=Report&body=One%0D%0ATwo");
+  mocks.external.mockRejectedValueOnce(Error("no mail app"));
+  const request = { action:"report", chat:4 };
+  expect(await invoke(event, request)).toBe("Report\n\nOne\r\nTwo");
+  mocks.external.mockImplementationOnce(async () => { mocks.notify("lock"); });
+  expect(await invoke(event, request)).toBeUndefined();
+});
+
+it("takes the last letters from the private page alone, also when its window was just left", async () => {
+  const { attach, show } = fixture();
+  const { wc, invoke, event } = attach();
+  mocks.saveDraft.mockResolvedValue(true);
+  const edit = { action:"draft", owner:"me", account:"peer", chat:4, safety:"123", text:"" };
+  await expect(invoke({ ...event, senderFrame:{} }, edit)).rejects.toThrow();
+  expect(mocks.saveDraft).not.toHaveBeenCalled();
+  wc.isFocused.mockReturnValue(false);
+  expect(await invoke(event, edit)).toBe(true);
+  show(null, false);
+  expect(await invoke(event, edit)).toBe(true);
+  expect(mocks.saveDraft.mock.calls).toEqual([[edit], [edit]]);
+  expect(mocks.handle).not.toHaveBeenCalled();
+});
+
+it("holds an in-flight click across manual lock until the matching account opens", async () => {
+  const {attach, parent, send} = fixture();
+  unread(1);
+  await tick();
+  const {wc,invoke,event} = attach();
+  mocks.handle.mockResolvedValueOnce({ok:true,inbox:{state:"locked",mode:"saved"}});
+  await invoke(event,{action:"lock"});
+  wc.send.mockClear();
+  mocks.notice.mock.calls[0][1].emit("click");
+  expect(parent.focus).toHaveBeenCalled();
+  expect(send).toHaveBeenLastCalledWith("agenc:messagesActivate");
+  expect(wc.send).not.toHaveBeenCalled();
+  mocks.account.mockReturnValue("me");
+  await invoke(event,{action:"resume"});
+  expect(wc.send).toHaveBeenCalledWith("messages:update",{owner:"me",account:"peer",chat:42});
+  expect(mocks.handle.mock.calls.map(([r])=>r.action)).toEqual(["lock","resume"]);
+});
+
+it("keeps a cold contact out of the shell and hands only the latest to the private page", async () => {
+  const { openMessageContact } = await import("./window.js");
+  const { parent, current, show, send } = fixture(0,true);
+  const contact = "agenc:river:" + "A".repeat(43);
+  openMessageContact("agenc:prior:" + "s".repeat(43));
+  openMessageContact(contact);
+  mocks.app.emit("browser-window-created", {}, parent);
+  current.mockReturnValue(parent);
+  parent.webContents.emit("did-finish-load");
+  expect(send.mock.calls.filter(([name])=>name==="agenc:messagesActivate")).toEqual([["agenc:messagesActivate"]]);
+  expect(show()).toBe(true);
+  const wc = mocks.create.mock.results[0].value.webContents;
+  wc.emit("did-finish-load");
+  parent.emit("focus");
+  expect(wc.send.mock.calls.filter(([,v]:unknown[])=>v && typeof v==="object" && "contact" in v)).toEqual([
+    ["messages:update",{contact}],
+  ]);
+  expect(send.mock.calls.every(call => call.length === 1 || typeof call[1] === "number")).toBe(true);
+  expect(mocks.handle).not.toHaveBeenCalled();
+});
+
+it("limits focus to once per two seconds while replacing the pending contact", async () => {
+  const { openMessageContact } = await import("./window.js");
+  const { parent, attach } = fixture();
+  const { wc } = attach();
+  for (let i=0;i<100;i++) openMessageContact("agenc:river" + i + ":" + "A".repeat(43));
+  await tick(1999);
+  expect(parent.focus).toHaveBeenCalledOnce();
+  expect(wc.send).toHaveBeenCalledWith("messages:update",{contact:"agenc:river99:"+"A".repeat(43)});
+  expect(wc.send.mock.calls.filter(([,v])=>v?.contact).length).toBeLessThanOrEqual(2);
+  await tick(1);
+  openMessageContact(null);
+  expect(parent.focus).toHaveBeenCalledTimes(2);
+  expect(wc.send).toHaveBeenCalledWith("messages:update",{contact:null});
+  expect(mocks.information).not.toHaveBeenCalled();
+});
+
+it.each(["sleep","lock","accountChanged","quit","signedOut"])("retains a waiting contact only across sleep (%s)", async why => {
+  const { openMessageContact } = await import("./window.js");
+  const { parent, attach } = fixture();
+  const { wc, invoke, event } = attach();
+  parent.isFocused.mockReturnValue(false);
+  const contact = "agenc:river:"+"A".repeat(43);
+  openMessageContact(contact);
+  if (why === "sleep") { mocks.power.emit("suspend"); mocks.power.emit("resume"); }
+  if (why === "accountChanged") mocks.notify("accountChanged");
+  if (why === "signedOut") mocks.construct.mock.calls[0][0].report("signedOut");
+  if (why === "quit") { messagesQuit(true); messagesQuit(false); }
+  if (why === "lock") await invoke(event,{action:"lock"});
+  await tick();
+  parent.isFocused.mockReturnValue(true);
+  parent.emit("focus");
+  expect(wc.send.mock.calls.some(([,v])=>v?.contact===contact)).toBe(why === "sleep");
+});
+
+it("waits behind the native agent permission question without activating Messages", async () => {
+  const { openMessageContact } = await import("./window.js");
+  const { event, parent, send } = fixture();
+  const allow = mocks.ipc.mock.calls.find(([key])=>key==="agenc:messagesAgents")![1];
+  let answer!: (result: {response:number}) => void;
+  mocks.information.mockReturnValueOnce(new Promise(resolve=>{answer=resolve;}));
+  const asked = allow(event,true);
+  expect(mocks.information).toHaveBeenCalledOnce();
+  openMessageContact("agenc:river:"+"A".repeat(43));
+  await tick(500);
+  expect(parent.focus).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalledWith("agenc:messagesActivate");
+  answer({response:0});
+  await asked;
+  await tick(500);
+  expect(send).toHaveBeenCalledWith("agenc:messagesActivate");
+});
+
+it("delivers a cold link when the private page loads during a native question", async () => {
+  const { openMessageContact } = await import("./window.js");
+  const { attach } = fixture();
+  const contact = "agenc:river:"+"A".repeat(43);
+  openMessageContact(contact);
+  mocks.asking.mockReturnValue(true);
+  const {wc} = attach();
+  await tick();
+  expect(wc.send).not.toHaveBeenCalledWith("messages:update",{contact});
+  mocks.asking.mockReturnValue(false);
+  await tick();
+  expect(wc.send).toHaveBeenCalledWith("messages:update",{contact});
+});

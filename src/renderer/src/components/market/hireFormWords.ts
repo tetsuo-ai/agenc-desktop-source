@@ -6,9 +6,9 @@
  * never chosen for them; the form asks which agent hires.
  */
 
+import { shownExact } from "./displayAmount.js";
 import type { AgentView } from "../../../../vendor/agenc-wallet/types.js";
 import { marketDollars } from "../../market.js";
-import { exactAmount } from "../../../../vendor/agenc-wallet/format.js";
 import { hireMovesNow } from "./parts.js";
 export { hireMovesNow };
 
@@ -26,7 +26,7 @@ export function hirePayerOptions(payers: readonly Pick<AgentView, "id" | "name">
 export function hireButtonLabel(quote: Parameters<typeof hireMovesNow>[0] | undefined, busy: boolean): string {
   if (busy) return "Hiring…";
   if (quote === undefined) return "Hire";
-  if (quote.price.mint) return `Hire for ${exactAmount(quote.price)} + ${exactAmount(hireMovesNow(quote))}`;
+  if (quote.price.mint) return `Hire for ${shownExact(quote.price)} + ${shownExact(hireMovesNow(quote))}`;
   const moves = hireMovesNow(quote);
   const words = marketDollars(moves);
   if (words !== null) return `Hire for ${words} in all`;
@@ -41,7 +41,7 @@ export function hireButtonLabel(quote: Parameters<typeof hireMovesNow>[0] | unde
 export function postButtonLabel(quote: Parameters<typeof hireMovesNow>[0] | undefined, busy: boolean): string {
   if (busy) return "Posting…";
   if (quote === undefined) return "Post";
-  if (quote.price.mint) return `Post for ${exactAmount(quote.price)} + ${exactAmount(hireMovesNow(quote))}`;
+  if (quote.price.mint) return `Post for ${shownExact(quote.price)} + ${shownExact(hireMovesNow(quote))}`;
   const words = marketDollars(hireMovesNow(quote));
   if (words !== null) return `Post for ${words} in all`;
   const reward = marketDollars(quote.price);

@@ -50,7 +50,9 @@ export function SingleFile({ jobId, hash, file, review, canSave = true }: {
     <MarketStatus text={saved} />
     <ActionError error={save.error} detail={save.detail} />
     {review?.key && <>
-      {!review.checked && <p role="status">{CHECK_FILE}</p>}
+      {!review.checked && <p role="status">{CHECK_FILE} {!saved
+        ? "Choose Save first. Check the saved file, then tick the box to enable payment."
+        : "Tick the box after checking the saved file to enable payment."}</p>}
       <label>
         <input type="checkbox" checked={review.checked} disabled={!saved || save.busy}
           onChange={event => review.check(event.target.checked)} />{" "}

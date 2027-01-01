@@ -3,7 +3,7 @@
  * session list can ask about it without loading anything else.
  */
 
-import { join, sep } from "node:path";
+import { join, sep, win32 } from "node:path";
 
 /** The folder that holds one room per earning agent. */
 export function marketJobRoomsDir(userDataPath: string): string {
@@ -19,7 +19,12 @@ export function marketJobRoomsDir(userDataPath: string): string {
 export const JOB_PROJECT_PREFIX = "/tmp/agenc-market-job-";
 
 /** True for a folder a paid job runs in. Its runs are the wallet's work, not chats. */
-export function isMarketJobRoom(folder: string, userDataPath: string): boolean {
+export function isMarketJobRoom(folder: string, userDataPath: string, platform = process.platform): boolean {
+  if (platform === "win32") {
+    const rooms = win32.join(userDataPath, "market-jobs");
+    const rel = win32.relative(win32.toNamespacedPath(rooms), win32.toNamespacedPath(folder));
+    if (!win32.isAbsolute(rel) && rel !== ".." && !rel.startsWith("..\\")) return true;
+  }
   const rooms = marketJobRoomsDir(userDataPath);
   return (
     folder === rooms ||

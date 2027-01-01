@@ -8,6 +8,7 @@ import { postedAfterRefresh, purchaseJournal, purchaseOutcome } from "./purchase
 import { READ_GAP_MS, rereadMs } from "./readPace.js";
 import { ApprovalText } from "../approvalText.js";
 import { approvalButton, JobQuoteDetails, useAction, focusOnLoss } from "./parts.js";
+import { DecisionButtons } from "./Terms.js";
 
 type Outcome = MethodResult<"approvals.outcome">;
 
@@ -163,11 +164,11 @@ export function PurchaseRecovery({ id, scope, shown, finish, keep, check, onAnsw
         <p>{action.busy ? "Waiting for Market." : "The connection failed. Nothing was paid."}</p>
         {expired ? <p role="alert">The quote expired. Decline it and get a new price.</p> :
           !q.terms && <p>The quote is incomplete. Decline it and get a new price.</p>}
-        <div className="market-actions">
+        <DecisionButtons by={q.service ? "hiring" : "posting"}>
           {!expired && q.terms && <button ref={toTitle} className="market-button market-button-primary market-purchase-decision"
             {...(payment ?? { children: "Cost unavailable" })} disabled={action.busy || !payment} onClick={() => decide(true)} />}
           <button ref={toTitle} className="market-button" disabled={action.busy} onClick={() => decide(false)}>Decline</button>
-        </div>
+        </DecisionButtons>
       </> : !refusal && <p>It is not known yet whether this went through. Look into Notifications and Jobs before you order it again.</p>}
     </>}
     <p className={approved ? undefined : "market-sr"} role="status">

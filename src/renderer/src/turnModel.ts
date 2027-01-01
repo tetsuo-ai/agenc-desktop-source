@@ -918,7 +918,7 @@ export interface BuildOptions {
 }
 
 function absolute(path: string, cwd: string | undefined): string {
-  if (path.startsWith("/") || path.startsWith("~/") || cwd === undefined || cwd.length === 0) return path;
+  if (/^(?:\\\\\?\\)?[a-z]:[\\/]/i.test(path) || path.startsWith("/") || path.startsWith("~/") || cwd === undefined || cwd.length === 0) return path;
   return `${cwd.replace(/\/+$/, "")}/${path.replace(/^\.\//, "")}`;
 }
 

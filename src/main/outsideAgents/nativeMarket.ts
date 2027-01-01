@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { SessionMcpServerConfig } from "../../vendor/agenc-sdk/protocol.js";
@@ -28,14 +28,16 @@ export function nativeMarketConfig(
       .update(JSON.stringify([session, project]))
       .digest("hex");
   sessions.get(id)?.();
+  // Only an ordinary child of the private Desktop profile inherits its ACL.
+  const folder = join(directory, "native-market");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (!lstatSync(folder).isDirectory()) throw new Error("The Market connection folder is unavailable.");
   const binding = server.marketOnlyBinding({
     label: "AgenC chat",
     nativeSession: id,
     nativeChat: session,
     market: { agentConnection: () => host.agentConnection(project) },
   });
-  const folder = join(directory, "native-market");
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
   const file = join(folder, randomUUID() + ".json");
   try {
     writeFileSync(
@@ -49,7 +51,8 @@ export function nativeMarketConfig(
   }
   sessions.set(id, () => {
     binding.revoke();
-    rmSync(file, { force: true });
+    // A sharing violation must not leave the other chats authorized.
+    try { rmSync(file, { force: true }); } catch { /* Already revoked. */ }
   });
   return {
     name: "agenc-market",

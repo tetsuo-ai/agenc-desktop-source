@@ -78,6 +78,8 @@ export class Conversations implements ConversationControls {
   // Share this message has only this pin and never creates a grant.
   readonly pendingShares = new Map<string, MessageIdentity>();
   readonly running = new Map<string, Operation>();
+  // Only the owner's Stop button sets this. A block, pause or lock has its own outcome.
+  readonly stoppedByOwner = new Set<string>();
   private nextStopId = 0;
   private readonly paused = new Map<string, ConversationState>();
   // Keep the most recent source for the native disclosure only.
@@ -222,6 +224,7 @@ export class Conversations implements ConversationControls {
 
   close(id: string) {
     this.revoke(id);
+    this.stoppedByOwner.delete(id);
     this.shared.delete(id);
     this.lastReply.delete(id);
   }
@@ -270,7 +273,13 @@ export class Conversations implements ConversationControls {
     }
     for (const [id, grant] of this.grants) {
       if (grant.pin.peer === account &&
-          (stopId === undefined || (grant.pin.chat === chat && grant.stopId === stopId))) this.revoke(id);
+          (stopId === undefined || (grant.pin.chat === chat && grant.stopId === stopId))) {
+        // An idle grant can also end between turns. With no live call or
+        // turn, a later request still needs a fresh review by the person.
+        if (stopId !== undefined && (this.running.has(id) || this.policy?.turn?.(id, grant.agent)))
+          this.stoppedByOwner.add(id);
+        this.revoke(id);
+      }
     }
     for (const [id, state] of this.paused) {
       if (state.account === account &&

@@ -1,23 +1,23 @@
+import { shownAmounts, shownExact, shownReceipt } from "./displayAmount.js";
 import { followOperation } from "../../marketSubmissions.js";
 import { focusOnLoss } from "./marketFocus.js";
 import { useEffect, useRef, useState } from "react";
 import type { EarnFundingQuote, Money } from "../../../../vendor/agenc-wallet/types.js";
 import type { SellerOfferInput } from "../../../../vendor/agenc-wallet/protocol.js";
 import type { SellerTerms, SellerProceeds } from "../../../../vendor/agenc-wallet/seller-terms.js";
-import { exactAmount, formatUsd } from "../../../../vendor/agenc-wallet/format.js";
-import { minimumPayText, receiptAmount, usdcMissingNote, usdcSellerFigures } from "../../../../shared/market.js";
+import { formatUsd } from "../../../../vendor/agenc-wallet/format.js";
+import { minimumPayText, usdcMissingNote, usdcSellerFigures } from "../../../../shared/market.js";
 import { marketCall, marketDollars, MarketError, setEarning } from "../../market.js";
 import { atPriceRate, capabilityWords } from "./sellerAmounts.js";
 import { centsOf, centsText, sellerLines } from "./chatCardWords.js";
 import { Dollars, dollarsOnly, SolDetails } from "./DollarsFirst.js";
 import { durationWords } from "./plainWords.js";
+import { DecisionButtons } from "./Terms.js";
 import "./chat-cards.css";
 
 export function exactMoney(money: Money): string {
-  if (money.mint) return receiptAmount(money);
-  const digits = money.lamports.padStart(10, "0");
-  const fraction = digits.slice(-9).replace(/0+$/, "");
-  const native = digits.slice(0, -9) + (fraction ? "." + fraction : "") + " SOL";
+  if (money.mint) return shownReceipt(money);
+  const native = shownExact(money);
   return money.usdCents === null ? native : (marketDollars(money) ?? formatUsd(money.usdCents)) + " (" + native + ")";
 }
 
@@ -91,7 +91,7 @@ export function SellerDetails({
         </div>
       )}
       {terms.childPolicy && <div><dt>Permitted suppliers</dt><dd>{terms.childPolicy.allowedListings.join(", ")}.
-        Total limit {price.mint ? exactAmount({ lamports: terms.childPolicy.maxDebitLamports, usdCents: null })
+        Total limit {price.mint ? shownExact({ lamports: terms.childPolicy.maxDebitLamports, usdCents: null })
           : dollarsOnly(atPriceRate(terms.childPolicy.maxDebitLamports, price))}. Keep {durationWords(terms.childPolicy.returnBeforeSecs)} for delivery.</dd></div>}
       {terms.operator && (
         <div>
@@ -173,11 +173,11 @@ export function FundingFigures({ quote }: { quote: EarnFundingQuote }) {
   return (
     <>
     {details?.usdcDeposits && <p>
-      Claim deposits need {receiptAmount(details.usdcDeposits)}. The agent has {details.usdcAvailable ? receiptAmount(details.usdcAvailable) : "an unverified balance"}.
+      Claim deposits need {shownReceipt(details.usdcDeposits)}. The agent has {details.usdcAvailable ? shownReceipt(details.usdcAvailable) : "an unverified balance"}.
       {tokenSetup?.deposit ? "" : details.usdcAvailable && BigInt(details.usdcAvailable.lamports) < BigInt(details.usdcDeposits.lamports) &&
         " Add USDC to the agent before it takes jobs."} Keep a little SOL for fees and rent.
     </p>}
-    {missing !== null && <p className="market-warn market-seller-details">{missing}</p>}
+    {missing !== null && <p className="market-warn market-seller-details">{shownAmounts(missing)}</p>}
     {terms && <dl className="market-costs market-seller-details">
       {quote.serviceAdmission && <>
         <div><dt>Serve hires for this listing</dt><dd>Verified hires. Open tasks follow your separate work choice.</dd></div>
@@ -194,10 +194,10 @@ export function FundingFigures({ quote }: { quote: EarnFundingQuote }) {
     </dl>}
     {tokenSetup ? (
       <dl className="market-costs" data-market-exact-amount="">
-        {tokenSetup.deposit && <div><dt>{tokenSetup.deposit.label}</dt><dd>{tokenSetup.deposit.amount}</dd></div>}
-        {tokenSetup.lines.slice(2).map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}
-        {tokenSetup.accountRent && <div><dt>{tokenSetup.accountRent.label}</dt><dd>{tokenSetup.accountRent.amount}</dd></div>}
-        <div className="strong"><dt>From your main balance</dt><dd>{tokenSetup.moves}</dd></div>
+        {tokenSetup.deposit && <div><dt>{tokenSetup.deposit.label}</dt><dd>{shownAmounts(tokenSetup.deposit.amount)}</dd></div>}
+        {tokenSetup.lines.slice(2).map(row => <div key={row.label}><dt>{row.label}</dt><dd>{shownAmounts(row.amount)}</dd></div>)}
+        {tokenSetup.accountRent && <div><dt>{tokenSetup.accountRent.label}</dt><dd>{shownAmounts(tokenSetup.accountRent.amount)}</dd></div>}
+        <div className="strong"><dt>From your main balance</dt><dd>{shownAmounts(tokenSetup.moves)}</dd></div>
       </dl>
     ) : total !== null && <p className="chat-market-total">{total > 0 ? `Moves ${centsText(total)} from your main balance` : "Moves nothing from your main balance"}</p>}
     {lines.length > 0 && (
@@ -361,7 +361,9 @@ export function SellerReviewCard({
       )}
       {quote.offerPrice?.mint && !quote.sellerFunding?.usdcDeposits && <p>Keep a little SOL with the agent for fees and rent. Send USDC to the agent for claim deposits.</p>}
       <FundingFigures quote={quote} />
-      {quote.requiresApproval && <p>This transfer exceeds the agent's remaining daily allowance.</p>}
+      {quote.requiresApproval && <p>{agentName} can spend <Dollars amount={quote.dailyRemaining} /> more today without asking. {short
+        ? "This transfer needs your approval after you refresh the quote."
+        : "Approve this transfer once or cancel. The daily limit stays the same."}</p>}
       {short && (
         <p className="market-warn market-seller-details">
           Add <Dollars amount={short} /> to your main balance, then refresh this quote.
@@ -369,7 +371,7 @@ export function SellerReviewCard({
       )}
       <p>Quote expires at {new Date(quote.expiresAt).toLocaleTimeString()}.</p>
       <p className={flow.message ? undefined : "market-sr"} role="status">{flow.message}</p>
-      <div className="market-actions">
+      <DecisionButtons by={short ? undefined : "approving"}>
         <button
           type="button"
           className="market-button market-button-primary"
@@ -386,7 +388,7 @@ export function SellerReviewCard({
         <button type="button" className="market-button" ref={focusOnLoss(card, origin)} disabled={disabled} onClick={flow.cancel}>
           Cancel
         </button>
-      </div>
+      </DecisionButtons>
     </section>
   );
 }

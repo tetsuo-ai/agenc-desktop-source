@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 // state function is synchronous and has no access to any login. Guarded at its source, since it lives in the boot closure.
 it("paidAgentState never touches a host login", () => {
   const source = readFileSync(join(__dirname, "marketBoot.ts"), "utf8");
-  const start = source.indexOf("    paidAgentState: () => {");
+  const start = source.search(/^ {4}paidAgentState: .*\(\) => \{$/m);
   const end = source.indexOf("    setPaidAgent: ", start);
   expect(start).toBeGreaterThan(0);
   const body = source.slice(start, end);

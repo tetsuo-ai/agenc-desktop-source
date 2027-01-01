@@ -1,9 +1,8 @@
 // Contest views in dollars and words (rt12-a 3): who an address is, and an
 // amount in dollars, in the open. Every address and exact figure stays behind
 // Details.
+import { shownPrice, shownSol } from "./displayAmount.js";
 import type { Money } from "../../../../vendor/agenc-wallet/types.js";
-import { formatSol } from "../../../../vendor/agenc-wallet/format.js";
-import { marketDollars } from "../../market.js";
 
 /** The person's own wallets by address: the main balance and each agent's own money. */
 export type WalletNames = ReadonlyMap<string, string>;
@@ -31,13 +30,13 @@ export function entrantWords(entry: { readonly worker: string; readonly recipien
 
 /** An amount in the open: dollars, or SOL when there is no rate. Never lamports. */
 export function contestDollars(value: Money): string {
-  return marketDollars(value) ?? formatSol(value.lamports);
+  return shownPrice(value) ?? shownSol(value.lamports);
 }
 
 /** The exact figure, for Details. */
 export function contestExact(value: Money): string {
-  const dollars = marketDollars(value);
-  return `${dollars === null ? "" : dollars + ", "}${formatSol(value.lamports)} (${value.lamports} lamports)`;
+  const dollars = shownPrice(value);
+  return `${dollars === null ? "" : dollars + ", "}${shownSol(value.lamports)} (${value.lamports} lamports)`;
 }
 
 /** Capitalized first letter, for a name that starts a sentence. */

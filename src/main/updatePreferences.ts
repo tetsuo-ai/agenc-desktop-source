@@ -5,7 +5,8 @@
  * any window has loaded. Anything missing or unreadable means the default,
  * which is to check.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { replaceFile } from "./replaceFile.js";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 export interface UpdatePreferences {
@@ -28,9 +29,9 @@ export async function readUpdatePreferences(file: string): Promise<UpdatePrefere
 }
 
 /** Replaces the file atomically so a crash never leaves half a preference. */
-export async function writeUpdatePreferences(file: string, preferences: UpdatePreferences): Promise<void> {
+export async function writeUpdatePreferences(file: string, preferences: UpdatePreferences, platform = process.platform): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify({ automaticChecks: preferences.automaticChecks })}\n`, { mode: 0o600 });
-  await rename(temporary, file);
+  await replaceFile(temporary, file, platform);
 }

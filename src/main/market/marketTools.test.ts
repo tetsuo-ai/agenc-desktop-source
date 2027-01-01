@@ -20,7 +20,7 @@ import {
   MARKET_BALANCE_TOOL,
   MARKET_OFFER_TOOL,
   MARKET_ONLY_WALLET,
-  MARKET_TOOL_INSTRUCTIONS,
+  MARKET_TOOL_INSTRUCTIONS, marketInstructions,
   MARKET_TOOL_NAMES,
   MARKET_TOOL_POINTER,
   callIdentity,
@@ -76,7 +76,7 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-async function session(host: MarketToolHost, options: { readonly guidanceInDescriptions?: boolean; readonly bindingValid?: () => boolean; readonly sessionId?: string; readonly chatSession?: string; readonly sellerNames?: typeof sellerNames } = {}) {
+async function session(host: MarketToolHost, options: { readonly nativeChat?: string; readonly platform?: NodeJS.Platform; readonly guidanceInDescriptions?: boolean; readonly bindingValid?: () => boolean; readonly sessionId?: string; readonly chatSession?: string; readonly sellerNames?: typeof sellerNames } = {}) {
   const server = new McpServer({ name: "agenc-desktop-control", version: "1.0.0" });
   installDesktopSchemaBoundary(server);
   registerMarketTools(server, host, null, options);
@@ -1231,6 +1231,29 @@ describe("busy Solana connection during a chat purchase", () => {
     _meta: { "agenccode/toolUseId": "hire" } };
   const post = { name: "market_post", arguments: { request: "A haiku.", reward_usd: 2 },
     _meta: { "agenccode/toolUseId": "post" } };
+  it.each([hire, post])("keeps the Windows $name approval with the chat across a retry", async tool => {
+    const wallet = keyedWallet({ needsApproval: true });
+    const nativeChat = "desktop-" + tool.name;
+    const client = await session({ ...walletWith(wallet.call), calls: new MarketCallBook(null), oneJobPerKey: () => true },
+      { platform: "win32", sessionId: "native-binding", nativeChat });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(textOf(await client.callTool(tool))).toMatchObject({ ok: true, job: { status: "needs_approval" } });
+      expect(chatCards.sessionOf("ok_job_1")).toBe(nativeChat);
+    }
+    expect(wallet.jobCount()).toBe(1);
+  });
+
+  it("keeps Windows buying, review and public search without seller tools", async () => {
+    for (const platform of ["linux", "darwin", "win32"] as const) {
+      const client = await session(walletWith(async () => ({})), { platform });
+      if (platform === "win32") expect(marketInstructions(platform)).not.toMatch(/market_offer|market_work/);
+      else expect(marketInstructions(platform)).toBe(MARKET_TOOL_INSTRUCTIONS);
+      const names = (await client.listTools()).tools.map(tool => tool.name);
+      expect(names).toEqual(expect.arrayContaining(["market_find", "market_open_tasks", "market_hire", "market_post", "market_review"]));
+      for (const tool of ["market_work", "market_offer"]) expect(names.includes(tool)).toBe(platform !== "win32");
+    }
+  });
+
   const key = (id: string) => callKey("mainnet", "agent_1", "busy:" + id);
   const busy = (retryAt?: number) => new WalletClientError("NETWORK", "Market could not reach the network.", undefined, retryAt);
   const options = { sessionId: "busy" };

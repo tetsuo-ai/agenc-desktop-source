@@ -13,11 +13,12 @@ import { dialog, type BrowserWindow } from "electron";
 import type { DesktopControl } from "../desktopControl.js";
 import type { ManagedInbox } from "./managed.js";
 import { Conversations, contactTitle, idlePaused, remaining, type CoreConfirmation, type MessageGrantPolicy } from "./conversations.js";
-import { agentsOff, signedOutResult, validContact, receiveResult, whileAwayPage, agentText, peerLines, shared, personalData, sameIdentity, untilStopped, type MessageAccess, type MessageResult,
+import { agentsOff, ownerStopped, signedOutResult, validContact, receiveResult, whileAwayPage, agentText, peerLines, shared, personalData, sameIdentity, untilStopped, type MessageAccess, type MessageResult,
   type MessageReview, type MessageToolHost } from "./agentTools.js";
 
 export type { MessageGrantPolicy } from "./conversations.js";
 export type MessageReviewHost = MessageToolHost & {
+  asking(): boolean;
   disable(): void;
   starting(sessionId: string, owner?: boolean): void;
   close(sessionId: string): void;
@@ -73,6 +74,7 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
     const { sessionId: id, agent } = caller;
     const core = agent === "core";
     if (caller.routineRun || caller.subagent || !caller.valid() || caller.signal.aborted) return declined;
+    if (conversations.stoppedByOwner.has(id)) return { status: "declined", reason: ownerStopped };
     if (host.signedOut) return signedOutResult(proposal);
     if (core && policy?.handingOver?.(id)) return handingOver;
     // A one-time approval for another peer must not bypass an active
@@ -475,6 +477,10 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
     };
     try {
       const answer = await run().catch(() => declined);
+      if (conversations.stoppedByOwner.has(id)) {
+        if (answer.status === "submitted" || answer.status === "unconfirmed") return { status: answer.status };
+        return { status: "declined", reason: ownerStopped };
+      }
       if (host.signedOut && answer.status === "declined") return signedOutResult(proposal);
       const result = timeout ?? answer;
       // The grant or one-turn preview follows this contact across tool connections.
@@ -519,8 +525,13 @@ export function messageReviewHost(getShell: () => BrowserWindow | null, control:
 
   return Object.assign(invoke, {
     enabled,
+    asking: () => pending,
     disable: () => { void conversations.lock(); },
-    starting: (id: string, owner?: boolean) => { conversations.previews.delete(id); conversations.starting?.(id, owner); },
+    starting: (id: string, owner?: boolean) => {
+      if (owner) conversations.stoppedByOwner.delete(id);
+      conversations.previews.delete(id);
+      conversations.starting?.(id, owner);
+    },
     close: (id: string) => { refused.delete(id); conversations.close(id); },
     stop: (id: string) => conversations.revoke(id),
     active: (id: string, agent: string) => enabled() && conversations.active(id, agent),

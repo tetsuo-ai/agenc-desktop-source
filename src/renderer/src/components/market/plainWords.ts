@@ -1,9 +1,8 @@
 // Plain words for figures the wallet gives in raw units: lengths of time in
 // seconds, the parties of a transfer by address, a capability mask.
+import { shownAmounts, shownReceipt, shownPrice } from "./displayAmount.js";
 import type { Money, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
-import { receiptAmount } from "../../../../shared/market.js";
 import { usdcWork } from "../../../../shared/usdcWork.js";
-import { marketDollars } from "../../market.js";
 import { capabilityWords } from "./sellerAmounts.js";
 
 const UNITS: ReadonlyArray<readonly [number, string]> = [[86_400, "day"], [3_600, "hour"], [60, "minute"]];
@@ -70,7 +69,7 @@ export function requiredAbilityWords(mask: string): string {
 /** The approve button's words, with the cost of the stars chosen with it when they are quoted. */
 export function approveAndPayLabel(price: string | null, stars: { maximumDebit?: Money } | null): string {
   if (price === null) return "Approve and pay";
-  const starsCost = stars?.maximumDebit ? marketDollars(stars.maximumDebit) : null;
+  const starsCost = stars?.maximumDebit ? shownPrice(stars.maximumDebit) : null;
   return starsCost === null ? `Approve and pay ${price}` : `Approve and pay ${price} plus ${starsCost} for the stars`;
 }
 
@@ -81,8 +80,8 @@ export function limitWords(amount: string): string {
 
 /** Why a worker's job button is off when the job needs more of the daily amount than is left. */
 export function dailyAmountShortWords(name: string, need: Money, left: Money): string {
-  const needs = marketDollars(need);
-  const remaining = marketDollars(left);
+  const needs = shownPrice(need);
+  const remaining = shownPrice(left);
   const amounts = needs === null || remaining === null
     ? `This needs more of ${name}'s daily amount than is left today. The amount is unavailable.`
     : `This needs ${needs} of ${name}'s daily amount and ${remaining} is left today.`;
@@ -91,7 +90,7 @@ export function dailyAmountShortWords(name: string, need: Money, left: Money): s
 
 /** A worker action's button names what it takes from the agent's daily amount, when that is known. */
 export function workButtonLabel(label: string, charge: Money, words = " for"): string {
-  const dollars = BigInt(charge.lamports) > 0n ? marketDollars(charge) : null;
+  const dollars = BigInt(charge.lamports) > 0n ? shownPrice(charge) : null;
   return dollars === null ? label : `${label}${words} ${dollars}`;
 }
 
@@ -110,18 +109,18 @@ export function workApprovalLabel(label: string, quote: WorkerQuote): string {
 export function workPayment(label: string, quote: WorkerQuote, name?: string, retry = false) {
   const verb = retry ? "Retry" : workApprovalLabel(label, quote);
   const payer = (name?.trim() || quote.agentId) + "'s own money";
-  const exact = receiptAmount(quote.charge);
+  const exact = shownReceipt(quote.charge);
   const token = usdcWork(quote);
-  const words = token || retry || marketDollars(quote.charge) === null
-    ? `${verb}${retry ? " for" : costWords(quote)} ${token?.moves ?? exact} from ${payer}` : verb;
+  const words = token || retry || shownPrice(quote.charge) === null
+    ? `${verb}${retry ? " for" : costWords(quote)} ${token ? shownAmounts(token.moves) : exact} from ${payer}` : verb;
   const full = words === verb ? `${words} from ${payer} (${exact})` : words;
   return { children: words, title: full, "aria-label": full, "data-market-exact-amount": token ? "" : undefined };
 }
 
 /** Above today's amount the person's yes to this exact quote covers it, for this job only (as a hire's does). */
 export function dailyAmountYesWords(name: string, need: Money, left: Money): string {
-  const needs = marketDollars(need);
-  const remaining = marketDollars(left);
+  const needs = shownPrice(need);
+  const remaining = shownPrice(left);
   const amounts = needs === null || remaining === null
     ? `This needs more of ${name}'s daily amount than is left today.`
     : `This needs ${needs} of ${name}'s daily amount and ${remaining} is left today.`;

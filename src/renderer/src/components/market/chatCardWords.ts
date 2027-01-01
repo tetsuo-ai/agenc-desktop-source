@@ -7,6 +7,7 @@
  * Display only: the card still answers with the same quote id and checks.
  */
 
+import { shownAmounts, shownPrice } from "./displayAmount.js";
 import type { ApprovalView, EarnFundingQuote, Money } from "../../../../vendor/agenc-wallet/types.js";
 import { formatUsd } from "../../../../vendor/agenc-wallet/format.js";
 import { hasNamedFiles } from "./MissingDeliveryFiles.js";
@@ -14,7 +15,6 @@ import { approvalPayerName, operatorShare, usdcSellerFigures, type MarketOfferAs
 import { durationWords, whenWords } from "./plainWords.js";
 import { centsAddingUp, evenedTexts } from "./centsAddUp.js";
 import { approvalSplit, contestRegistration, type SplitLine } from "./approvalSplit.js";
-import { marketDollars } from "../../market.js";
 import { exactSol } from "./DollarsFirst.js";
 
 /** At most this many plain lines under the total. */
@@ -208,10 +208,10 @@ export function shortOfferCard(ask: MarketOfferAsk): ShortCard {
   const totalMoney = quote?.totalFromMain;
   const totalCents = totalMoney !== undefined ? centsOf(totalMoney) : ask.funding?.fromMainCents ?? null;
   const tokenSetup = quote && usdcSellerFigures(quote);
-  const total = tokenSetup ? `Moves ${tokenSetup.moves} from your main balance` : totalCents === null ? (ask.charged && ask.cost !== null ? `Costs ${centsText(ask.cost)}, not returned` : null)
+  const total = tokenSetup ? `Moves ${shownAmounts(tokenSetup.moves)} from your main balance` : totalCents === null ? (ask.charged && ask.cost !== null ? `Costs ${centsText(ask.cost)}, not returned` : null)
     : totalCents > 0 ? `Moves ${centsText(totalCents)} from your main balance` : "Moves nothing from your main balance";
   const seller = quote?.sellerFunding;
-  const lines: ShortLine[] = tokenSetup ? tokenSetup.lines : seller && quote ? sellerLines(quote) : quote ? [
+  const lines: ShortLine[] = tokenSetup ? tokenSetup.lines.map(row => ({ ...row, amount: shownAmounts(row.amount) })) : seller && quote ? sellerLines(quote) : quote ? [
     line("Fees, not returned", sum([quote.listings, quote.checks, quote.transferFee])),
     line("Kept for taking jobs", sum([quote.registration, quote.workingReserve, quote.networkReserve])),
   ].filter(present) : ask.funding ? [
@@ -232,7 +232,7 @@ export function shortOfferCard(ask: MarketOfferAsk): ShortCard {
   if (quote?.proceeds?.marketFee) details.push({ label: "Marketplace fee per hire, estimated", value: detailMoneyText(quote.proceeds.marketFee) });
   if (quote) details.push(...quoteDetailRows(quote));
   return { priceLabel: "Price per hire", price, delivery, total, details,
-    lines: [...(share ? [{ label: share.label, amount: share.amount }] : []), ...lines.slice(0, MOST_SHORT_LINES)] };
+    lines: [...(share ? [{ label: share.label, amount: shownAmounts(share.amount) }] : []), ...lines.slice(0, MOST_SHORT_LINES)] };
 }
 
 /** Required-file checks apply in the wallet. Timeout payouts also exist on-chain. */
@@ -278,7 +278,7 @@ export function shortApprovalCard(given: ApprovalView, movesNow?: Money): ShortC
     ? `by ${whenWords(approval.terms.deadline * 1000)}`
     : typeof deliverySecs === "number" && deliverySecs > 0 ? durationWords(deliverySecs) : null;
   const totalMoney = movesNow ?? approval.total ?? (approval.price.mint ? approval.deposits : sum([approval.price, approval.deposits]));
-  const totalText = marketDollars(totalMoney);
+  const totalText = shownPrice(totalMoney);
   const fromMain = nonZero(approval.fromMain);
   const from = approvalPayerName(given);
   const payment = approval.price.mint

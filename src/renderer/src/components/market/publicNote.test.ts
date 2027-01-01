@@ -77,3 +77,77 @@ it("opens only the delivery the person chose and never hands its address to the 
     expect(presses).toEqual([["jobs.get", { jobId: job.id, openSource: externalDelivery }]]);
   } finally { await act(async () => root.unmount()); }
 });
+
+it.each(["external", "gone"])("gives one reason and one next step for a file that is %s", async state => {
+  const dom = installMiniDom();
+  const external = state === "external";
+  const reason = external ? "This file is on the worker's own server. The worker's server will see your internet address."
+    : "The file at the provider's address changed or is gone. Nothing was paid.";
+  const result = { text: null, uri: null, verified: true, hash: "ab".repeat(32), file: { kind: "zip", bytes: 42 }, files: [] };
+  const row = { ...job, canApprove: true, deliveryUnread: undefined, result };
+  const next = { ...row, result: null, deliveryUnread: external ? "external" : "mismatch",
+    externalDelivery: external ? "b".repeat(64) : undefined, updatedAt: 2 };
+  let blocked = external;
+  call.mockImplementation(async (method: string) => {
+    const data = record({});
+    return method === "jobs.reviewRecord" ? { ...data, quote: { ...data.quote, canPay: !blocked,
+      paymentBlockedReason: blocked ? reason : undefined } } : { job: next };
+  });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.document.body as unknown as Element);
+  const draw = () => act(async () => root.render(createElement(MarketJobs, { role: "buying", focusJobId: job.id, onRole() {}, onFocused() {}, onFindSomeone() {}, refresh() {},
+    data: { overview: { agents: [], capabilities: ["private-job-inputs"] }, buying: [blocked ? next : row], working: [], approvals: [] } } as never)));
+  try {
+    await draw();
+    if (!external) {
+      blocked = true;
+      await draw();
+      const retry = dom.document.querySelectorAll("button").find(b => b.textContent === "Check the delivery again")!;
+      await act(async () => { retry.dispatchEvent(new MiniEvent("click")); });
+      expect.soft(dom.document.body.textContent).toContain("Checked again.");
+    } else {
+      expect(dom.document.body.textContent).toContain("Open from the worker’s server");
+      expect.soft(dom.document.body.textContent).not.toContain("Check the delivery again");
+    }
+    const text = dom.document.body.textContent;
+    expect.soft(text.split(reason)).toHaveLength(2);
+    expect.soft(text).not.toContain("Delivery changed.");
+    expect(text).not.toContain("Inspect verified delivery");
+  } finally { await act(async () => root.unmount()); }
+});
+
+it("keeps the file refusal once when the payment and the next check give the same reason", async () => {
+  const dom = installMiniDom();
+  dom.window.agenc = { marketSaveFile: async () => ({ ok: true, path: "delivery.zip" }) };
+  const { MarketError } = await import("../../market.js");
+  const gone = "The file at the provider's address changed or is gone. Nothing was paid.";
+  const result = { text: null, uri: null, verified: true, hash: "ab".repeat(32), file: { kind: "zip", bytes: 42 }, files: [] };
+  const row = { ...job, canApprove: true, deliveryUnread: undefined, result };
+  let refused = false;
+  call.mockImplementation(async (method: string) => {
+    if (method === "jobs.approve") {
+      refused = true;
+      throw new MarketError("NOT_ALLOWED", gone);
+    }
+    const data = record({});
+    return method === "jobs.reviewRecord" ? { ...data, quote: { ...data.quote, canPay: !refused,
+      paymentBlockedReason: refused ? gone : undefined } } : { job: row };
+  });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.document.body as unknown as Element);
+  const press = (name: string) => act(async () => {
+    dom.document.querySelectorAll("button").find(b => b.textContent.startsWith(name))!.dispatchEvent(new MiniEvent("click"));
+  });
+  try {
+    await act(async () => root.render(createElement(MarketJobs, { role: "buying", onRole() {}, onFocused() {}, refresh() {},
+      data: { overview: { agents: [], capabilities: [] }, buying: [row], working: [], approvals: [] } } as never)));
+    await press("Save");
+    const box = dom.document.querySelector("input")! as unknown as { checked: boolean; dispatchEvent(event: MiniEvent): void };
+    await act(async () => { box.checked = true; box.dispatchEvent(new MiniEvent("click")); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
+    await press("Approve and pay");
+    expect(refused).toBe(true);
+    expect(dom.document.querySelector(".market-error")?.textContent).toContain(gone);
+    expect(dom.document.body.textContent.split(gone)).toHaveLength(2);
+  } finally { await act(async () => root.unmount()); }
+});

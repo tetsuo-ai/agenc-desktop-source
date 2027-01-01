@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import type { BrowserMcpServer } from "../browserMcp.js";
 import type { MarketHost } from "../market/marketHost.js";
 import { marketSocketPath } from "../market/marketHost.js";
-import { MARKET_TOOL_INSTRUCTIONS } from "../market/marketTools.js";
+import { marketInstructions } from "../market/marketTools.js";
 import type { TerminalHost } from "../terminal.js";
 import { packagedCore, spawnPathEnv } from "../daemon/cli.js";
 import { bridgeMark, bridgeRuntime } from "./bridgeRuntime.js";
@@ -173,7 +173,7 @@ export function createOutsideAgentLauncher(parts: {
     detect,
     // Runs on a Node every build carries, so none is needed on the computer.
     bridge: appBridge,
-    instructions: `${MARKET_TOOL_INSTRUCTIONS} ${HARNESS_NOTE}`,
+    instructions: `${marketInstructions(process.platform)} ${HARNESS_NOTE}`,
     baseEnv: chat => withDshEnvironment(spawnPathEnv(), sellerShellEnv, chat === "dsh"),
     placeEnv,
     home: homedir(),

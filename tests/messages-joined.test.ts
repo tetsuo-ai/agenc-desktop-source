@@ -1266,3 +1266,27 @@ it("asks Core to finish the turn on the fourth empty wait and resets on progress
     expect((await wait(1)).note).toContain("about 4 seconds");
   } finally { await client.close(); await server.close(); }
 });
+
+it("waits for the agent's send question before following a contact link", async () => {
+  const f = await fixture({power:true});
+  const shell = stub.focus();
+  shell.focus = vi.fn();
+  shell.show = vi.fn();
+  shell.webContents.send = vi.fn();
+  let decline!: () => void;
+  stub.show.mockImplementationOnce(() => new Promise(resolve => { decline = () => resolve({response:0}); }));
+  const ask = f.send();
+  await tick();
+  expect(stub.show).toHaveBeenCalledOnce();
+  const { openMessageContact } = await import("../src/main/messages/window.js");
+  openMessageContact("agenc:river:" + code);
+  await tick(500);
+  expect(shell.focus).not.toHaveBeenCalled();
+  expect(shell.webContents.send).not.toHaveBeenCalledWith("agenc:messagesActivate");
+  decline();
+  expect(await ask).toMatchObject({status:"declined"});
+  await tick(500);
+  expect(shell.webContents.send).toHaveBeenCalledWith("agenc:messagesActivate");
+  expect(JSON.stringify(shell.webContents.send.mock.calls)).not.toContain(code);
+  expect(f.calls("send")).toHaveLength(0);
+});

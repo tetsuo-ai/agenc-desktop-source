@@ -7,6 +7,7 @@ import { marketCall, marketDollars, resting } from "../../market.js";
 import { onWindowShown } from "../../windowVisibility.js";
 import { approvalFromMain } from "../../../../shared/market.js";
 import { amountKey, changedFacts } from "./quoteChanges.js";
+import { shownAmounts } from "./displayAmount.js";
 import { hireMovesNow } from "./hireFormWords.js";
 
 type Draft =
@@ -75,8 +76,8 @@ function changeLine(before: ApprovalView | undefined, after: ApprovalView): stri
   });
   const moved = total(before, true) !== total(after, true);
   const exact = total(before, false) === total(after, false);
-  const from = total(before, exact);
-  const to = total(after, exact);
+  const from = shownAmounts(total(before, exact));
+  const to = shownAmounts(total(after, exact));
   return changedFacts(facts(before), facts(after), moved ? `The price changed from ${from} to ${to}.` : undefined) || undefined;
 }
 

@@ -298,6 +298,8 @@ async function runHarness() {
     const reset = async (mode, { revealSidebar = true } = {}) => {
       await window.loadFile(htmlPath);
       await until('!!document.querySelector(".welcome") && document.querySelectorAll(".session-item").length === 2', 'welcome');
+      // The app keeps unsent text over a reload. Every part starts with an empty box.
+      if (await js('return !!document.querySelector(".composer textarea")?.value')) await fill('');
       await js('window.qaWhisper.mode(' + JSON.stringify(mode) + ');');
       await pause(80);
       // Later scenarios exercise real sidebar navigation after an explicit reveal.

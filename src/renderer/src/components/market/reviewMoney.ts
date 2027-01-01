@@ -1,7 +1,8 @@
+import { shownExact } from "./displayAmount.js";
 import { useEffect } from "react";
 import type { useAction } from "./parts.js";
 import { usdcUnits } from "../../../../shared/market.js";
-import { exactAmount, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
+import { USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import type { ReviewAction, ReviewQuote } from "../../../../vendor/agenc-wallet/reviews.js";
 import type { Money, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { marketDollars } from "../../market.js";
@@ -60,7 +61,7 @@ export function reviewTotal(action: ReviewAction, quote: Pick<ReviewQuote, "reje
 }
 
 export function usdcText(units: bigint): string {
-  return exactAmount({ mint: USDC_MINT, decimals: 6, lamports: String(units), usdCents: null });
+  return shownExact({ mint: USDC_MINT, decimals: 6, lamports: String(units), usdCents: null });
 }
 
 export function reviewMoneyText(amount: Money | null): string | null {
@@ -81,11 +82,11 @@ export function reviewShortfall(action: ReviewAction, quote: ReviewCosts, payers
   const who = payer.agentId === null ? "your main balance" : payer.name;
   if (balance === null || balance < 0n || balance >= bond) {
     if (!sol) return null;
-    const amount = exactAmount({ lamports: sol.lamports, usdCents: null });
+    const amount = shownExact({ lamports: sol.lamports, usdCents: null });
     return { ...sol, text: `Add ${amount} to ${who} for dispute rent, fees and the minimum balance.` };
   }
   const missing = bond - balance;
-  const additional = sol ? ` and ${exactAmount({ lamports: sol.lamports, usdCents: null })}` : "";
+  const additional = sol ? ` and ${shownExact({ lamports: sol.lamports, usdCents: null })}` : "";
   return { agentId: payer.agentId, agentName: payer.agentId === null ? null : payer.name,
     usdcUnits: String(missing), lamports: sol?.lamports ?? "0", cents: null, dollars: null,
     text: `Add ${usdcText(missing)}${additional} to ${who}. The bond uses USDC. Rent and fees use SOL.` };

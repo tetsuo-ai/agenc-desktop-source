@@ -32,8 +32,8 @@ let root: Root;
 beforeEach(async () => {
   const dom = installMiniDom();
   write.mockClear();
-  const usePage = new Function("useState", "useRef", "useCallback", "cancelWhisperPreparation", "window", "document", `${code}\nreturn usePage;`)(
-    useState, useRef, useCallback, () => {}, { setTimeout: (run: () => void) => run() }, { querySelector: () => ({ focus: write }) }) as () => Page;
+  const usePage = new Function("useState", "useRef", "useCallback", "initialPage", "rememberPage", "cancelWhisperPreparation", "window", "document", `${code}\nreturn usePage;`)(
+    useState, useRef, useCallback, () => "main", () => {}, () => {}, { setTimeout: (run: () => void) => run() }, { querySelector: () => ({ focus: write }) }) as () => Page;
   const { createRoot } = await import("react-dom/client");
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);

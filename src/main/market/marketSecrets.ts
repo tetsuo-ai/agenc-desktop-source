@@ -13,8 +13,9 @@
  * without it. It lives with the OS account, like the provider keys do.
  */
 
+import { replaceFileSync } from "../replaceFile.js";
 import { createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { hostedMarketLaunch } from "../hostedMarketLaunch.js";
@@ -115,7 +116,7 @@ function sealerWorks(sealer: SecretSealer): boolean {
 
 /** `from` takes the place of `path`, and is on the disk when this returns. */
 function moveInto(from: string, path: string): void {
-  renameSync(from, path);
+  replaceFileSync(from, path);
   if (process.platform === "win32") return;
   const folder = openSync(dirname(path), "r");
   try { fsyncSync(folder); } finally { closeSync(folder); }
@@ -126,7 +127,14 @@ export function writePrivate(path: string, body: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, body, { mode: 0o600, flag: "wx", flush: true });
-  moveInto(temporary, path);
+  try { moveInto(temporary, path); }
+  catch (error) {
+    // A failed Windows rename must not block the next exclusive write.
+    if (process.platform === "win32") {
+      try { rmSync(temporary, { force: true }); } catch { /* Report the original error. */ }
+    }
+    throw error;
+  }
 }
 
 /** The wallet program's own file. It opens only with the secret kept here. */
@@ -220,7 +228,7 @@ function storedSecret(userDataPath: string): string | null {
     problem = code === "ENOENT" ? "missing" : code === undefined ? "damaged" : "unreadable";
   }
   if (problem !== "unreadable" && !walletMade(userDataPath)) {
-    if (problem === "damaged") renameSync(path, `${path}.damaged-${Date.now()}`);
+    if (problem === "damaged") replaceFileSync(path, `${path}.damaged-${Date.now()}`);
     return null;
   }
   const home = homedir();
@@ -255,7 +263,7 @@ export interface NewUnlockSecret {
 
 /** `unlock.json.new` takes the place of the file in use, which is moved aside, never deleted. */
 function takeNewSecret(path: string): void {
-  if (lstatSync(path, { throwIfNoEntry: false })) renameSync(path, `${path}.replaced-${Date.now()}`);
+  if (lstatSync(path, { throwIfNoEntry: false })) replaceFileSync(path, `${path}.replaced-${Date.now()}`);
   moveInto(`${path}.new`, path);
 }
 

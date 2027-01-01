@@ -42,7 +42,7 @@ export function linkLabel(target: string): string {
       return target;
     }
   }
-  return target.replace(/^file:\/\//, "").split("/").filter(Boolean).pop() ?? target;
+  return target.replace(/^file:\/\//, "").split(/[\\/]/).filter(Boolean).pop() ?? target;
 }
 
 function linkPath(target: string): string {

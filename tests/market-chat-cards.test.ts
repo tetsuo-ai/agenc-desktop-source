@@ -98,6 +98,6 @@ it("shows each step after the yes, then what went wrong with a Retry, then Live"
 it("draws a hire the chat's agent asked for in that chat", () => {
   expect(result.hire).toContain("AgenC wants to hire French translation");
   expect(result.hire).toContain("Moves $2.58 from your main balance");
-  expect(result.hire).toMatch(/Delivery\s+by [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d [AP]M/);
+  expect(result.hire).toMatch(/Delivery\s+by [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?, \d{1,2}:\d\d [AP]M/);
   expect(result.hireHasToast).toBe(false);
 });

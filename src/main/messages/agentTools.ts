@@ -45,6 +45,7 @@ export function signedOutResult(proposal: MessageProposal): MessageResult {
 }
 
 export { agentsOff };
+export const ownerStopped = "The owner stopped this conversation. Do not retry.";
 export type MessageToolHost = ((caller: MessageCaller, proposal: MessageProposal) => Promise<MessageResult>) & {
   enabled?(): boolean;
   onChange?(notify: () => void): () => void;
@@ -290,6 +291,8 @@ export function registerMessageTools(server: McpServer, host: MessageToolHost, o
       // only the outcome, never words or a continuation.
       if (result.status === "declined" && result.reason === signedOutError)
         result = signedOutResult(proposal);
+      else if (result.status === "declined" && result.reason === ownerStopped)
+        result = { status: "declined", reason: ownerStopped };
       else if (owner.agent === "core" && proposal.kind === "send" && result.status === "submitted")
         result = { status: "submitted" };
       else if (owner.agent === "core" && proposal.kind === "receive" && result.status === "paused")

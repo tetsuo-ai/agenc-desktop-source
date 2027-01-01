@@ -115,7 +115,8 @@ describe("a hire's and a request's figures are the card's open lines (rt14-b bug
 
   // QA 0.1.21: "Due in 2 days" was only in the agent's words; the card the person approved never named the deadline.
   it("a request and a hire both name the deadline in the brief", () => {
-    const deadline = Date.UTC(2026, 11, 4, 10, 8) / 1000;
+    // A date of another year carries its year, so this one is always in the running year.
+    const deadline = Date.UTC(new Date().getFullYear(), 11, 4, 10, 8) / 1000;
     const post = shortApprovalCard({ ...SECOND_POST, terms: { deadline, reviewWindowSecs: 86_400, eligibility: null, listingDurationSecs: null } });
     expect(post.delivery).toBe(`by ${new Date(deadline * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
     expect(post.details).toContainEqual({ label: "Paid automatically if left unreviewed for", value: "24 hours" });

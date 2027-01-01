@@ -7,7 +7,8 @@
 // Desktop reads them once when the wallet says the job failed: the lines go to
 // the app log, cleaned, and Market gets one plain reason (`plainJobFailure`).
 
-import { lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, closeSync, fstatSync, constants } from "node:fs";
+import { openNoFollowSync } from "../openNoFollow.js";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, closeSync, fstatSync, constants } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { cleanFailureLine } from "../logRedaction.js";
@@ -131,7 +132,7 @@ export function takeJobFailure(roomsDir: string, agentId: string): string[] | nu
   try {
     const seen = lstatSync(file);
     if (!seen.isFile()) return null;
-    const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const fd = openNoFollowSync(file);
     try {
       const stat = fstatSync(fd);
       const uid = process.getuid?.();
@@ -155,7 +156,7 @@ function readSmallFile(file: string): { lines: string[] } | null {
     const before = lstatSync(file);
     const uid = process.getuid?.();
     if (!before.isFile() || before.size > 1024 || (uid !== undefined && before.uid !== uid)) return null;
-    const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const fd = openNoFollowSync(file, constants.O_NONBLOCK ?? 0);
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > 1024 || stat.ino !== before.ino) return null;

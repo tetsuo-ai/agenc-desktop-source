@@ -248,7 +248,8 @@ export class MessageListing {
       });
       if (notice === unconfirmed || (notice === inUse && pages.some(p => p.inUse))) notice = undefined;
       return this.view = { pages: rows, notice: checking ? unconfirmed :
-        notice ?? (!me.code ? missing : publishable ? undefined : "Connect to Messages and check your public name.") };
+        notice ?? (!me.code ? missing : !publishable ? "Connect to Messages and check your public name." :
+          rows.some(row => row.oldCode) ? "Buyers cannot reach you through an old code. Choose Replace on this computer." : undefined) };
     } catch {
       if (this.profile()?.session !== me.session) return empty(locked);
       if (awaitingReadback(me)) {

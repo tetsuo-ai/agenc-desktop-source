@@ -79,7 +79,10 @@ test("says where to search instead when it comes without the wallet part", t => 
   assert.equal(find.status, 1);
   assert.deepEqual(JSON.parse(find.stdout), { ok: false,
     error: "This version without a window cannot search services, so look for them in the AgenC Desktop app, in Market under Hire." });
-  assert.equal(JSON.parse(command("--check").stdout).publicCatalog, false);
+  assert.deepEqual(JSON.parse(command("--check").stdout), {
+    transport: "stdio", display: false, wallet: "not included", publicCatalog: false, openTasks: true, paidWorker: false,
+    requires: "This version without a window has no wallet. It reads open jobs. To hire or to take paid jobs use the AgenC Desktop app or the command line tool.",
+  });
 });
 
 test("rejects missing, oversized and malformed agent grants without echoing input", async t => {

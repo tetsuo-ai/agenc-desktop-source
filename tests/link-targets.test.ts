@@ -58,3 +58,13 @@ describe("stripModePrefixes", () => {
     expect(isLeakedPrefixTitle("busca la historia de cuba")).toBe(false);
   });
 });
+
+it("keeps the drive and filename for Windows page cards", async () => {
+  const { linkLabel } = await import("../src/renderer/src/components/LinkCard.js");
+  const file = "C:\\Jörg A\\site\\home.html";
+  expect(linkTargetsFrom("[Open](" + file + ")", "C:\\Jörg A")).toEqual([file]);
+  expect(linkTargetsFrom("See D:/site/test.html")).toEqual(["D:/site/test.html"]);
+  expect(linkTargetsFrom("See D:\\site\\test.html")).toEqual(["D:\\site\\test.html"]);
+  expect(linkLabel(file)).toBe("home.html");
+  expect(linkTargetsFrom("See file:///C:/J%C3%B6rg%20A/view.html", "C:\\Jörg A")).toEqual(["C:/Jörg A/view.html"]);
+});

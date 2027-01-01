@@ -1,9 +1,11 @@
-import type { ConversationState, ConversationView, StopConversation } from "./conversationView.js";
+import { contactLink } from "../../shared/contactLink.js";
+import type { NoticeCounts, NoticeRow } from "./alerts.js";
+import type { ConversationState, ConversationView, DraftEdit, StopConversation } from "./conversationView.js";
 import { signedOutResult, untilStopped, type MessageAccess, type MessageProposal, type MessageResult, type MessageReview } from "./agentTools.js";
 import { BrowserWindow, clipboard, dialog, systemPreferences } from "electron";
 import { checkRoute, type InboxSetup } from "./route.js";
 import { contactReport } from "../reports.js";
-import { removedHere, signedOutError, signInHidden, type Answer, type DirectMessages, type Inbox, type Request } from "../../shared/messages.js";
+import { removedHere, signedOutError, signInHidden, type Answer, type DirectMessages, type Inbox, type MuteEdit, type Request } from "../../shared/messages.js";
 import type { IpcEvent } from "../../shared/types.js";
 import { InboxHost, toPolicy, withdrawBlocked, type PeerStore } from "./inbox.js";
 import { inspect, LoginRefused, NameTaken, SafeError, SignupBusy, start, type ConnectionReport, type Route, type Session } from "./process.js";
@@ -119,6 +121,9 @@ export class ManagedInbox {
       try { if (this.vault.deletion()) return; }
       catch { /* An unreadable marker cannot authorize sending or deletion. */ }
       this.refused = true;
+      this.draftTarget = undefined;
+      this.dropDrafts();
+      this.writeDrafts();
       this.pendingPrivacy = undefined;
       this.codeSheet?.abort();
       void this.controls?.lock();
@@ -176,19 +181,23 @@ export class ManagedInbox {
   private blockQuestion?: AbortController;
   private listing?: MessageListing;
   private deleting = false;
+  // These operations can own a native sheet until the original view regains focus.
+  get asking() { return !!(this.working || this.deleting || this.listing?.busy); }
   get deletingAccount() { return this.deleting; }
   get privateConnection() { return this.open && !this.refused && this.host.privateConnection; }
   get idle() {
     return this.privateConnection && !this.opening && !this.working && !this.deleting && !this.controls?.busy &&
       !this.syncing && !this.naming?.busy && !this.listing?.busy && !this.listing?.refreshing && this.session?.idle === true;
   }
-  // ARC waits up to a minute between two attempts. A new start of Tor is worth
-  // one at once. Whatever ARC has given up for good stays given up.
+  // ARC waits up to a minute between attempts. Only nudge a waiting session
+  // on its existing route. Direct consent can disappear during the status call.
   async dial() {
     const session = this.session;
-    if (!session || !this.privateConnection || this.deleting) return;
+    const allowed = () => session === this.session && this.open && !this.refused && !this.deleting &&
+      (this.host.uses("direct") ? this.setup.directAllowed?.() === true : this.privateConnection);
+    if (!session || !allowed()) return;
     const now = await session.call("status").catch(()=>null) as { status?: string } | null;
-    if (now?.status === "waiting" && session === this.session && this.privateConnection && !this.deleting)
+    if (now?.status === "waiting" && allowed())
       await session.call("connect").catch(()=>{});
   }
   ask() {
@@ -204,7 +213,7 @@ export class ManagedInbox {
   private selected: number | null = null;
 
   constructor(private readonly setup: InboxSetup,
-    private readonly event: (kind: "changed" | "message" | "lock" | "blocked", account?: string) => void,
+    private readonly event: (kind: "changed" | "message" | "lock" | "blocked" | "accountChanged", account?: string) => void,
     private readonly focused: () => boolean,
     private readonly launch = start, vault = new Vault(setup), private readonly prepare = inspect,
     private readonly platform = process.platform) {
@@ -216,18 +225,19 @@ export class ManagedInbox {
       contactsOnly: () => this.identity?.contactsOnly === true,
       owner: () => this.identity?.owner,
       signedOut: () => this.refused,
-      accountChanged: () => { void this.controls?.lock(); },
+      sent: (account, chat) => this.dropDrafts(account, chat),
+      accountChanged: () => { void this.controls?.lock(); this.event("accountChanged"); },
       confirmReplacement: async (account, name, signal) => {
         const parent = BrowserWindow.getFocusedWindow();
         const state = this.identity, session = this.session, turn = this.generation;
-        if (!parent || !session || !state || !this.focused()) return false;
+        if (!parent || !session || !state || !this.focused()) throw new SafeError("Return to Messages and try again.");
         const answer = await untilStopped(signal, dialog.showMessageBox(parent, {
           type: "question", buttons: ["Cancel", "Use new contact"], defaultId: 0, cancelId: 0, noLink: true, signal,
           message: "Use a new contact for " + name + "?",
           detail: "Only continue if " + name + " gave you this contact. Their earlier messages will no longer be shown.",
         }));
-        if (answer.response !== 1) throw new SafeError(""); // As declined below.
-        if (!await this.backInMessages(parent, state, session, turn)) return false;
+        if (answer.response !== 1) return false;
+        if (!await this.backInMessages(parent, state, session, turn)) throw new SafeError("Return to Messages and try again.");
         this.controls?.stop(account, this.selected ?? 0);
         return true;
       },
@@ -238,7 +248,12 @@ export class ManagedInbox {
         const before = this.identity.peers[key];
         const changed = (value.accepted && !before?.accepted) || !!value.blocked !== !!before?.blocked;
         if (changed) value = { ...value, syncContact: true };
-        this.save({ ...this.identity, peers: { ...this.identity.peers, [key]: value } });
+        const state = { ...this.identity, peers: { ...this.identity.peers, [key]: value } };
+        if (value.blocked || value.replacing) {
+          if (this.draftTarget?.account === key) this.draftTarget = undefined;
+          state.drafts = state.drafts?.filter(d => d.account !== key);
+        }
+        this.save(state);
         if (changed) {
           if (this.syncing) this.syncAgain = true;
           else this.syncContacts();
@@ -302,9 +317,12 @@ export class ManagedInbox {
   // The native sheet with the sign-in code goes away with the session it belongs to.
   private codeSheet?: AbortController;
   private clear() {
+    this.writeDrafts();
     this.codeSheet?.abort();
     this.listing?.lock();
     this.shown.clear();
+    this.draftCleanupPending = false;
+    this.draftTarget = undefined;
     this.online = false;
     this.pendingPrivacy = undefined;
     this.directMessages = undefined;
@@ -331,6 +349,59 @@ export class ManagedInbox {
   private save(state: Identity, first = false) {
     this.vault.write(state, first);
     this.identity = state;
+    this.draftCleanupPending = false;
+  }
+  private draftTarget?: Omit<DraftEdit, "text" | "action">;
+  // This local edit never enters the helper queue or asks for a snapshot.
+  // True once it is on the disk. No answer for a chat that is not open here any more.
+  async saveDraft(raw: unknown): Promise<boolean | undefined> {
+    const d = raw as DraftEdit, target = this.draftTarget, state = this.identity;
+    if (!target || !state || state.locked || !this.openAccount || this.openAccount !== target.owner ||
+        d?.action !== "draft" || d.owner !== target.owner || d.account !== target.account ||
+        d.chat !== target.chat || d.safety !== target.safety || state.peers[d.account]?.blocked) return;
+    if (typeof d.text !== "string" || Buffer.byteLength(d.text) > 16384) return false;
+    const drafts = (state.drafts ?? []).filter(old => old.account !== d.account || old.chat !== d.chat);
+    if (d.text) drafts.push({ ...target, text: d.text });
+    // Leave room for contacts and read boundaries. Never evict another draft.
+    if (d.text && Buffer.byteLength(JSON.stringify(drafts)) > 256 * 1024) return false;
+    this.identity = { ...state, drafts: drafts.length ? drafts : undefined };
+    return new Promise(tell => this.writeDraftsSoon().waiting.push(tell));
+  }
+  // Sealing the profile and waiting for the disk is too slow for every letter.
+  // Write shortly after the last one, and at once when the session ends.
+  private draftLate?: { since: number; timer?: NodeJS.Timeout; clearing?: boolean; waiting: ((saved: boolean) => void)[] };
+  private writeDraftsSoon() {
+    const late = this.draftLate ??= { since: performance.now(), waiting: [] };
+    clearTimeout(late.timer);
+    late.timer = setTimeout(() => this.writeDrafts(), Math.max(0, Math.min(400, late.since + 3000 - performance.now())));
+    return late;
+  }
+  private writeDrafts() {
+    const late = this.draftLate, state = this.identity;
+    if (!late) return;
+    clearTimeout(late.timer);
+    this.draftLate = undefined;
+    let saved = false;
+    try {
+      // Change nothing else. A lock on the disk can be newer than this session,
+      // and a profile that is being deleted must not come back.
+      const disk = this.vault.deletion() ? undefined : this.vault.read();
+      if (disk && state?.owner && disk.owner === state.owner) {
+        if (JSON.stringify(disk.drafts) !== JSON.stringify(state.drafts)) this.vault.write({ ...disk, drafts: state.drafts });
+        saved = true;
+      }
+    } catch { /* The page says so. */ }
+    if (!saved && late.clearing) this.draftCleanupPending = true;
+    for (const tell of late.waiting) tell(saved);
+  }
+  private draftCleanupPending = false;
+  private dropDrafts(account?: string, chat?: number) {
+    const state = this.identity;
+    if (!state?.drafts) return;
+    const keep = account ? state.drafts.filter(d => d.account !== account || d.chat !== chat) : [];
+    if (keep.length === state.drafts.length) return;
+    this.identity = { ...state, drafts: keep.length ? keep : undefined };
+    this.writeDraftsSoon().clearing = true;
   }
   private present(answer: Answer): Answer {
     if (!answer.ok || answer.inbox.state !== "open") return answer;
@@ -365,7 +436,15 @@ export class ManagedInbox {
         delete view.ownName;
       }
     }
-    if (this.refused) view.signedOut = true;
+    if (this.refused) {
+      view.signedOut = true;
+      view.draft = ""; // Clear the open editor too.
+    }
+    // A failed cleanup must never turn a send receipt into a retry.
+    if (this.draftCleanupPending) {
+      try { this.save(this.identity!); }
+      catch { view.draftWarning = true; }
+    }
     view.listed = this.identity?.listed === true;
     view.directMessages = this.directMessages;
     if (this.pendingPrivacy) view.privacyPending = true;
@@ -376,6 +455,13 @@ export class ManagedInbox {
     }
     if (conversations?.length) view.conversations = conversations;
     const c = view.current;
+    if (c && profile.peers[c.account]?.muted) c.muted = true;
+    this.draftTarget = undefined;
+    if (c && !view.signedOut && !c.request && !c.changed && !c.closedForIdentity && !c.codeMismatch && c.safety) {
+      this.draftTarget = { owner: view.account, account: c.account, chat: c.chat, safety: c.safety };
+      view.draft = profile.drafts?.find(d => d.owner === view.account && d.account === c.account &&
+        d.chat === c.chat && d.safety === c.safety)?.text ?? "";
+    }
     if (c && !view.signedOut && profile.endedChats?.[c.account]?.includes(c.chat)) {
       const endedChats = { ...profile.endedChats };
       const left = endedChats[c.account].filter(chat => chat !== c.chat);
@@ -428,23 +514,30 @@ export class ManagedInbox {
   quitting(on: boolean) {
     this.atQuit = on ? this.atQuit ?? this.controls?.openChats?.() : undefined;
   }
-  dispose() {
+  dispose(notices?: {owner:string; counts:NoticeCounts}) {
     this.disposed = true;
     try {
       // A quit can pause Messages before the window closes. In that case
       // the profile is already sealed but the resting grants still exist.
       const chats = this.atQuit ?? this.controls?.openChats?.();
       this.atQuit = undefined;
-      if (!chats?.length) return;
+      if (!chats?.length && !notices) return;
       const profile = this.vault.read();
       if (!profile || profile.locked) return;
+      const counts = notices && notices.owner === profile.owner
+        ? (Object.keys(notices.counts).length ? notices.counts : undefined) : profile.noticeCounts;
+      if (!chats?.length) {
+        if (JSON.stringify(counts) !== JSON.stringify(profile.noticeCounts))
+          this.vault.write({ ...profile, noticeCounts:counts });
+        return;
+      }
       const endedChats = { ...profile.endedChats };
       for (const { owner, peer, chat } of chats) {
         if (owner !== profile.owner || profile.peers[peer]?.blocked) continue;
         const list = endedChats[peer] ??= [];
         if (!list.includes(chat)) list.push(chat);
       }
-      this.vault.write({ ...profile, endedChats });
+      this.vault.write({ ...profile, endedChats, noticeCounts:counts });
     } catch { /* Quit and revoke even when the keychain is unavailable. */ }
     finally { this.close(); }
   }
@@ -467,7 +560,7 @@ export class ManagedInbox {
     if (!session || !owner || !name || !current()) return locked;
     if (!this.identity?.discoverable) return nameWaits;
     try {
-      const text = `agenc:${name}:${await ownCode(session)}`;
+      const text = contactLink({ name, code: await ownCode(session) });
       readContactText(text);
       if (!current()) return locked;
       const settings = await session.call("account_settings") as { nicknames?: unknown };
@@ -520,15 +613,43 @@ export class ManagedInbox {
     return this.host.collaborate(proposal, review, () =>
       turn === this.generation && this.open && !this.refused && !this.manual && !this.suspended && !this.disposed && valid(), active, access);
   }
-  async count(quiet?: (count: number) => void, totals?: (requests: number, total: number) => void) {
+  // Like drafts, this is strictly local. Never bind a late press to a new selection.
+  mute(raw: unknown): boolean {
+    const r = raw as MuteEdit, state = this.identity;
+    if (!state || !this.openAccount || !this.focused() || this.suspended || this.working ||
+        r?.action !== "mute" || typeof r.muted !== "boolean" || r.owner !== this.openAccount ||
+        typeof r.account !== "string" || this.selected !== r.chat || this.shown.get(r.chat)?.account !== r.account ||
+        state.peers[r.account]?.blocked) return false;
+    const peer = { ...state.peers[r.account] };
+    if (r.muted) peer.muted = true;
+    else delete peer.muted;
+    try {
+      this.save({ ...state, peers:{ ...state.peers, [r.account]:peer } });
+      return true;
+    } catch { return false; }
+  }
+
+  async count(quiet?: (count: number) => void, totals?: (requests: number, total: number) => void,
+      report?: (owner: string, rows: NoticeRow[], previous?: NoticeCounts) => void) {
     if (!this.open || this.working || this.opening || this.suspended) return null;
+    const rows: NoticeRow[] = [];
     let known = 0, requests = 0;
     const badge = await this.host.count((c, newest, lastPeer) => {
       known += c.unread;
-      if (this.controls?.incoming?.(c.account, c.chat, c.unread, newest, lastPeer) && c.unread) quiet?.(c.unread);
-    }, n => { requests += n; });
+      const silent = this.controls?.incoming?.(c.account, c.chat, c.unread, newest, lastPeer);
+      if (silent && c.unread) quiet?.(c.unread);
+      // The last filtered list (including background unlock) already resolved
+      // nicknames and collisions. A count never asks ARC for a name.
+      const shown = this.shown.get(c.chat);
+      rows.push({ account:c.account, chat:c.chat, unread:c.unread, quiet:silent,
+        name:c.name ?? (shown?.account === c.account ? shown.name : undefined), muted:this.identity?.peers[c.account]?.muted });
+    }, c => {
+      requests += c.unread;
+      rows.push({ account:c.account, chat:c.chat, unread:c.unread, request:true, muted:this.identity?.peers[c.account]?.muted });
+    });
     // The badge stops at 999. A full badge must not silence a contact.
     if (badge !== null) totals?.(requests, known + requests);
+    if (badge !== null && this.openAccount) report?.(this.openAccount, rows, this.identity?.noticeCounts);
     return badge;
   }
   // The window is awake again but locked by hand. Nothing opens until the next Unlock, and that gets through.

@@ -8,17 +8,18 @@ export type CatalogPage = DiscoveryPage & { recordCursor?: string; proving?: boo
 type CatalogQuery = DiscoveryQuery & { recordCursor?: string; orderCursor?: string; proveListing?: string };
 type Read = (params: DiscoveryQuery) => Promise<DiscoveryPage>;
 
-/** The seller's record, as a whole. */
-const recordOf = ({ record, offeredBy, rating, ratingCount, jobsDone, paid, paidUsdc, buyers }: ServiceView) =>
-  ({ record, offeredBy, rating, ratingCount, jobsDone, paid, paidUsdc, buyers });
+/** Older services omit the seller's completion count when payments are unavailable. */
+type SellerRow = ServiceView & { sellerFinished?: number };
+const recordOf = ({ record, offeredBy, rating, ratingCount, jobsDone, paid, paidUsdc, buyers, sellerFinished }: SellerRow) =>
+  ({ record, offeredBy, rating, ratingCount, jobsDone, paid, paidUsdc, buyers, sellerFinished });
 /** Fill records alone. A local check can never change a quote, the terms or a row's position. */
-export function fillRecords(shown: ServiceView[], fresh: readonly ServiceView[], waiting: ReadonlySet<string>) {
+export function fillRecords(shown: ServiceView[], fresh: readonly SellerRow[], waiting: ReadonlySet<string>) {
   const byId = new Map(fresh.map(row => [row.listing, row]));
   const filled = shown.map(row => {
     const next = byId.get(row.listing);
     if (!next || next.provider !== row.provider || next.specHashHex !== row.specHashHex
       || next.record === "loading" || !waiting.has(row.listing)
-      || (row.record === "ready" && next.record !== "ready")) return row;
+      || (row.record === "ready" && next.record !== "ready" && (!next.sellerFinished || row.jobsDone > 0))) return row;
     return { ...row, ...recordOf(next) };
   });
   return filled.some((row, i) => row !== shown[i]) ? filled : shown;
@@ -33,8 +34,10 @@ const wordsOf = ({ details, summary, description, tags, inputs, outputs, terms, 
  * (0.1.35). A list read and a quote may each read both afresh: what was read stays on screen until it is read again,
  * never back to "Reading…".
  */
-export function withRead(service: ServiceView, ...views: readonly ServiceView[]): ServiceView {
-  const seller = views.find((view) => view.record === "ready" && view.provider === service.provider);
+export function withRead(service: ServiceView, ...views: readonly SellerRow[]): ServiceView {
+  // Keep a known payment through a gap. An older zero cannot overrule new completions.
+  const ready = views.find(view => view.provider === service.provider && view.record === "ready");
+  const seller = ready?.jobsDone ? ready : views.find(view => view.provider === service.provider && view.sellerFinished) ?? ready;
   const words = views.find((view) => view.details === "ready" && view.specHashHex === service.specHashHex);
   return { ...service, ...(seller && recordOf(seller)), ...(words && wordsOf(words)) };
 }

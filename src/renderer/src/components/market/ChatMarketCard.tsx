@@ -1,3 +1,4 @@
+import { shownAmounts } from "./displayAmount.js";
 /**
  * Market cards inside the chat that asked for them (product decision, 2026-11-25: "Why
  * doesn't the card appear in the same chat, like Claude Code does?"). A chat's
@@ -33,6 +34,7 @@ import { ApprovalText } from "../approvalText.js";
 import { workJobId, workLaterWords } from "./workLaterWords.js";
 import { buyerLaterWords } from "./buyerLaterWords.js";
 import { noteBuyerCardJob, noteBuyerJobs } from "./chatCardRecords.js";
+import { DecisionButtons } from "./Terms.js";
 import "./chat-cards.css";
 
 /** What a chat needs to draw its own cards: the queue, which chat asked for each, and the answers. */
@@ -459,6 +461,7 @@ export function ChatOfferCard({ ask, waiting, onDecide, onOpenMarket }: {
   readonly onDecide: (approve: boolean) => Promise<void | "under-way">;
   readonly onOpenMarket: () => void;
 }): ReactNode {
+  const missing = usdcMissingNote(ask.quote);
   const guard = useCardGuard();
   const heading = useRef<HTMLParagraphElement>(null);
   const ended = finished.get(ask.id);
@@ -573,7 +576,7 @@ export function ChatOfferCard({ ask, waiting, onDecide, onOpenMarket }: {
       <ShortFigures card={card} />
       {ask.roomSetup && <p className="market-muted">{ask.roomSetup.downloadBytes > 0 ? "Downloads the job room once. " : ""}Paid hires run in a sealed job room, away from your files.{ask.roomSetup.switchOn ? " Turns on Take jobs for this computer." : ""}</p>}
       {ask.funding?.approvalText != null && phase.kind === "asking" && <p className="market-warn">{ask.funding.approvalText}</p>}
-      {phase.kind === "asking" && usdcMissingNote(ask.quote) !== null && <p className="market-warn">{usdcMissingNote(ask.quote)}</p>}
+      {phase.kind === "asking" && missing !== null && <p className="market-warn">{shownAmounts(missing)}</p>}
       <p className={stale && phase.kind === "asking" ? "market-muted" : "market-sr"} role="status">
         {stale && phase.kind === "asking" && "These figures are a few minutes old. Saying yes reads them again first."}
       </p>
@@ -598,7 +601,7 @@ export function ChatOfferCard({ ask, waiting, onDecide, onOpenMarket }: {
         </>
       )}
       {phase.kind !== "done" && (waiting || phase.kind === "working") && (
-        <div className="market-actions">
+        <DecisionButtons by="approving">
           {phase.kind !== "working" && (
             <button type="button" className="market-button market-button-primary" ref={focusOnLoss(heading)} disabled={!guard.settled || unpriced || ask.preparingRoom === true} onClick={() => void yes()}>
               {unpriced ? "Cost unavailable" : phase.kind === "failed" ? "Retry" : OFFER_YES[ask.kind]}
@@ -610,7 +613,7 @@ export function ChatOfferCard({ ask, waiting, onDecide, onOpenMarket }: {
             </button>
           )}
           {phase.kind !== "working" && <CardReadyNote guard={guard} />}
-        </div>
+        </DecisionButtons>
       )}
       {phase.kind === "failed" && !waiting && <p className="market-muted">This request ended. Ask the agent again to try once more.</p>}
     </article>
@@ -693,13 +696,13 @@ export function ChatApprovalCard({ approval, waiting, job, onDecide, onOpenMarke
       </ChatOutcome>
       {phase.kind === "failed" && <p className={waiting ? "market-error" : "market-muted"} role={waiting ? "alert" : undefined}>{phase.message}</p>}
       {waiting && phase.kind !== "done" && phase.kind !== "working" && (
-        <div className="market-actions">
+        <DecisionButtons by="approving">
           <button type="button" className="market-button market-button-primary market-purchase-decision"
             {...(priced ?? { children: "Cost unavailable" })}
             ref={focusOnLoss(heading)} disabled={!guard.settled || !priced || !approval.terms || approval.expiresAt <= now} onClick={() => void answer(true)} />
           <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={!guard.settled} onClick={() => void answer(false)}>No thanks</button>
           <CardReadyNote guard={guard} />
-        </div>
+        </DecisionButtons>
       )}
       {waiting && <ExpiredQuote key={approval.expiresAt} expiresAt={approval.expiresAt} now={now} />}
       {!approval.terms && <p className="market-muted">This quote came from an older version of AgenC. Decline it and ask for a new quote.</p>}

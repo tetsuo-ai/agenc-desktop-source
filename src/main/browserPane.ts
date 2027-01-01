@@ -1,4 +1,5 @@
 import { ownValue } from "../shared/ownValue.js";
+import type { browserAddressFile } from "./browserAddress.js";
 import { BrowserDownloads } from "./browserDownloads.js";
 import { plainUserAgent } from "./plainUserAgent.js";
 import { evaluateBrowserExpression } from "./browserEvaluation.js";
@@ -496,6 +497,7 @@ interface BrowserTab {
   readonly owner: DesktopSurfaceOwner | null;
   readonly messages: string[];
   readonly downloads: string[];
+  usedByAgent?: boolean;
   agentActions: number;
   pendingNavigations: number;
   /** The empty page of a new tab, while it loads. */
@@ -560,8 +562,13 @@ export interface OwnedBrowserTab extends BrowserTabState {
  * hostname (no dot, or spaces) is a search, the way every address bar
  * behaves: "google" used to become https://google/ and simply fail.
  */
-function resolveTarget(url: string): string {
+export function resolveTarget(url: string, platform = process.platform): string {
   const input = url.trim();
+  if (platform === "win32") {
+    const local = input.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
+    if (/^[a-z]:[\\/]/i.test(local)) return pathToFileURL(local, { windows: true }).href;
+    if (/^[\\/]{2}/.test(input)) throw new Error("Choose a local file.");
+  }
   if (input.startsWith("/")) return pathToFileURL(input).toString();
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input) || /^(about|data|blob):/i.test(input)) {
     return input;
@@ -803,7 +810,10 @@ export class BrowserPane {
    */
   readonly #mac: boolean;
 
-  constructor(options: { readonly platform?: NodeJS.Platform } = {}) {
+  readonly #address?: ReturnType<typeof browserAddressFile>;
+
+  constructor(options: { readonly platform?: NodeJS.Platform; readonly address?: ReturnType<typeof browserAddressFile> } = {}) {
+    this.#address = options.address;
     this.#mac = (options.platform ?? process.platform) === "darwin";
   }
 
@@ -1168,9 +1178,13 @@ export class BrowserPane {
       this.#console.length = 0;
       messages.length = 0;
       this.#rememberSite(url);
+      this.#rememberAddress(tab);
       this.#emit();
     });
-    contents.on("did-navigate-in-page", () => this.#emit());
+    contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
+      if (isMainFrame) this.#rememberAddress(tab);
+      this.#emit();
+    });
     // A load wipes the injected overlays, so an armed mode has to be put
     // back or the picker silently stops picking after the first click-through.
     contents.on("did-finish-load", () => {
@@ -1390,10 +1404,22 @@ export class BrowserPane {
     };
   }
 
-  setVisible(visible: boolean): void {
+  #rememberAddress(tab: BrowserTab): void {
+    if (!this.#address || !this.#persistSession || !this.#onScreen || tab.id !== this.#activeId
+      || tab.owner !== null || tab.usedByAgent) return;
+    const url = tab.view.webContents.getURL();
+    if (url && url !== HOME_URL) this.#address.write(url);
+  }
+
+  setVisible(visible: boolean, fromToolbar = false): void {
+    // Links, files and agent tools also show the pane. Never race those
+    // navigations, and never replace tabs already open in this window.
+    const restore = visible && fromToolbar && !this.#visible && !this.#tabs.length && this.#persistSession
+      ? this.#address?.read() : undefined;
     this.#presentationRevision += 1;
     this.#visible = visible;
     this.#applyVisibility();
+    if (restore) void this.navigate(restore).catch(() => {});
     this.#emit();
   }
 
@@ -1466,6 +1492,9 @@ export class BrowserPane {
     const tab = this.#tabs.find(entry => entry.view === view)!;
     clearTimeout(tab.agentGrace);
     tab.agentGrace = undefined;
+    // Untargeted calls can also drive an unowned tab. Later redirects and
+    // history changes still belong to that page after agentDriving ends.
+    tab.usedByAgent = true;
     tab.agentActions += 1;
     this.#syncHiddenPaint(tab);
     return () => {
@@ -1982,10 +2011,12 @@ export class BrowserPane {
   }
 
   selectTab(id: string): void {
-    if (!this.#tabs.some((tab) => tab.id === id)) return;
+    const selected = this.#tabs.find(tab => tab.id === id);
+    if (!selected) return;
     this.#presentationRevision += 1;
     if (id !== this.#activeId) this.#stopOverlay();
     this.#activeId = id;
+    this.#rememberAddress(selected);
     this.#layoutTabs();
     this.#emit();
   }
@@ -2001,6 +2032,8 @@ export class BrowserPane {
     if (this.#activeId === id) {
       const next = this.#tabs[index] ?? this.#tabs[index - 1];
       this.#activeId = next?.id ?? null;
+      if (next) this.#rememberAddress(next);
+      else if (closed?.owner === null && !closed.usedByAgent) this.#address?.write(undefined);
     }
     if (this.#tabs.length === 0) this.#ensureView();
     this.#layoutTabs();
@@ -2205,6 +2238,7 @@ export class BrowserPane {
   setPersistSession(persist: boolean): void {
     if (this.#persistSession === persist) return;
     this.#persistSession = persist;
+    if (!persist) this.#address?.write(undefined);
     const wasVisible = this.#visible;
     this.destroy();
     this.#visible = wasVisible;
@@ -2213,6 +2247,7 @@ export class BrowserPane {
   }
 
   async clearBrowsingData(): Promise<void> {
+    this.#address?.write(undefined);
     const names = new Set([...this.#partitionNames, this.#partitionName]);
     await Promise.all([...names].map(async name => {
       const partition = electronSession.fromPartition(name);
@@ -2228,6 +2263,7 @@ export class BrowserPane {
   }
 
   destroy(): void {
+    this.#visible = false;
     this.#stopOverlay();
     const tabs = this.#tabs;
     this.#tabs = [];

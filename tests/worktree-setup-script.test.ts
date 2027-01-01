@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGitPanelService, type GitPanelServiceOptions } from "../src/main/gitPanel.js";
 import { createGitWorkflowService } from "../src/main/gitWorkflow.js";
 import { folderContents, worktreeSetupQuestion, type WorktreeSetupQuestion } from "../src/main/worktreeSetup.js";
@@ -242,4 +242,31 @@ describe("what a folder holds", () => {
     const second = (await folderContents(folder))!;
     for (const file of first.keys()) expect(second.get(file), file).not.toBe(first.get(file));
   });
+});
+
+vi.mock("node:child_process", async original => {
+  const child = await original<typeof import("node:child_process")>();
+  return { ...child, spawn: vi.fn(child.spawn) };
+});
+
+it.each(["cmd", "ps1"])("starts the approved Windows %s script with its literal path", async extension => {
+  const { spawn } = await import("node:child_process");
+  const file = "Jörg & %TEMP%." + extension;
+  commit({ [file]: "echo ok" });
+  process.env.SystemRoot = "C:\\Windows";
+  const service = panel({ platform: "win32" });
+  await service.setSetupScript(dir, file);
+  const started = vi.mocked(spawn).mockImplementationOnce(() => { throw Error("record the launch"); });
+  const result = await chat(service);
+  expect(asked).toEqual([{ script: file, changed: null }]);
+  const [command, args, options] = started.mock.calls.at(-1)!;
+  const script = join(result.cwd, file);
+  if (extension === "ps1") {
+    expect(command).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    expect(args?.slice(-2)).toEqual(["-File", script]);
+  } else {
+    expect(command).toBe("C:\\Windows\\System32\\cmd.exe");
+    expect(args).toEqual(["/d", "/v:off", "/s", "/c", '""%AGENC_SETUP_SCRIPT%""']);
+    expect(options).toMatchObject({ windowsVerbatimArguments: true, env: { AGENC_SETUP_SCRIPT: script } });
+  }
 });

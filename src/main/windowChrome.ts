@@ -10,7 +10,7 @@ const PAINT_WAIT_MS = 2_000;
  * little after its page loaded. Without working graphics nothing is painted
  * while the window is hidden, so ready-to-show never comes.
  */
-export function showWhenReady(win: BrowserWindow): void {
+export function showWhenReady(win: BrowserWindow, maximized = false): void {
   let shown = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   // Shown here or by opening AgenC again, the window is the person's to hide
@@ -22,6 +22,8 @@ export function showWhenReady(win: BrowserWindow): void {
   const show = (): void => {
     if (shown || win.isDestroyed()) return;
     end();
+    // Enlarged before it is seen. The other way round it would jump to its size.
+    if (maximized) win.maximize();
     win.show();
   };
   win.on("show", () => { if (win.isVisible()) end(); });

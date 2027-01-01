@@ -1,3 +1,4 @@
+import { shownExact, shownPrice } from "./displayAmount.js";
 import { PurchaseRecovery, PurchaseSetAside } from "./PurchaseRecovery.js";
 import { usePurchaseJournal } from "./purchaseJournal.js";
 import { PostedLine, usePostList } from "./ReadyToPost.js";
@@ -6,9 +7,8 @@ import { InquiryCheckout } from "./InquiryCheckout.js";
 import type { ListingAgreement } from "../../../../vendor/agenc-wallet/listing-exchange.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { AgentView, JobView, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
-import { exactAmount } from "../../../../vendor/agenc-wallet/format.js";
 import { matchesDisplayedHire, sameHireQuote } from "./displayedHire.js";
-import { besideTryAgain, MarketError, marketCall, marketDollars, timeAgo, useNow, whenMarketShown } from "../../market.js";
+import { besideTryAgain, MarketError, marketCall, timeAgo, useNow, whenMarketShown } from "../../market.js";
 import type { HireForm, PostRequestForm } from "./MarketHire.js";
 import { MarketTicker } from "./MarketTicker.js";
 import { ServiceSummary, ServiceDetails, ServiceMeta, categoryLabel, hireable } from "./ServiceDetails.js";
@@ -105,7 +105,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
   }, [openListing]);
   const keep = useFocusBack(loadingMore);
   const now = useNow(15_000);
-  const feeText = marketDollars(fee);
+  const feeText = shownPrice(fee);
   const asked = query.trim();
   const own = new Map(
     agents.flatMap((agent) =>
@@ -266,7 +266,7 @@ export function ServiceBrowser({ shown = true, offline, rpcBusy, usdcEnabled, wa
                     </details>
                   </div>
                   <div className="market-service-side">
-                    <span className="market-service-price">{marketDollars(service.price) ?? exactAmount(service.price)}</span>
+                    <span className="market-service-price">{shownPrice(service.price) ?? shownExact(service.price)}</span>
                     {service.deliverySecs === null && <span className="market-muted">{owner
                       ? "Set a delivery period on Home so buyers can hire this service."
                       : "The seller must set a delivery period before you can hire this service."}</span>}

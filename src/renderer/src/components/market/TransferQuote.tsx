@@ -1,10 +1,11 @@
+import { shownCredit } from "./displayAmount.js";
 import { dismissOperation, openTransfer, trackTransfer, useSubmissions, waitForAnswer } from "../../marketSubmissions.js";
 import { MarketError } from "../../market.js";
 import { focusOnLoss } from "./marketFocus.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Money } from "../../../../vendor/agenc-wallet/types.js";
 import type { MoneyMethods, TransferQuote as Quote, PaymentOutcome } from "../../../../vendor/agenc-wallet/money-operations.js";
-import { creditAmount, matchesCollection, type CreditQuote } from "../../../../shared/usdcCredits.js";
+import { matchesCollection, type CreditQuote } from "../../../../shared/usdcCredits.js";
 import { whenWords } from "./JobTerms.js";
 import { Dollars, exactSol } from "./DollarsFirst.js";
 
@@ -196,7 +197,7 @@ export function TransferQuote({ quote, outcome, onConfirm, onChecked, checking, 
   const collect = quote.kind === "collect";
   const parties = collect ? { from: "Job credit", to: quote.recipient === quote.payer ? "Your main balance" : agentName ?? "Your agent" }
     : transferParties(quote.kind, agentName);
-  const credit = collect ? creditAmount(quote.credit) : exactSol(quote.credit);
+  const credit = collect ? shownCredit(quote.credit) : exactSol(quote.credit);
   if (current?.state === "failed" && (!collect || matchesCollection(quote, current))) return <section
     aria-label={collect ? "Collection receipt" : "Transfer receipt"} style={{ overflowWrap: "anywhere" }}>
     <p ref={failed} tabIndex={-1} role="alert">{collect ? "Collection failed." : STATE_WORDS.failed} {quote.asset === "USDC" ? "No USDC moved." : "The recipient got no SOL."}</p>
@@ -232,7 +233,7 @@ export function TransferQuote({ quote, outcome, onConfirm, onChecked, checking, 
       : collect
       ? current.state === "failed" || !matchesCollection(quote, current) ? "Market could not verify the collection. Check the receipt."
         : current.state === "pending" ? "Collection is awaiting confirmation. Check the receipt before trying again."
-        : `Collected ${creditAmount(quote.credit)} for ${partyInSentence(parties.to)}.`
+        : `Collected ${shownCredit(quote.credit)} for ${partyInSentence(parties.to)}.`
       : current.state === "pending" && submitted === current.signature ? "Transfer sent, waiting for the network."
       : <>{STATE_WORDS[current.state]}{current.state === "confirmed" && <> <Dollars amount={quote.credit} /> to {partyInSentence(parties.to)}.</>}</>}</p>
     {checking && !current ? <>

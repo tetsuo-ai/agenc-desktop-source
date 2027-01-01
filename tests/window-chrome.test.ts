@@ -478,7 +478,7 @@ describe("desktop window chrome", () => {
       )?.[1] ?? "";
 
     expect(paneToggleBody).toContain("setTerminalOpen(next)");
-    expect(paneToggleBody).toContain("window.agenc.browserShow(next)");
+    expect(paneToggleBody).toContain('window.agenc.browserShow(next, "toolbar")');
     expect(paneToggleBody).toContain('aria-label={terminalOpen ? "Close the terminal"');
     expect(paneToggleBody).toContain("aria-pressed={browserState.visible}");
     expect(topbarBody).toContain(

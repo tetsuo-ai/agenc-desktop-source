@@ -380,8 +380,8 @@ export function registerIpc(
       });
     },
   );
-  ipcMain.handle("agenc:browserShow", (_event, visible: boolean) => {
-    browserPane.setVisible(visible);
+  ipcMain.handle("agenc:browserShow", (_event, visible: boolean, source?: string) => {
+    browserPane.setVisible(visible, source === "toolbar");
   });
   // The address bar: what the user typed, local files included. With the chat look a YAML or CSV file
   // shows as text, as one opened from the chat does.

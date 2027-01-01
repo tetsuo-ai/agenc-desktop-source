@@ -4,8 +4,8 @@
  * (`earn.quote`: what it keeps for running jobs). Display only: the transfer is quoted and confirmed
  * as before.
  */
+import { shownExact } from "./displayAmount.js";
 import type { AgentView, EarnFundingQuote, Money, OfferView } from "../../../../vendor/agenc-wallet/types.js";
-import { exactAmount } from "../../../../vendor/agenc-wallet/format.js";
 import { marketDollars } from "../../market.js";
 import { useOfferEditQuote } from "./offerEditQuote.js";
 
@@ -38,7 +38,7 @@ export function takeBackWarningText(service: string, needs: Money | null): strin
 
 export function usdcTakeBackWarning(service: string, deposits?: Money): string {
   return deposits
-    ? `${service} is on offer. Leave ${exactAmount(deposits)} for job deposits.`
+    ? `${service} is on offer. Leave ${shownExact(deposits)} for job deposits.`
     : `${service} is on offer. Taking USDC back may leave too little for job deposits.`;
 }
 

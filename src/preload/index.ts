@@ -7,6 +7,7 @@
 import type { ComposerProject, ComposerFileResults, ComposerSkill } from "../shared/composerCatalog.js";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { watchMessagesListing } from "./messageListing.js";
+import type { MessageAlerts } from "../shared/messages.js";
 import type { ListingView } from "../shared/messageListing.js";
 import type { DesktopUiRequest, DesktopUiResponse } from "../shared/desktopControl.js";
 import type { DisplayArtifactRequest } from "../main/displayArtifact.js";
@@ -136,8 +137,16 @@ declare const __MESSAGES_PILOT__: boolean;
 // The inbox sends changes only. Settings takes the sidebar off the page, so the
 // last count waits here for the one that comes back. A build without Messages has none of it.
 let messagesCount = 0;
-if (typeof __MESSAGES_PILOT__ !== "undefined" && __MESSAGES_PILOT__)
+const messagesListeners = new Set<() => void>();
+let pendingActivation = false;
+if (typeof __MESSAGES_PILOT__ !== "undefined" && __MESSAGES_PILOT__) {
   ipcRenderer.on("agenc:messagesCount", (_event, count: number) => { messagesCount = count; });
+  // A new Mac window can finish loading before React subscribes.
+  ipcRenderer.on("agenc:messagesActivate", () => {
+    pendingActivation = !messagesListeners.size;
+    for (const receive of messagesListeners) receive();
+  });
+}
 
 const api = {
   ...(typeof __MESSAGES_PILOT__ !== "undefined" && __MESSAGES_PILOT__ ? {
@@ -148,7 +157,7 @@ const api = {
     messageSeller: (token: string): Promise<void> =>
       (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive
         ? ipcRenderer.invoke("agenc:messageSeller", token) : Promise.reject(new Error("Press Message first.")),
-    messagesAlerts: (value?: { notifications: boolean; badge: boolean }): Promise<{ notifications: boolean; badge: boolean } | null> =>
+    messagesAlerts: (value?: MessageAlerts): Promise<MessageAlerts | null> =>
       ipcRenderer.invoke("agenc:messagesAlerts", value),
     messagesAgents: (value?: boolean): Promise<boolean | null> =>
       value !== true || (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive
@@ -158,9 +167,12 @@ const api = {
         ? ipcRenderer.invoke("agenc:messagesCopyContact") : Promise.resolve("Press Copy my contact first."),
     watchMessagesListing: (receive: (view: ListingView) => void) => watchMessagesListing(ipcRenderer, receive),
     onMessagesActivate: (receive: () => void) => {
-      const open = () => receive();
-      ipcRenderer.on("agenc:messagesActivate", open);
-      return () => { ipcRenderer.removeListener("agenc:messagesActivate", open); };
+      messagesListeners.add(receive);
+      if (pendingActivation) {
+        pendingActivation = false;
+        receive();
+      }
+      return () => { messagesListeners.delete(receive); };
     },
     onMessagesCount: (receive: (count: number) => void) => {
       const update = (_event: unknown, n: number) => receive(n);
@@ -655,8 +667,8 @@ const api = {
     width: number;
     height: number;
   }): Promise<void> => ipcRenderer.invoke("agenc:browserBounds", rect),
-  browserShow: (visible: boolean): Promise<void> =>
-    ipcRenderer.invoke("agenc:browserShow", visible),
+  browserShow: (visible: boolean, source?: "toolbar"): Promise<void> =>
+    ipcRenderer.invoke("agenc:browserShow", visible, source),
   browserSuspend: (suspended: boolean): Promise<void> =>
     ipcRenderer.invoke("agenc:browserSuspend", suspended),
   browserNewTab: (url?: string): Promise<string> =>

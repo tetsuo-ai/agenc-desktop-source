@@ -287,9 +287,7 @@ describe("system sidebar UI contract", () => {
     expect(app).toContain('setView("plugins");');
     expect(app).toContain('pluginsActive={view === "plugins"}');
     expect(app).toMatch(/<PluginsSurface\b[^>]*\/>/);
-    expect(app).toContain(
-      'useState<"main" | "plugins" | "routines" | "market" | "messages" | "settings">("main")',
-    );
+    expect(app).toContain("useState<Page>(initialPage)");
   });
 
   it("opens Plugins inside the persistent app shell and returns session actions to chat", () => {

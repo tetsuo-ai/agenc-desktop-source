@@ -35,7 +35,12 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 const configOf = (computer: Computer): BotConfig | null => {
   const file = join(computer.home, "config.json");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as BotConfig : null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as BotConfig;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 };
 /** Folders of a setup that is not finished. */
 const staged = (computer: Computer): string[] => existsSync(computer.home) ? readdirSync(computer.home).filter((name) => name.startsWith("new-")) : [];

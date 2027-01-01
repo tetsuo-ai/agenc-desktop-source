@@ -1,13 +1,13 @@
 // Only the Desktop owner chooses the profile. The archive contains display drafts
 // and immutable service inputs. Grants, pending approvals and rehearsal receipts
 // are local to the device.
+import { openNoFollow } from "../openNoFollow.js";
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import {
   copyFile,
   lstat,
   mkdir,
-  open,
   rename,
   rm,
   writeFile,
@@ -35,7 +35,7 @@ export interface ServiceSource {
 }
 
 async function bounded(file: string, max: number): Promise<Buffer> {
-  const fd = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const fd = await openNoFollow(file);
   try {
     const stat = await fd.stat();
     if (!stat.isFile() || stat.size > max)

@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { replaceFile } from "./replaceFile.js";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { compareVersions, isValidVersion } from "./updateManifest.js";
 import type { UpdaterLog } from "./updateLog.js";
@@ -38,7 +39,7 @@ export class UpdateVersionStore {
         try {
           await mkdir(dirname(this.file), { recursive: true });
           await writeFile(temporary, `${JSON.stringify({ version: highest })}\n`, { mode: 0o600 });
-          await rename(temporary, this.file);
+          await replaceFile(temporary, this.file);
         } catch (error) {
           this.log.warn(`Could not save the update version: ${error instanceof Error ? error.message : String(error)}`);
           await rm(temporary, { force: true }).catch(() => undefined);

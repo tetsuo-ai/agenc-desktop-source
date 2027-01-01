@@ -76,6 +76,8 @@ export function runsUnderAnotherName(packaged: boolean, appPath: string): boolea
 export const DROPPED_ENVIRONMENT: readonly string[] = ["SSLKEYLOGFILE", "ELECTRON_RUN_AS_NODE"];
 
 export function relaunchArgs(args: readonly string[]): string[] {
+  // A contact belongs to this visit only. Update helpers can persist the launch.
+  args = args.filter(arg => !/^agenc:/i.test(arg));
   if (testCdp) return [...args];
   return args.filter((arg, index) => !isDebugSwitch(arg) && !(index > 0 &&
     /^(?:--?|\/)remote-debugging-(port|address|targets)$/i.test(args[index - 1]!) && !/^[-/]/.test(arg)));

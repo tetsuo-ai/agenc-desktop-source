@@ -11,6 +11,7 @@
  * Only how things look and where they sit lives here: every approval, quote,
  * check and idempotency key stays in the card that owns it.
  */
+import { shownPrice } from "./displayAmount.js";
 import { operations, submission, useSubmissions, failedSubmissions } from "../../marketSubmissions.js";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { MarketBoundary } from "./MarketBoundary.js";
@@ -19,7 +20,7 @@ import type { JobLink, RecoveryView, JobAction } from "../../../../vendor/agenc-
 import { formatUsd, formatWait, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import type { ApprovalView, JobView, WorkerQuote } from "../../../../vendor/agenc-wallet/types.js";
 import { setupCardId, versionWords, type MarketOfferAsk, type WorkerSetupCard } from "../../../../shared/market.js";
-import { marketDollars, marketMessage, setEarning, useNow, type EarnsNotBackRow, type MarketData } from "../../market.js";
+import { marketMessage, setEarning, useNow, type EarnsNotBackRow, type MarketData } from "../../market.js";
 import { deliveryReadWarning, missingFileWords } from "../../../../shared/deliveryUnread.js";
 import { askedBySelf, forgetAsked, lookedAtAsked } from "./askedBySelf.js";
 import { BusinessRestore } from "./BusinessRestore.js";
@@ -124,7 +125,7 @@ const cents = (value: number | null | undefined): string | null => (value === nu
 function approvalRow(approval: ApprovalView, onDecide: (approve: boolean) => Promise<void>): WaitingRow {
   const postKind = approval.contestCosts ? "contest" : "request";
   const title = approval.service === null ? `Post a ${postKind}` : `Hire ${approval.service.name}`;
-  const price = marketDollars(approval.price);
+  const price = shownPrice(approval.price);
   const amount = approval.price?.mint === USDC_MINT
     ? shortApprovalCard(approval).total
     : price === null ? null : `${price} ${approval.service === null ? "reward" : "price"}`;
@@ -149,7 +150,7 @@ function offerRow(ask: MarketOfferAsk, onDecide: (approve: boolean) => Promise<v
 }
 
 function workRow(quote: WorkerQuote, name: string, refresh: () => void, onNotice: MarketNotice): WaitingRow {
-  const reward = marketDollars(quote.job.reward);
+  const reward = shownPrice(quote.job.reward);
   return {
     key: `work:${workSlot(quote)}`,
     work: quote,
@@ -164,7 +165,7 @@ function workRow(quote: WorkerQuote, name: string, refresh: () => void, onNotice
 }
 
 function setupRow(card: WorkerSetupCard, refresh: () => void): WaitingRow {
-  const total = card.funding ? marketDollars(card.funding.totalFromMain) : null;
+  const total = card.funding ? shownPrice(card.funding.totalFromMain) : null;
   return {
     key: `setup:${setupCardId(card)}`,
     title: card.paid ? `Set up ${card.paid.name} for paid jobs` : `Set up ${card.name} to take work`,
@@ -221,7 +222,7 @@ function earnsRow(row: EarnsNotBackRow, onHome: () => void, refresh: () => void)
     title: `Switch Earns back on for ${row.name}`,
     meta: [`${row.name} was taking paid jobs before Market started again`],
     note: row.reason === null ? "Market could not switch its Earns back on." : marketMessage(row.reason),
-    action: { label: "Open Home", run: onHome },
+    action: { label: "Open Home", run: () => onHome() },
     more: <KeepEarnsOff row={row} refresh={refresh} />,
   };
 }
@@ -338,7 +339,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
   readonly refresh: () => void;
   readonly onNotice: MarketNotice;
   /** Shows Home, where each agent's Earns switch is. */
-  readonly onHome?: () => void;
+  readonly onHome?: (service?: { agentId: string; offerId: string }) => void;
 }): WaitingRow[] {
   const rows: WaitingRow[] = [];
   const items = waitingItems(data, now);
@@ -355,7 +356,9 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
   for (const row of items.earns) rows.push(earnsRow(row, onHome, refresh));
   for (const { agent, offer } of items.renewals) rows.push({
     key: `renew:${agent.id}:${offer.id}`, title: offer.name, meta: [agent.name], note: renewalLine(agent.id, offer),
-    action: { label: RENEW_LABEL, button: <RenewButton agentId={agent.id} agentName={agent.name} offer={offer} refresh={refresh} /> },
+    action: offer.renewal === "refused"
+      ? { label: "Edit on Home", run: () => onHome({ agentId: agent.id, offerId: offer.id }) }
+      : { label: RENEW_LABEL, button: <RenewButton agentId={agent.id} agentName={agent.name} offer={offer} refresh={refresh} /> },
   });
   for (const { job, failure } of items.failedJobs) {
     rows.push({
@@ -373,7 +376,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
   // rt14-c: the wallet names the main balance "", so what the person ordered is not "for your agent".
   const whose = (job: JobView) => job.agentId === "" ? "For you" : `For ${names.get(job.agentId) ?? "your agent"}`;
   for (const job of delivered) {
-    const price = marketDollars(job.price);
+    const price = shownPrice(job.price);
     // rt12-a 3: two jobs of one service read the same; the request (or the time) tells them apart.
     const title = readyTitle(job);
     const counts = hints.get(title);
@@ -392,7 +395,7 @@ export function waitingRows({ data, names, now, onDecide, onDecideOffer, onLook,
     rows.push({
       key: `turned-down:${job.id}`,
       title: `A buyer turned down ${names.get(job.agentId) ?? "your agent"}'s work`,
-      meta: [jobTitle(job.title), marketDollars(job.price)],
+      meta: [jobTitle(job.title), shownPrice(job.price)],
       note: text,
       action: { label: "Look at it", run: () => onLook(job) },
     });

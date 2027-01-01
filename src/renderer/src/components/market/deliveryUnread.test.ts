@@ -40,7 +40,7 @@ describe("a delivery that cannot be read here", () => {
     ]);
     // A private delivery is read with its own buttons on the job, never from the delivery store.
     expect(deliveryUnreadLines({ ...job, deliveryUnread: undefined }, NOW, true)).toEqual([
-      "This delivery is private, so it is not shown here. Read it with Inspect verified delivery, or Collect private delivery.",
+      "This delivery is private, so it is not shown here. Choose Collect private delivery to read it.",
       "If nobody reviews it, it is paid in 15 hours.",
     ]);
   });

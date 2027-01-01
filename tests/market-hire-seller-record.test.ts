@@ -365,3 +365,53 @@ it("checks only the open seller, replacing a ready record without moving the for
     expect(opened).toEqual(Array(done).fill(HAIKU));
   } finally { await market.unmount(); }
 });
+
+it("keeps finished jobs separate from payments through a hire quote", async () => {
+  const { market, ask } = await openHire({ rows: row => ({ ...noRecord("unavailable")(row), sellerFinished: 7 }) });
+  try {
+    expect(market.textOf(LIST)).toContain("7 jobs finished by this seller");
+    expect(market.textOf(LIST)).not.toContain("paid jobs");
+    await market.press("Hire", LIST);
+    await ask("Write a haiku about ice.");
+    expect(market.textOf(FORM)).toContain("7 jobs finished by this seller");
+    expect(market.textOf(FORM)).not.toContain("none yet");
+  } finally { await market.unmount(); }
+});
+
+it("stops asking for missing payments while an open seller's finished count sits idle", async () => {
+  const { market } = await openHire({ rows: row => ({ ...noRecord("unavailable")(row), sellerFinished: 1 }) });
+  try {
+    await market.press("Hire", LIST);
+    await market.advance(10 * MINUTE);
+    market.reset();
+    await market.advance(5 * MINUTE);
+    expect(market.calls()["market.find"] ?? 0).toBe(0);
+    expect(market.textOf(FORM)).toContain("1 job finished by this seller");
+  } finally { await market.unmount(); }
+});
+
+it("shows a verified service payment and the seller's wider completion count separately", async () => {
+  const { market } = await openHire({ rows: row => ({
+    ...row, jobsDone: 1, buyers: 1, sellerFinished: 6, offeredBy: { ...row.offeredBy!, jobsDone: 1 },
+  }) });
+  try {
+    expect(market.textOf(LIST)).toContain("1 paid job");
+    await market.press("Hire", LIST);
+    expect(market.textOf(FORM)).toContain("6 jobs finished by this seller");
+    expect(market.textOf(FORM)).not.toContain("Paid jobs, all services");
+  } finally { await market.unmount(); }
+});
+
+it("replaces an old zero when a later read knows the seller finished jobs", async () => {
+  const { market, state } = await openHire({ rows: row => ({
+    ...row, rating: null, ratingCount: 0, jobsDone: 0, buyers: 0, paid: none,
+    offeredBy: { ...row.offeredBy!, jobsDone: 0 },
+  }) });
+  try {
+    expect(market.textOf(LIST)).toContain("No paid jobs yet");
+    state.list = rows => rows.map(row => ({ ...noRecord("unavailable")(row), sellerFinished: 3 }));
+    await market.advance(EVERY);
+    expect(market.textOf(LIST)).toContain("3 jobs finished by this seller");
+    expect(market.textOf(LIST)).not.toContain("No paid jobs yet");
+  } finally { await market.unmount(); }
+});

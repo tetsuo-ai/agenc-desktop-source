@@ -63,6 +63,7 @@ function fixture(withResync = false, timeline = false) {
   const authorityReadGenerationsRef = { current: new Map<string, number>() };
   const deletedSessionIdsRef = { current: new Set<string>() };
   const scope = {
+    setChatDraft: vi.fn(),
     stateRef, authorityBudgetsRef, authorityReadGenerationsRef, deletedSessionIdsRef, hydrateSessionRef,
     pendingTranscriptsRef: { current: new Set<string>() },
     queuedHydrationsRef: { current: new Set<string>() },
@@ -243,6 +244,7 @@ describe("manually retrying a restored chat", () => {
     chat.open();
     await vi.advanceTimersByTimeAsync(0);
     chat.terminate();
+    expect(chat.setChatDraft).toHaveBeenCalledExactlyOnceWith(session.sessionId, "");
     // Even a stale click before React updates its metadata cannot reopen it.
     chat.dispatch({ type: "activate", sessionId: session.sessionId });
     chat.retry();

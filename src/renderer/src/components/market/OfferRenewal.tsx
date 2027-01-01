@@ -62,6 +62,6 @@ export function OfferRenewal({ now, ...props }: Props & { now: number }) {
   if (!renewalDue(props.offer, now)) return null;
   return <>
     <small>{renewalLine(props.agentId, props.offer)}</small>
-    <RenewButton {...props} />
+    {props.offer.renewal !== "refused" && <RenewButton {...props} />}
   </>;
 }

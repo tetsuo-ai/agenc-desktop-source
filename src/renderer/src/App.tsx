@@ -63,7 +63,9 @@ import { AgentSignInLine, useAgentSignIn } from "./components/AgentSignIn.js";
 import { isOutsideChatId, outsideModelLabel, outsidePermissionChoices, type OutsideAgentId, type OutsideChatState } from "../../shared/outsideAgents.js";
 import { agentModeNotice, OpenInCliButton, OutsideCliBanner, OutsideModelPill, outsideCliOpenText } from "./components/OutsideChatControls.js";
 import { cleanTurnError, sessionNoticeAfterTranscript, sessionNoticeAfterTurnEvent, type SessionNotice } from "./sessionNotice.js";
-import { moveChatDraft, setChatDraft } from "./chatDrafts.js";
+import { readPaneLayout, savePaneLayout } from "./paneLayout.js";
+import { initialPage, rememberPage, type Page } from "./lastPage.js";
+import { WELCOME, moveChatDraft, pruneChatDrafts, readChatDraft, setChatDraft } from "./chatDrafts.js";
 import { compactingNotice, compactNotice } from "./compactChat.js";
 import { agentSwitchFailure, continueInAgencFailure, newChatFailure, PlainWords, type NewChatFailure } from "./coreRefusal.js";
 import { QuickStartError } from "./components/QuickStartError.js";
@@ -456,7 +458,7 @@ export function App({
   const whisperPreparationRef = useRef<WhisperPreparation | null>(null);
   const [whisperPreparing, setWhisperPreparing] = useState(false);
   const whisperNavigationEpochRef = useRef(0);
-  const welcomeDraftRef = useRef<ComposerDraft>({ text: "", attachments: [] });
+  const welcomeDraftRef = useRef<ComposerDraft>({ text: readChatDraft(WELCOME), attachments: [] });
   const [, refreshWhisperReadiness] = useState(0);
   const rememberWelcomeDraft = useCallback((draft: ComposerDraft): void => {
     const readinessChanged = welcomeDraftRef.current.ready !== draft.ready;
@@ -879,6 +881,7 @@ export function App({
    * in the daemon and has no conversation of its own, so the session is
    * opened here and each stage it reaches is written into that transcript.
    */
+  type HomeGoal = { modes: readonly string[]; text?: string; onSent?: () => void };
   const startGoalRun = (
     goal: string,
     cwd: string,
@@ -886,7 +889,7 @@ export function App({
     inSession?: string,
     root: string | null = null,
     /** Modes handed to the new chat until run.start accepts the Goal. */
-    chatModes?: readonly string[],
+    chatModes?: HomeGoal,
   ): Promise<void> => {
     goalNoticeGenerationRef.current += 1;
     // Home Goals use the welcome pick, never the chat created to narrate them.
@@ -950,7 +953,10 @@ export function App({
             ...current,
             [sessionId]: (current[sessionId] ?? []).filter((key) => key !== "goal"),
           }));
-          if (inSession === undefined) setHomeModes([]);
+          if (inSession === undefined) {
+            chatModes?.onSent?.();
+            setHomeModes([]);
+          }
           changeSessionMeta(sessionId, { lastInteraction: "goal", goalRunId: runId });
           narrateGoal(sessionId, [{ kind: "user", id: `goal-ask:${uid()}`, text: goal }]);
           const startedAtMs = Date.now();
@@ -997,9 +1003,9 @@ export function App({
         if (sessionId === null) return;
         changeSessionMeta(sessionId, { title: titleFromPrompt(goal), titleSource: "prompt" });
         if (chatModes !== undefined) {
-          setModesBySession((current) => ({ ...current, [sessionId]: chatModes }));
+          setModesBySession((current) => ({ ...current, [sessionId]: chatModes.modes }));
           // Keep the submitted draft visible if the daemon refuses the run.
-          returnPromptToComposer(goal, sessionId);
+          returnPromptToComposer(chatModes.text ?? goal, sessionId);
         }
         return narrateIn(sessionId);
       })
@@ -1124,7 +1130,7 @@ export function App({
     content: string,
     cwd: string,
     inSession?: string,
-    chatModes?: readonly string[],
+    chatModes?: HomeGoal,
   ): boolean | undefined => {
     if (!composerModeKeys.includes("goal")) return undefined;
     const goal = stripModePrefixes(content).trim();
@@ -1226,10 +1232,11 @@ export function App({
   const worktreeNextRef = useRef(false);
   worktreeNextRef.current = worktreeNext && timelineEnabled();
   const [sideOrder, setSideOrder] = useState<readonly SidePane[]>([]);
-  const [sideWide, setSideWide] = useState(false);
+  const [paneLayout] = useState(readPaneLayout);
+  const [sideWide, setSideWide] = useState(paneLayout.wide);
   const [groupChats, setGroupChats] = useState<string[]>([]);
   /** Share of the column the top pane gets, as a percentage. */
-  const [splitPct, setSplitPct] = useState(50);
+  const [splitPct, setSplitPct] = useState(paneLayout.split);
   // Kept mounted while it animates out, so closing is not a jump cut.
   const [sideMounted, setSideMounted] = useState(false);
   const [sideShown, setSideShown] = useState(false);
@@ -1331,10 +1338,7 @@ export function App({
       window.cancelAnimationFrame(second);
     };
   }, [sideOpen]);
-  // A second pane arriving (or leaving) resets the split to even.
-  useEffect(() => {
-    if (sideOrder.length === 2) setSplitPct(50);
-  }, [sideOrder.length]);
+  useEffect(() => savePaneLayout(sideWide, splitPct), [sideWide, splitPct]);
   useEffect(() => {
     setSidePulse((value) => value + 1);
   }, [sideShown, sideWide, splitPct, sideOrder]);
@@ -1443,7 +1447,7 @@ export function App({
     query.addEventListener("change", resize);
     return () => query.removeEventListener("change", resize);
   }, [compactSidebar]);
-  const [view, setViewValue] = useState<"main" | "plugins" | "routines" | "market" | "messages" | "settings">("main");
+  const [view, setViewValue] = useState<Page>(initialPage);
   // Messages opens beside the normal session rail without changing the saved
   // sidebar preference or the compact layout used by other sections.
   const [messagesRailHidden, setMessagesRailHidden] = useState(false);
@@ -1452,6 +1456,7 @@ export function App({
     if (next === "messages") setMessagesRailHidden(false);
     else messageSettings.current = false;
     if (next !== "main") cancelWhisperPreparation();
+    rememberPage(next);
     setViewValue(next);
   }, [cancelWhisperPreparation]);
   // Settings replaces the whole window. "Back to app" returns to the page it was opened from.
@@ -1468,15 +1473,17 @@ export function App({
     );
   const sessionNavigationRef = useRef(sessionNavigation);
   sessionNavigationRef.current = sessionNavigation;
-  const resumeLastChat = useRef(true);
+  const resumeLastChat = useRef(view === "main");
   const commitSessionNavigation = useCallback(
     (next: SessionNavigationHistory): void => {
       // Count even repeated New session selections while voice setup awaits Core.
       whisperNavigationEpochRef.current += 1;
       resumeLastChat.current = false;
       if (timelineEnabled()) {
-        if (next.current) window.localStorage.setItem("agenc-desktop:last-chat", next.current);
-        else window.localStorage.removeItem("agenc-desktop:last-chat");
+        try {
+          if (next.current) window.localStorage.setItem("agenc-desktop:last-chat", next.current);
+          else window.localStorage.removeItem("agenc-desktop:last-chat");
+        } catch { /* Navigation still works. */ }
       }
       if (next === sessionNavigationRef.current) return;
       sessionNavigationRef.current = next;
@@ -1530,7 +1537,6 @@ export function App({
     setAgentsOpen(false);
     setSideMounted(false);
     setSideShown(false);
-    setSideWide(false);
     void window.agenc.browserShow(false);
     setSessionContextMode("docked");
   }, [sessionContextMode]);
@@ -4129,6 +4135,7 @@ export function App({
       imageAttachments: readonly string[] = [],
       guard?: SessionCreationGuard,
       composerText?: string,
+      onSent?: () => void,
     ) => {
       if (guard && !guard.current()) return null;
       if (!welcomeModelUsable) {
@@ -4166,8 +4173,10 @@ export function App({
             commitSessionNavigation(visitSessionNavigation(sessionNavigationRef.current, session.sessionId));
             dispatch({ type: "activate", sessionId: session.sessionId });
           }
-          if (content !== null && (!guard || guard.current()))
+          if (content !== null && (!guard || guard.current())) {
             sendPrompt(session.sessionId, content, undefined, imageAttachments, undefined, undefined, composerText);
+            onSent?.();
+          }
           setWelcomeDraftKept(null);
           return session.sessionId;
         } catch (error) {
@@ -4197,7 +4206,7 @@ export function App({
         setWelcomeDraftKept(null);
         // Retain the selection while setup can fail. A successful start
         // consumes Goal in both composers so follow-ups are ordinary chat.
-        const chatModes = homeModesRef.current;
+        const chatModes = { modes: homeModesRef.current, text: composerText, onSent };
         if (divertToGoal(content, cwd, undefined, chatModes) !== undefined) {
           return;
         }
@@ -4252,7 +4261,8 @@ export function App({
           [created]: content === null ? homeModesRef.current : composerModesAfterSend(homeModesRef.current),
         }));
         if (!guard) setHomeModes([]);
-        // The welcome message went to that conversation (Whisper's too).
+        // Whisper takes its draft later, when the destination is ready.
+        if (content !== null) onSent?.();
         setWelcomeDraftKept(null);
       }
       // The person opened another place while Core made the chat: the chat
@@ -4519,6 +4529,7 @@ export function App({
   const terminateSession = useCallback(
     (session: SessionInfo) => {
       deletedSessionIdsRef.current.add(session.sessionId);
+      setChatDraft(session.sessionId, "");
       cancelAuthorityRead(session.sessionId);
       clearBlockRunsForSession(session.sessionId);
       if (state.activeSessionId === session.sessionId) {
@@ -4712,6 +4723,25 @@ export function App({
   // identities stable while a turn streams so the sidebar model does not
   // regroup and sort on every token tick. Hooks stay above the early returns.
   const snapshotSessions = snapshot?.sessions ?? EMPTY_SESSIONS;
+  useEffect(() => {
+    if (snapshot?.status !== "connected") return;
+    // A connection can precede the first list. Check the latest inventory
+    // after startup and periodically even if the sidebar never changes.
+    let stopped = false;
+    const prune = async () => {
+      const ready = await window.agenc.runtimeReadiness?.().catch(() => null);
+      const current = stateRef.current.snapshot;
+      if (stopped || !ready?.inventory?.sessions || current?.status !== "connected") return;
+      pruneChatDrafts(current.sessions.map(session => session.sessionId), persistedSessionMetaRef.current);
+    };
+    const first = window.setTimeout(prune, 5000);
+    const later = window.setInterval(prune, 3600000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(first);
+      window.clearInterval(later);
+    };
+  }, [snapshot?.status]);
   const storedWorkspaces = useMemo<readonly string[]>(() => {
     try {
       const raw = window.localStorage.getItem("agenc-desktop:workspaces");
@@ -4764,7 +4794,9 @@ export function App({
       resumeLastChat.current = false;
       return;
     }
-    const id = window.localStorage.getItem("agenc-desktop:last-chat");
+    let id: string | null;
+    try { id = window.localStorage.getItem("agenc-desktop:last-chat"); }
+    catch { id = null; }
     if (!id) { resumeLastChat.current = false; return; }
     const session = navigableSessions.find(entry => entry.sessionId === id);
     if (session) visitSession(session);
@@ -5073,6 +5105,8 @@ export function App({
       // latest committed welcome draft, not the draft at RPC completion.
       pending.navigation = whisperNavigationEpochRef.current + 1;
       setWhisperDraftTransfer({ sessionId: pending.sessionId, id: uid(), draft: welcomeDraftRef.current });
+      moveChatDraft(WELCOME, pending.sessionId);
+      welcomeDraftRef.current = { text: "", attachments: [] };
       activate();
       return;
     }
@@ -6079,7 +6113,7 @@ export function App({
         onClick={() => {
           const next = !browserState.visible;
           if (next) setSessionContextMode("closed");
-          void window.agenc.browserShow(next);
+          void window.agenc.browserShow(next, "toolbar");
         }}
       >
         {headerIcons ? <HeaderIcon name="browser" /> : (
@@ -6477,6 +6511,7 @@ export function App({
                 whisperAvailable={isWhisperAvailable()}
                 whisperPreparing={whisperPreparing}
                 onToggleWhisper={toggleComposerWhisper}
+                welcome
                 onDraftChange={rememberWelcomeDraft}
                 {...(welcomeDraftKept !== null ? { draftTransfer: { id: welcomeDraftKept, draft: welcomeDraftRef.current } } : {})}
                 onFocus={prepareNewChat}
@@ -6504,7 +6539,13 @@ export function App({
                 onSend={(content, imageAttachments, _files, composerText) => {
                   if (whisperPreparationRef.current !== null) return false;
                   if (group.addressed) return group.sendGroup(content, imageAttachments);
-                  void quickStart(content, imageAttachments, undefined, composerText);
+                  const sent = readChatDraft(WELCOME);
+                  void quickStart(content, imageAttachments, undefined, composerText, () => {
+                    // A side chat or a slow creation must not clear a newer draft.
+                    if (readChatDraft(WELCOME) !== sent) return;
+                    setChatDraft(WELCOME, "");
+                    welcomeDraftRef.current = { text: "", attachments: [] };
+                  });
                   return welcomeModelUsable && (settings.defaultProjectMode === "none" || !!selectedProjectCwd);
                 }}
                 onStop={cancelWhisperPreparation}
@@ -6771,6 +6812,7 @@ export function App({
           routine={modelChoiceRequest === "routine"}
           session={choosingSessionModel}
           needsModel={modelChoiceRequest === "send"}
+          welcome={modelChoiceRequest === null}
         />}
         {activeSession && groupChats.includes(activeSession.sessionId) && groupChats.map(id => {
           if (id === activeSession.sessionId) return null;

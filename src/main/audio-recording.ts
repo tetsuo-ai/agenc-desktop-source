@@ -1,5 +1,5 @@
-import { constants } from "node:fs";
-import { chmod, mkdir, open, writeFile } from "node:fs/promises";
+import { openNoFollow } from "./openNoFollow.js";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 
 /** Fits inside Core's 16 MiB JSON frame after base64 expansion. */
@@ -134,7 +134,7 @@ export async function readApprovedAudioFile(
   path: string,
   expectedIdentity?: ApprovedFileIdentity,
 ): Promise<Uint8Array> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await openNoFollow(path);
   try {
     const info = await handle.stat();
     if (!info.isFile() || info.size <= 0) {

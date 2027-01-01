@@ -8,17 +8,18 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 /** A window made hidden. As in Electron, showing and hiding it says so at once. */
-function hiddenWindow() {
+function hiddenWindow(maximized?: boolean) {
   const win = Object.assign(new EventEmitter(), {
     webContents: new EventEmitter(),
     destroyed: false,
     visible: false,
     isDestroyed: (): boolean => win.destroyed,
     isVisible: (): boolean => win.visible,
+    maximize: vi.fn(),
     show: vi.fn((): void => { win.visible = true; win.emit("show"); }),
     hide: (): void => { win.visible = false; win.emit("hide"); },
   });
-  showWhenReady(win as unknown as BrowserWindow);
+  showWhenReady(win as unknown as BrowserWindow, maximized);
   return win;
 }
 type Win = ReturnType<typeof hiddenWindow>;
@@ -43,6 +44,15 @@ describe("showWhenReady", () => {
     expect(win.show).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(60_000);
     expect(win.show).toHaveBeenCalledTimes(1);
+  });
+
+  it("enlarges a maximized window before anybody sees it", () => {
+    const win = hiddenWindow(true), usual = hiddenWindow();
+    win.show.mockImplementation(() => { expect(win.maximize).toHaveBeenCalledOnce(); win.visible = true; win.emit("show"); });
+    win.emit("ready-to-show");
+    usual.emit("ready-to-show");
+    expect(win.show).toHaveBeenCalledOnce();
+    expect(usual.maximize).not.toHaveBeenCalled();
   });
 
   it("shows a loaded window that never gets ready after two seconds, once", () => {

@@ -1,4 +1,5 @@
-import { exactAmount, formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
+import { shownExact } from "./displayAmount.js";
+import { formatUsd, parseUsdc, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import { checkOutputAgreement, DEFAULT_OUTPUT_AGREEMENT, outputAgreementCriterion } from "../../../../vendor/agenc-wallet/job-exchange.js";
 import type { MethodParams } from "../../../../vendor/agenc-wallet/protocol.js";
 import type { ApprovalView, Money, WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
@@ -42,8 +43,8 @@ export function recordOnce(rows: readonly { cost: PostCost }[]) {
   return rows.reduce((most, { cost }) => BigInt(cost.record ?? 0) > most ? BigInt(cost.record!) : most, 0n);
 }
 
-export const solText = (value: string | bigint) => exactAmount({ lamports: String(value), usdCents: null });
-const usdcText = (value: string | bigint) => exactAmount({ mint: USDC_MINT, decimals: 6, lamports: String(value), usdCents: null });
+export const solText = (value: string | bigint) => shownExact({ lamports: String(value), usdCents: null });
+const usdcText = (value: string | bigint) => shownExact({ mint: USDC_MINT, decimals: 6, lamports: String(value), usdCents: null });
 export function costText({ usdc, sol, usdCents }: PostCost | ReturnType<typeof totals>, join = " + ") {
   if (BigInt(usdc)) return usdcText(usdc) + join + solText(sol);
   return usdCents !== undefined && Number.isFinite(usdCents) ? marketDollars({ lamports: String(sol), usdCents }) : null;

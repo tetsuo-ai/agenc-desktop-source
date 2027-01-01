@@ -127,6 +127,9 @@ deb:
 # to start. The license still ships as LICENSE.agenc.txt (linux.extraFiles).
 
 mac:
+  protocols:
+    - name: AgenC Messages
+      schemes: [agenc]
   icon: build/icon.png
   category: public.app-category.developer-tools
   hardenedRuntime: true
@@ -174,6 +177,7 @@ win:
   artifactName: "AgenC-${version}-win-${arch}.${ext}"
 
 nsis:
+  include: build/contact-protocol.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

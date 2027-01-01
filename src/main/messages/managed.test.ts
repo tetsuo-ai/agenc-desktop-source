@@ -1434,7 +1434,7 @@ it("waits between unlocked polls, allows owner actions and aborts immediately on
   await vi.advanceTimersByTimeAsync(10);
   const stop = f.h.handle({ action: "stopConversation", chat: 1, account: peer, stopId: 1 });
   expect(f.active()).toBe(false);
-  expect(await waiting).toEqual(denied);
+  expect(await waiting).toMatchObject({ ...denied, reason: expect.stringMatching(/owner stopped.*do not retry/i) });
   await stop;
   expect(f.names()).not.toContain("mark_read");
 });
@@ -4238,4 +4238,266 @@ it("retries a pending privacy choice after the first account read on reconnect f
   report("online");
   await vi.advanceTimersByTimeAsync(60_001);
   expect(f.call).toHaveBeenCalledWith("change_account_setting", { setting: { direct_messages: "contacts" } });
+});
+
+const edit = { action: "draft", owner: id, account: peer, chat: 1, safety: "12345 67890 12345", text: "Unsent\n🌙" };
+const showDraft = { action: "show", chat: 1 };
+it("reads and rewrites a version 1 profile carrying an optional draft", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  const { action, ...entry } = edit;
+  const profile = { ...vault.read()!, drafts: [entry] };
+  vault.write(profile);
+  vault.write({ ...vault.read()!, locked: true });
+  expect(vault.read()).toMatchObject({ version: 1, locked: true, drafts: [entry] });
+  expect(readFileSync(join(f.setup.home, "desktop.sealed")).includes("Unsent")).toBe(false);
+});
+
+it("seals only the displayed draft and restores it after restart without sending", async () => {
+  const f = await conversation();
+  await f.h.handle(showDraft);
+  // The last letter can arrive when another window is in front already.
+  f.focus(false);
+  expect(await f.h.saveDraft(edit)).toBe(true);
+  f.focus(true);
+  for (const bad of [{ safety: "another" }, { owner: peer }, { account: id }, { chat: 2 }])
+    expect(await f.h.saveDraft({ ...edit, ...bad })).toBeUndefined();
+  expect(await f.h.saveDraft({ ...edit, text: "é".repeat(8193) })).toBe(false);
+  f.h.dispose();
+  const next = f.start();
+  expect(await next.saveDraft(edit)).toBeUndefined();
+  await next.resume();
+  expect(await next.handle(showDraft)).toMatchObject({ inbox: { draft: edit.text } });
+  f.person.safety_number = "98765 43210 55555";
+  expect(await next.handle(showDraft)).not.toMatchObject({ inbox: { draft: edit.text } });
+  expect(await next.saveDraft(edit)).toBeUndefined();
+  await next.handle({ action: "lock" });
+  expect(await next.handle(showDraft)).not.toHaveProperty("inbox.draft");
+  expect(await next.saveDraft(edit)).toBeUndefined();
+  expect(f.names()).not.toContain("send");
+});
+
+it.each(["pause", "quit", "lock", "sleep"])("writes a typed line once, at the latest on %s", async end => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  vi.useFakeTimers();
+  const write = vi.spyOn(Vault.prototype, "write");
+  const typed = [...edit.text].map((_, n, all) => f.h.saveDraft({ ...edit, text: all.slice(0, n + 1).join("") }));
+  await vi.advanceTimersByTimeAsync(399);
+  expect(write).not.toHaveBeenCalled();
+  if (end === "pause") await vi.advanceTimersByTimeAsync(1);
+  else if (end === "quit") f.h.dispose();
+  else if (end === "sleep") f.h.pause();
+  else await f.h.handle({ action: "lock" });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(await Promise.all(typed)).toEqual(typed.map(() => true));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(vault.read()?.drafts).toMatchObject([{ chat: 1, text: edit.text }]);
+  expect(vault.read()?.locked).toBe(end === "lock");
+});
+
+it("writes at least every three seconds while somebody types on", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  vi.useFakeTimers();
+  for (let n = 1; n <= 10; n++) {
+    void f.h.saveDraft({ ...edit, text: "x".repeat(n) });
+    await vi.advanceTimersByTimeAsync(300);
+  }
+  expect(vault.read()?.drafts).toMatchObject([{ text: "x".repeat(10) }]);
+});
+
+it("changes nothing but the drafts when a late write meets a newer lock", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  const late = f.h.saveDraft(edit);
+  vault.write({ ...vault.read()!, locked: true, requireTouchID: true });
+  expect(await late).toBe(true);
+  expect(vault.read()).toMatchObject({ locked: true, requireTouchID: true, drafts: [{ text: edit.text }] });
+});
+
+it("never writes a line that was sent right after the last letter", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  const write = vi.spyOn(Vault.prototype, "write");
+  const late = f.h.saveDraft(edit);
+  expect((await f.h.handle({ action: "send", chat: 1, account: peer, text: edit.text })).ok).toBe(true);
+  expect(await late).toBe(true);
+  expect(write.mock.calls.some(([state]) => state.drafts?.length)).toBe(false);
+  expect(vault.read()?.drafts).toBeUndefined();
+});
+
+it("does not bring a deleted profile back with a late write", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  const late = f.h.saveDraft(edit);
+  doubles.focused.mockReturnValue({isDestroyed:()=>false});
+  doubles.show.mockResolvedValue({response:1});
+  await f.h.handle({action:"delete",account:id});
+  await late;
+  expect(vault.exists()).toBe(false);
+});
+
+it.each(["send", "clear", "sign out", "delete"])("removes a sealed draft on %s", async why => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  expect(await f.h.saveDraft(edit)).toBe(true);
+  if (why === "send") {
+    const send = { action: "send", chat: 1, account: peer, text: edit.text };
+    f.focus(false);
+    expect(await f.h.handle(send)).toMatchObject({ unsent: true });
+    expect(vault.read()?.drafts).toHaveLength(1);
+    f.focus(true);
+    expect((await f.h.handle(send)).ok).toBe(true);
+  } else if (why === "clear") expect(await f.h.saveDraft({ ...edit, text: "" })).toBe(true);
+  else if (why === "sign out") {
+    signOut(f);
+    // At once, without waiting for the timer.
+    expect(vault.read()?.drafts).toBeUndefined();
+    expect(await f.h.saveDraft(edit)).toBeUndefined();
+    expect(await f.h.handle(showDraft)).not.toMatchObject({ inbox: { draft: edit.text } });
+  } else {
+    doubles.focused.mockReturnValue({isDestroyed:()=>false});
+    doubles.show.mockResolvedValue({response:1});
+    await f.h.handle({action:"delete",account:id});
+    expect(vault.exists()).toBe(false);
+  }
+  await vi.waitFor(() => expect(vault.read()?.drafts).toBeUndefined());
+  expect(f.names().filter(m => m === "send")).toHaveLength(why === "send" ? 1 : 0);
+});
+
+it("keeps the owner's Stop across tool calls until the owner writes again", async () => {
+  const f = await conversation();
+  Object.assign(f.policy, { turn: () => "owner-turn" });
+  await f.allow();
+  await f.h.handle({ action:"stopConversation", account:peer, chat:1, stopId:1 });
+  f.state.focused = f.state.selected = true;
+  f.review.starting("local-chat", false);
+  for (const proposal of [receive, send()])
+    expect(await f.review(f.caller, proposal)).toMatchObject({ status:"declined", reason:expect.stringMatching(/owner stopped.*do not retry/i) });
+  expect(doubles.show).toHaveBeenCalledOnce();
+  f.review.starting("local-chat", true);
+  await f.allow();
+});
+
+it("checks direct consent again after status and dials only the same waiting session", async () => {
+  const f = await conversation();
+  f.values.status = { status:"waiting" };
+  f.setup.directAllowed = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  f.call.mockClear();
+  await f.h.dial();
+  expect(f.names()).not.toContain("connect");
+  f.setup.directAllowed = () => true;
+  f.call.mockClear();
+  await f.h.dial();
+  expect(f.names()).toEqual(["status","connect"]);
+});
+
+it("explains why buyers cannot reach a moved account only for that account's old code", async () => {
+  const f = await conversation();
+  f.values.identity = { code: "A".repeat(43) };
+  const contact = { account: id, name: signup.name, code: "s".repeat(43) };
+  const call = vi.fn(async (method: string) => ({ ok: true, result: method === "overview"
+    ? { network:"mainnet", agents:[{ id:"Pine", name:"Pine" }] }
+    : { agent:"Pine", contact, inUse:false } }));
+  const listing = f.h.bindListing({ state:{ status:"ready", network:"mainnet" }, walletInstance:()=>1, call } as never, vi.fn());
+  const view = await listing.read();
+  expect(view.pages[0]).toMatchObject({ state:"other", oldCode:true });
+  expect(view.notice).toMatch(/buyers.*reach.*Replace/i);
+  contact.account = peer;
+  expect((await listing.read()).notice).toBeUndefined();
+  expect(call.mock.calls.flat()).not.toContain("agents.setContact");
+});
+
+it("clears just the accepted line even if reading the inbox then fails", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  expect(await f.h.saveDraft(edit)).toBe(true);
+  const second = { ...f.chat, id:2 };
+  f.values.chats = [f.chat,second];
+  f.values.chat = second;
+  f.values.messages = [];
+  await f.h.handle({ action:"show", chat:2 });
+  expect(await f.h.saveDraft({ ...edit, chat:2, text:"Other draft" })).toBe(true);
+  f.values.chat = f.chat;
+  expect(await f.h.handle(showDraft)).toMatchObject({ inbox:{ draft:edit.text } });
+  const call = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (m, args) => {
+    if (m === "send") f.problem.set("chats", Error("snapshot"));
+    return call(m, args);
+  });
+  const reply = await f.h.handle({ action:"send", chat:1, account:peer, text:edit.text });
+  expect(reply.ok).toBe(false);
+  expect(f.names().filter(m => m === "send")).toHaveLength(1);
+  await vi.waitFor(() => expect(vault.read()?.drafts).toHaveLength(1));
+  expect(vault.read()?.drafts).toMatchObject([{ chat:2, text:"Other draft" }]);
+});
+
+it("warns if the keychain fails after sending and retries only the local cleanup", async () => {
+  const f = await conversation(), vault = new Vault(f.setup);
+  await f.h.handle(showDraft);
+  expect((await f.h.handle({ action:"send", chat:1, account:peer, text:"First line" })).ok).toBe(true);
+  f.call.mockClear();
+  expect(await f.h.saveDraft(edit)).toBe(true);
+  doubles.available = false;
+  expect(await f.h.handle({ action:"send", chat:1, account:peer, text:edit.text })).toMatchObject({ ok:true, inbox:{ draft:"" } });
+  await sleep(450);
+  expect(await f.h.handle(showDraft)).toMatchObject({ ok:true, inbox:{ draft:"", draftWarning:true } });
+  doubles.available = true;
+  expect(await f.h.handle(showDraft)).not.toHaveProperty("inbox.draftWarning");
+  expect(vault.read()?.drafts).toBeUndefined();
+  expect(f.names().filter(m => m === "send")).toHaveLength(1);
+});
+
+it("mutes only the displayed peer locally and keeps the choice across lock and restart", async () => {
+  const f = await conversation();
+  await f.h.handle(showDraft);
+  const change = { action:"mute", owner:id, account:peer, chat:1, muted:true };
+  const n = f.names().length;
+  expect(f.h.mute({...change,chat:2})).toBe(false);
+  expect(f.h.mute(change)).toBe(true);
+  expect(f.names()).toHaveLength(n);
+  const path = join(f.setup.home, "desktop.sealed");
+  expect(readFileSync(path).includes("muted")).toBe(false);
+  await f.h.handle({action:"lock"});
+  expect(f.h.mute(change)).toBe(false);
+  f.h.dispose();
+  const next = f.start();
+  await next.handle({action:"resume"});
+  expect(await next.handle(showDraft)).toMatchObject({inbox:{current:{muted:true}}});
+  expect(next.mute({...change,muted:false})).toBe(true);
+  expect(new Vault(f.setup).read()!.peers[peer].muted).toBeUndefined();
+  next.dispose();
+});
+
+it("uses the filtered local label in counts without reading history and binds clicks to both accounts", async () => {
+  const f = await conversation();
+  await f.h.handle(showDraft);
+  await f.h.handle({action:"label",chat:1,account:peer,label:"My friend"});
+  f.chat.unread = 1;
+  const report = vi.fn();
+  const start = f.names().length;
+  expect(await f.h.count(undefined,undefined,report)).toBe(1);
+  expect(f.names().slice(start)).toEqual(["account","chats"]);
+  expect(report).toHaveBeenCalledWith(id,[expect.objectContaining({account:peer,chat:1,name:"My friend",unread:1})],undefined);
+  expect(JSON.stringify(report.mock.calls)).not.toContain("Old private message");
+  f.chat.unread = 0;
+  const notice = {owner:id,account:peer,chat:1};
+  for (const bad of [{owner:peer},{account:id},{chat:2}]) {
+    expect(await f.h.handle({...showDraft, notice:{...notice,...bad}})).toMatchObject({inbox:{current:null}});
+  }
+  expect(await f.h.handle({...showDraft,notice})).toMatchObject({inbox:{current:{account:peer}}});
+  expect(f.names()).not.toContain("mark_read");
+});
+
+it("keeps only acknowledged counts in the sealed profile on quit for the next start", async () => {
+  const f = await conversation();
+  await f.h.handle(showDraft);
+  const counts = { [peer]:{chat:1,unread:2} };
+  f.h.dispose({owner:id,counts});
+  expect(readFileSync(join(f.setup.home,"desktop.sealed")).includes(peer)).toBe(false);
+  const next = f.start();
+  await next.resume();
+  const report = vi.fn();
+  await next.count(undefined,undefined,report);
+  expect(report.mock.calls[0][2]).toEqual(counts);
 });

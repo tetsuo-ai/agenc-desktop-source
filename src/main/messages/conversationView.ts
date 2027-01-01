@@ -13,4 +13,10 @@ export type ConversationState = {
   idlePaused?: boolean;
   pauseReason?: string;
 };
-export type ConversationView = { conversations?: ConversationState[]; accessEnded?: string };
+export type DraftEdit = { action: "draft"; owner: string; account: string; chat: number; safety: string; text: string };
+export type ConversationView = {
+  draft?: string;
+  draftWarning?: true;
+  conversations?: ConversationState[];
+  accessEnded?: string;
+};

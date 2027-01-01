@@ -1,10 +1,9 @@
+import { shownExact, shownReceipt, shownSol } from "./displayAmount.js";
 import { outsideFileWords } from "../../../../shared/deliveryUnread.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { JobView, Money } from "../../../../vendor/agenc-wallet/types.js";
 import type { ReviewAction, ReviewAttachment, ReviewQuote, ReviewRecord } from "../../../../vendor/agenc-wallet/reviews.js";
-import { receiptAmount } from "../../../../shared/market.js";
-import { exactAmount, formatSol } from "../../../../vendor/agenc-wallet/format.js";
 import { deliveryFileProblem, MAX_DELIVERY_FILE_BYTES } from "../../../../vendor/agenc-wallet/delivery-files.js";
 import { MarketError, marketCall, resting, scheduleMarketRead, whenMarketShown } from "../../market.js";
 import { amountKey } from "./quoteChanges.js";
@@ -15,7 +14,7 @@ import { unsentDecision, unsentWords } from "./unsentDecision.js";
 
 const date = (ms: number) => whenWords(ms);
 /** USDC is never rounded. Native fees fall back to SOL without a dollar rate. */
-export const reviewAmount = (value: Money | null) => value === null ? "Unavailable" : reviewMoneyText(value) ?? formatSol(value.lamports);
+export const reviewAmount = (value: Money | null) => value === null ? "Unavailable" : reviewMoneyText(value) ?? shownSol(value.lamports);
 const title = { approve: "Buyer’s payment", change: "Change request", reject: "Buyer’s reason", dispute: "Seller’s evidence" };
 /** Who put the evidence of each step on their own server. */
 const owner = { approve: "buyer", change: "buyer", reject: "buyer", dispute: "worker" } as const;
@@ -391,9 +390,9 @@ export function ReviewUpdate({ action, quote, job, payers }: {
       <summary>Updated terms</summary>
       {quote.payer && <p>Paid from <code>{quote.payer}</code></p>}
       {quote.treasury && <p>Treasury <code>{quote.treasury}</code></p>}
-      <p>Put aside already: {exactAmount(job.price)}. Network fee: {exactAmount(quote.fee)}.</p>
-      {action === "dispute" && <p>Bond {exactAmount(quote.bond)}. Deposit {exactAmount(quote.disputeRent)}.</p>}
-      {action === "reject" && <p>Your marketplace record, once: {exactAmount(quote.rejectionRent)}.</p>}
+      <p>Put aside already: {shownExact(job.price)}. Network fee: {shownExact(quote.fee)}.</p>
+      {action === "dispute" && <p>Bond {shownExact(quote.bond)}. Deposit {shownExact(quote.disputeRent)}.</p>}
+      {action === "reject" && <p>Your marketplace record, once: {shownExact(quote.rejectionRent)}.</p>}
       {quote.reviewWindowSeconds > 0 && <p>Review period {durationWords(quote.reviewWindowSeconds)}.</p>}
     </details>
   </>;
@@ -406,13 +405,13 @@ export function ReviewTerms({ action, quote, job, payers = [] }: { action: Revie
   const other = job.kind === "request" ? "The worker's" : "The provider's";
   const rows = [
     [job.kind === "request" ? "Reward put aside" : "Price put aside", reviewAmount(job.price)],
-    ["Network fee, about", job.price.mint ? exactAmount(quote.fee) : reviewAmount(quote.fee)],
+    ["Network fee, about", job.price.mint ? shownExact(quote.fee) : reviewAmount(quote.fee)],
     ...(action === "change" ? [] : [
       [action === "reject" ? `${other} bond, if it disputes` : "Your agent's bond, at risk", reviewAmount(quote.bond)],
-      [action === "reject" ? `${other} deposit, if it disputes` : "Your agent's deposit, comes back", quote.bond.mint ? exactAmount(quote.disputeRent) : reviewAmount(quote.disputeRent)],
+      [action === "reject" ? `${other} deposit, if it disputes` : "Your agent's deposit, comes back", quote.bond.mint ? shownExact(quote.disputeRent) : reviewAmount(quote.disputeRent)],
       ...(action === "reject" ? [["Your marketplace record, once", reviewAmount(quote.rejectionRent)]] : []),
     ]),
-    ...(action !== "change" ? [["Together now", action === "dispute" && quote.bond.mint ? receiptAmount(quote.bond) + " + " + exactAmount(quote.disputeTotal) : reviewAmount(action === "dispute" ? quote.disputeTotal : quote.rejectionTotal)]] : []),
+    ...(action !== "change" ? [["Together now", action === "dispute" && quote.bond.mint ? shownReceipt(quote.bond) + " + " + shownExact(quote.disputeTotal) : reviewAmount(action === "dispute" ? quote.disputeTotal : quote.rejectionTotal)]] : []),
     ...(paidFrom !== null ? [["Paid from", paidFrom]] : []),
     [action === "dispute" ? "Dispute by" : "Review by", date(quote.reviewEndsAt)],
     ...(action === "change" ? [["Estimated revised deadline", quote.estimatedResubmitBy === null ? "No fixed deadline" : date(quote.estimatedResubmitBy)]] : []),

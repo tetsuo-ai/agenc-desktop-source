@@ -476,7 +476,7 @@ for (const restart of [false, true]) {
       }
       expect(result).toMatchObject({ ok: false });
       if (rightFirst) expect(result).toMatchObject({ error: expect.stringMatching(/does not match/) });
-      if (input === contact) expect(result).toMatchObject({ error: "Contact unchanged." });
+      if (input === contact) expect(result).toMatchObject({ error: "" });
       const plain = input === "river" ? result : await host.handle(open("river"));
       expect(plain).toMatchObject({ ok: false, checkAccount: peer,
         error: "You pasted a contact for this account that does not match. Ask for their contact text and paste it here." });
@@ -542,7 +542,7 @@ it.each([false, true])("asks before correcting a paste rejected by the directory
   if (restart) f.host.lock();
   const host = restart ? await f.start() : f.host;
   f.peers.confirmReplacement.mockResolvedValueOnce(false);
-  expect(await host.handle(open(contact))).toMatchObject({ ok: false, error: "Contact unchanged." });
+  expect(await host.handle(open(contact))).toMatchObject({ ok: false, error: "" });
   expect(f.call.mock.calls.some(([m]) => ["expect_identity", "open_chat"].includes(m))).toBe(false);
   expect(await host.handle(open(contact))).toMatchObject({ ok: true, inbox: { current: { checked: true } } });
   expect(f.peers.confirmReplacement).toHaveBeenCalledTimes(2);
@@ -1256,7 +1256,7 @@ it.each(["saved", "none"] as const)("leaves both stores untouched on Cancel (%s)
   const saved = structuredClone(f.peers.get(peer));
   const before = structuredClone([f.arc.held, f.person, f.chats]);
   f.peers.confirmReplacement.mockResolvedValueOnce(false);
-  expect(await f.host.handle(check(newText))).toMatchObject({ ok: false, error: "Contact unchanged." });
+  expect(await f.host.handle(check(newText))).toMatchObject({ ok: false, error: "" });
   expect(f.peers.get(peer)).toEqual(saved);
   expect(f.call.mock.calls.some(([m]) => ["expect_identity", "open_chat", "accept_identity"].includes(m))).toBe(false);
   expect([f.arc.held, f.person, f.chats]).toEqual(before);
@@ -1522,3 +1522,34 @@ it("requires fresh proof for the same unblocked identity before lifting a pause 
   f.call.mockImplementation(async (m, args) => m === "look_up" ? { account: peer, code } : original(m, args));
   expect(await f.host.handle(open(contact))).toMatchObject({ inbox: { current: { checked: true } } });
 });
+
+const web = "https://agenc.ag/chat#river:";
+it.each([web + code, web.slice(0, -1) + "%3A" + code])("checks a link in both contact fields (%s)", async link => {
+  const f = await setup();
+  expect(await f.host.handle(open(link))).toMatchObject({ ok:true, inbox:{current:{chat:1, checked:true}} });
+  expect(await f.host.handle(check(link))).toMatchObject({ ok:true, inbox:{current:{checked:true}} });
+  expect(await f.host.handle(open(contact))).toMatchObject({ ok:true, inbox:{current:{checked:true}} });
+});
+
+it.each(["own","blocked"])("keeps the %s refusal when finding a linked contact", async kind => {
+  const f = await setup();
+  if (kind === "own") f.found.account = owner;
+  else f.peers.set(peer, {blocked:true});
+  expect(await f.host.handle(open(web + code))).toMatchObject(kind === "own"
+    ? {ok:false, error:expect.stringMatching(/your own contact/)} : {ok:false, blockedAccount:peer});
+  expect(f.call.mock.calls.some(([m]) => ["send","expect_identity","open_chat"].includes(m))).toBe(false);
+});
+
+it.each([web, "AGENC:river:", "HTTP://WWW.AGENC.AG/chat#river%3A", "agenc.ag/chat#river%3a", "https://agenc.ag:443/chat#%72iver:",
+  "https://agenc.ag./chat#river:", "http://www.agenc.ag/chat#river:"])(
+  "blocks a contact link before an agent can ask, and on a person's Send (%s)", async prefix => {
+    const f = await setup();
+    const text = "Visit (" + prefix + code + ").";
+    const review = vi.fn(async () => true);
+    expect(await f.host.collaborate({kind:"send", contact:"river", text}, review, () => true, async () => true))
+      .toMatchObject({status:"declined"});
+    expect(review).not.toHaveBeenCalled();
+    await f.host.handle(show);
+    expect(await f.host.handle({...send, text})).toMatchObject({ok:false, error:"Share contact text outside Messages."});
+    expect(f.call.mock.calls.some(([m]) => m === "send")).toBe(false);
+  });

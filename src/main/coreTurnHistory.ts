@@ -1,6 +1,8 @@
+import { replaceFile } from "./replaceFile.js";
+import { openNoFollow } from "./openNoFollow.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { shownWorkTurns, type KeptAsk, type KeptTurnWork, type WorkEvent } from "../shared/coreTurnWork.js";
 import { askEndedWithoutAnswer, SKIPPED_IN_DESKTOP } from "../shared/askOutcome.js";
@@ -303,7 +305,7 @@ export class CoreTurnHistory {
   private async load(file: string): Promise<StoredWork | undefined> {
     let handle;
     try {
-      handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+      handle = await openNoFollow(file, constants.O_NONBLOCK ?? 0);
       const info = await handle.stat();
       if (!info.isFile() || info.size > TURN_BYTES || info.mtimeMs < this.now() - this.bounds.ageMs) return;
       const data = JSON.parse(await handle.readFile("utf8"));
@@ -343,7 +345,7 @@ export class CoreTurnHistory {
     const temp = file + "." + randomUUID() + ".tmp";
     try {
       await writeFile(temp, JSON.stringify(record), { flag: "wx", mode: 0o600 });
-      await rename(temp, file);
+      await replaceFile(temp, file);
     } finally { await rm(temp, { force: true }); }
     await this.prune();
   }

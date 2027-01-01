@@ -6,6 +6,9 @@ export const signInHidden = "Sign-in code stayed hidden.";
 /** The shell only opens the isolated inbox and receives a count. Only the inbox uses these types. */
 export type Keep = "until-read" | "7" | "30" | "forever";
 export type DirectMessages = "everybody" | "contacts" | "nobody";
+export type MessageAlerts = { notifications: boolean; names: boolean; sound: boolean; badge: boolean };
+export type NoticeTarget = { owner: string; account: string; chat: number };
+export type MuteEdit = NoticeTarget & { action: "mute"; muted: boolean };
 export type Request =
   | { action: "privacy"; value?: "everybody" | "contacts" }
   | { action: "start" | "resume" | "copy" | "reveal" }
@@ -16,7 +19,7 @@ export type Request =
   | { action: "label"; chat: number; account: string; label: string }
   | { action: "unlock"; passphrase: string; create: boolean }
   | { action: "enroll"; name: string; password: string; history: Keep }
-  | { action: "show"; chat: number | null }
+  | { action: "show"; chat: number | null; notice?: NoticeTarget }
   | { action: "open"; account: string; expected?: string; continueWith?: string }
   | { action: "checkFirstContact"; account: string; text: string }
   | { action: "checkContact"; chat: number; account: string; text: string }
@@ -53,6 +56,7 @@ export const marketNotice = (name: string) =>
 // The window holds this many messages of one conversation: the last page and the older ones the person asked for.
 export const mostLines = 400;
 export type Thread = Contact & {
+  muted?: boolean;
   /** Only on the reply that reopened the chat for a new identity. */
   reopened?: true;
   trimmed?: boolean;
@@ -109,7 +113,8 @@ export type MessageSpeech = {
 };
 export const addressTimeout = 20_000;
 export type MessagesLink = { action: "terms" } | { action: "report"; chat: number };
-export type MessagesUpdate = "address" | "address-ready" | { connection: ConnectionState; online?: boolean } | "lock" | "changed" | "settings" | "blocked" | { name: string; account: string };
+export type ContactTarget = { contact: string | null };
+export type MessagesUpdate = NoticeTarget | ContactTarget | "forget-contact" | "address" | "address-ready" | { connection: ConnectionState; online?: boolean } | "lock" | "changed" | "settings" | "blocked" | { name: string; account: string };
 export type MessagesApi = {
   whisper?: MessageSpeech;
   connection: (choice: boolean | "retry") => Promise<boolean | "unsaved">;
@@ -117,6 +122,8 @@ export type MessagesApi = {
   request(data: MessagesLink): Promise<unknown>;
   request(data: Request): Promise<Answer>;
   subscribe: (f: (status: MessagesUpdate, account?: string) => void) => () => void;
+  // The conversation whose newest line stands on the page, or none.
+  viewing?: (chat: number | null) => void;
 };
 
 // Only named Desktop choices may cross from the shell to the private view.

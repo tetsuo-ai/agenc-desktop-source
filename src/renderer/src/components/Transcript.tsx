@@ -46,7 +46,7 @@ import { Markdown, TimelineAnswerContext } from "./Markdown.js";
 import { goalNarrationDisplayText } from "../goalNarration.js";
 import { GoalContinue, type ContinueGoal } from "./GoalContinue.js";
 import { GoalApply } from "./GoalApply.js";
-import { activateMessagePath, candidatePathsFromText, type ResolvedMessagePath } from "../filePathLinks.js";
+import { activateMessagePath, candidatePathsFromText, fileUrlPath, type ResolvedMessagePath } from "../filePathLinks.js";
 import { LinkCard, linkTargetKey } from "./LinkCard.js";
 import { DisplayAttachment } from "./DisplayAttachment.js";
 import {
@@ -150,7 +150,7 @@ export function jumpLiftForSheet(zoneBottom: number, sheetTop: number): number {
  * the agenc-media:// scheme; anything that fails to load hides itself.
  */
 const MEDIA_PATTERN =
-  /(?<![\w.])\/[^\s`"'()[\]{}<>]+?\.(?:png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|m4v|mp3|wav|ogg|oga|opus|m4a|flac)\b/gi;
+  /(?<![\w.])(?:file:\/\/\/[a-z]:\/|[a-z]:[\\/]|\/)[^\s`"'()[\]{}<>]+?\.(?:png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|m4v|mp3|wav|ogg|oga|opus|m4a|flac)\b/gi;
 
 export function mediaKind(path: string): "image" | "video" | "audio" {
   if (isAudioPath(path)) return "audio";
@@ -193,7 +193,7 @@ function mediaPathsFromProse(text: string): readonly string[] {
   const bare = (text.match(MEDIA_PATTERN) ?? []).filter(
     (path) => !linked.some((target) => target.endsWith(path)),
   );
-  return [...new Set([...linked, ...bare])].slice(0, 12);
+  return [...new Set([...linked, ...bare].map(localDriveUrl))].slice(0, 12);
 }
 
 /**
@@ -300,7 +300,7 @@ function FileCards({ paths, inDesktop = false }: {
         >
           <span className="file-badge">{isFolderPath(path) ? <FolderIcon /> : fileCardExtLabel(path)}</span>
           <span className="file-card-name">
-            {path.split("/").filter(Boolean).pop() ?? path}
+            {path.split(/[\\/]/).filter(Boolean).pop() ?? path}
           </span>
         </button>
       ))}
@@ -315,10 +315,10 @@ function FileCards({ paths, inDesktop = false }: {
  * to open.
  */
 const LINK_URL = /\bhttps?:\/\/[^\s<>()\[\]"'`]+/gi;
-const LINK_LOCAL_MARKDOWN = /\[[^\]]*\]\(\s*<?((?:file:\/\/)?\/[^)>]+?\.x?html?)>?\s*\)/gi;
+const LINK_LOCAL_MARKDOWN = /\[[^\]]*\]\(\s*<?((?:(?:file:\/\/)?\/|(?:\\\\\?\\)?[a-z]:[\\/])[^)>]+?\.x?html?)>?\s*\)/gi;
 // The lookbehind keeps "./dist/x.html" whole for the relative matcher
 // instead of reading its tail as an absolute path.
-const LINK_LOCAL_BARE = /(?<![.\w])(?:file:\/\/)?\/[^\s<>()"']+?\.x?html?\b/gi;
+const LINK_LOCAL_BARE = /(?<![.\w])(?:(?:file:\/\/)?\/|(?:\\\\\?\\)?[a-z]:[\\/])[^\s<>()"']+?\.x?html?\b/gi;
 /* "Abre `index.html` en el navegador": a relative page name still deserves
    the card — the app has the browser, the user should never hunt for the
    file by hand. Resolved against the session's working directory. */
@@ -384,7 +384,11 @@ function linkTargetsFromProse(text: string, cwd?: string): readonly string[] {
       }
     }
   }
-  return found;
+  return found.map(localDriveUrl);
+}
+
+function localDriveUrl(target: string): string {
+  return /^file:\/\/\/[a-z]:\//i.test(target) ? fileUrlPath(target) ?? target : target;
 }
 
 /** Media referenced anywhere in a tool call's input (FileRead paths etc). */

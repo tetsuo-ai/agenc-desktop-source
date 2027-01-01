@@ -36,6 +36,8 @@ export class MessageConnection {
 
   private readonly preference: string;
   private watcher?: FSWatcher;
+  private directCheck?: NodeJS.Timeout;
+  private lastNudge = -Infinity;
   private readonly data: string;
   private readonly socket: string;
   private gate?: Awaited<ReturnType<typeof listen>>;
@@ -98,7 +100,32 @@ export class MessageConnection {
       return !readHidden(this.preference) || revoke();
     } catch { return revoke(); }
   }
+  // While ARC backs off, look for a missing local route returning. No packets
+  // leave the computer. A flapping route gets at most one extra try per minute.
+  private watchReturn() {
+    if (this.directCheck) return;
+    let lost = false;
+    const look = async () => {
+      const current = this.directCheck;
+      const place = await this.way().catch(() => undefined);
+      if (current !== this.directCheck || this.hidden || this.signedOut) return;
+      this.directCheck = setTimeout(look, LOOK_MS);
+      if (place === undefined) return;
+      const back = lost && !!place;
+      lost = !place;
+      if (back && performance.now() - this.lastNudge >= 60_000 && this.directAllowed()) {
+        this.lastNudge = performance.now();
+        this.session.dial();
+      }
+    };
+    this.directCheck = setTimeout(look, 0);
+  }
+  private stopWatchingReturn() {
+    clearTimeout(this.directCheck);
+    this.directCheck = undefined;
+  }
   private unwatch() {
+    this.stopWatchingReturn();
     this.watcher?.close();
     this.watcher = undefined;
   }
@@ -164,6 +191,8 @@ export class MessageConnection {
       }
     }
     if (!this.hidden) {
+      if (state === "waiting") this.watchReturn();
+      else this.stopWatchingReturn();
       const online = state === "online";
       if (online !== this.shownOnline) this.changed("direct",this.shownOnline = online);
       return;

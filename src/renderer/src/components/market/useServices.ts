@@ -311,8 +311,11 @@ export function useServices(enabled: boolean, reader?: Parameters<typeof readSer
     const now = Date.now();
     if (waiting) {
       const gap = rereadMs(0, retries.current + 1);
-      const timer = setTimeout(() => { retries.current++; refreshShown(); },
-        result.recordCursor ? Math.max(0, lastFinished.current + gap - now) : gap);
+      const timer = setTimeout(() => {
+        if (Date.now() - attention >= HIRE_FOLLOW_MS) return;
+        retries.current++;
+        refreshShown();
+      }, result.recordCursor ? Math.max(0, lastFinished.current + gap - now) : gap);
       return () => clearTimeout(timer);
     }
     if (formOpen || !follow || offline || now - attention >= HIRE_FOLLOW_MS) return;

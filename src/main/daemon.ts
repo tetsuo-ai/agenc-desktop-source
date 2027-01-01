@@ -3,7 +3,7 @@ import { approvedWords, IN_PLAN, marketRead, type MarketChat } from "./market/ma
 import { ASK_ONLY, chatWallet, coreRefusal, LIMIT_FAILED, NO_COMMANDS, requireOrdinaryChat } from "./chatWallet.js";
 import { agentsOff, localToolProfile, MESSAGE_SERVER, MESSAGE_TOOL_NAMES } from "./messageToolNames.js";
 import { checkMessageTools, confirmed, fixedMessagePolicy, messageToolPolicy } from "./messagePolicy.js";
-import { MARKET_TOOL_NAMES } from "./market/marketTools.js";
+import { MARKET_TOOL_NAMES, WINDOWS_MARKET_INSTRUCTIONS } from "./market/marketTools.js";
 import { isDesktopMarketAttestation, marketWordsCard } from "./market/marketToolAttestation.js";
 import { WORDS_NOT_SHOWN } from "./market/marketWordsOut.js";
 import { goalStageChildRunId } from "../shared/goalChildRuns.js";
@@ -4693,8 +4693,7 @@ export class DaemonBridge {
       if (process.platform === "win32") {
         guidance += "Windows shell commands each start in a fresh temporary folder without a network grant. " +
           "Use the permitted file tools for project files. Do not rely on shell changes persisting.\n\n";
-        guidance += "Use Market tools for public jobs, hires and services. To sell a service, use market_offer create. " +
-          "If the job room is offline, keep the draft and tell the person its location and how to resume it.\n\n";
+        guidance += WINDOWS_MARKET_INSTRUCTIONS + "\n\n";
       }
       // The tools were attached again, and Core may have made the chat's runtime
       // again with none of its Desktop tools loaded: naming the ones it had

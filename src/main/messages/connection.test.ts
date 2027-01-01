@@ -868,3 +868,23 @@ it("leaves a signed out private connection alone across deadlines and network ch
   f.c.report("online");
   expect(f.c.state).toBe("ready");
 });
+
+it("nudges a waiting direct session once on route return, never after Hide or on every poll", async () => {
+  const f = fixture();
+  f.c.save(false);
+  await f.c.route();
+  f.way.mockResolvedValue("");
+  f.c.report("waiting");
+  await vi.advanceTimersByTimeAsync(5000);
+  f.way.mockResolvedValue("10.0.0.7");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.session.dial).toHaveBeenCalledOnce();
+  for (const place of ["", "10.0.0.8", "", "10.0.0.9"]) {
+    f.way.mockResolvedValue(place);
+    await vi.advanceTimersByTimeAsync(5000);
+  }
+  f.c.save(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(f.session.dial).toHaveBeenCalledOnce();
+  expect(f.launch).not.toHaveBeenCalled();
+});

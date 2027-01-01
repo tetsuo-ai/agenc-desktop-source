@@ -19,7 +19,7 @@ it.each([
   if (isMainFrame && sandboxed && contextIsolated) {
     expect(expose).toHaveBeenCalledOnce();
     expect(expose.mock.calls[0]![0]).toBe("messages");
-    expect(Object.keys(expose.mock.calls[0]![1]).sort()).toEqual(["connection", "request", "subscribe", "whisper"]);
+    expect(Object.keys(expose.mock.calls[0]![1]).sort()).toEqual(["connection", "request", "subscribe", "viewing", "whisper"]);
     expect(Object.keys(expose.mock.calls[0]![1].whisper).sort()).toEqual(["cancel","onInterrupt","start","transcribe"]);
   } else expect(expose).not.toHaveBeenCalled();
 });

@@ -9,7 +9,7 @@ export const isScannableImagineMedia = (path: string): boolean => isOpenableMedi
 
 /** Recover older Desktop turns whose closing answer named an Imagine file. */
 export function imagineMentions(text: string): readonly string[] {
-  return [...text.matchAll(/(?:^|[\s`])((?:\/[^\s`]+\/)?\.agenc\/imagine\/[^\s`]+?\.(?:png|jpe?g|gif|webp|avif|mp4|webm|mov|m4v))(?=$|[\s`.,;:!?])/gi)]
+  return [...text.matchAll(/(?:^|[\s`])((?:(?:[a-z]:)?[\\/][^\s`]+[\\/])?\.agenc[\\/]imagine[\\/][^\s`]+?\.(?:png|jpe?g|gif|webp|avif|mp4|webm|mov|m4v))(?=$|[\s`.,;:!?])/gi)]
     .map(match => match[1]!)
     .slice(0, 12);
 }

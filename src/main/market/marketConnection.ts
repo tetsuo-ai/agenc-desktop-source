@@ -12,8 +12,9 @@
  * host goes back to the renderer. AGENC_MARKET_RPC_URL, when set, comes first.
  */
 
+import { replaceFileSync } from "../replaceFile.js";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { KeychainKind, SecretSealer } from "./marketSecrets.js";
 
@@ -400,7 +401,7 @@ function writePrivate(path: string, body: string): void {
   const temporary = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     writeFileSync(temporary, body, { mode: 0o600, flag: "wx" });
-    renameSync(temporary, path);
+    replaceFileSync(temporary, path);
   } finally {
     rmSync(temporary, { force: true });
   }

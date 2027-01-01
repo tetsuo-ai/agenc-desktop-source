@@ -213,7 +213,12 @@ function Places({ children, banner, selection, data, opening, network, offline, 
       nav.current?.querySelector<HTMLElement>('[id="market-tab-notifications"]')?.focus({ preventScroll: true });
     });
   }, [network, openLink, visit]);
-  const showHome = useCallback(() => visit("home"), [visit]);
+  const [edit, setEdit] = useState<{ agentId: string; offerId: string }>();
+  const showHome = useCallback((service?: { agentId: string; offerId: string }) => {
+    setEdit(service);
+    visit("home");
+  }, [visit]);
+  useEffect(() => { if (edit) setEdit(undefined); }, [edit]);
   const { rows, count } = useWaitingRows({ data, refresh, onNotice, onDecide: decide, onDecideOffer: decideOffer,
     onLook: showJob, open: openLink, onHome: showHome });
   const open = data ? data.buying.filter(isOpenJob).length + data.working.filter(isOpenJob).length : 0;
@@ -228,11 +233,11 @@ function Places({ children, banner, selection, data, opening, network, offline, 
   // A button that leads to another place is hidden with its own: the keyboard goes on from the new place's tab.
   const shownPlace = useRef(place);
   useLayoutEffect(() => {
-    if (shownPlace.current !== place) toTop();
+    if (shownPlace.current !== place && !edit) toTop();
     shownPlace.current = place;
     if (document.activeElement?.closest(".market-place[hidden]"))
       nav.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
-  }, [place, toTop]);
+  }, [place, toTop, edit]);
 
   return (
     <>
@@ -255,7 +260,7 @@ function Places({ children, banner, selection, data, opening, network, offline, 
       {place !== "notifications" && banner}
       {/* Keep drafts, opened jobs and approval cards mounted across tab changes. */}
       <div className="market-place" role="tabpanel" id="market-place-home" aria-labelledby="market-tab-home" hidden={place !== "home"}>
-        {data ? <MarketHome data={data} practice={practice} practiceAvailable={practiceAvailable} chatAgentId={chatAgentId} projects={projects} places={agentPlaces} fee={search.fee}
+        {data ? <MarketHome edit={edit} data={data} practice={practice} practiceAvailable={practiceAvailable} chatAgentId={chatAgentId} projects={projects} places={agentPlaces} fee={search.fee}
           onWantFee={() => setWantServices(true)} onNotice={onNotice} refresh={refresh} /> : place === "home" && waiting}
       </div>
       {/* A press or a key in Hire is the person using it: the list goes on keeping current (`HIRE_FOLLOW_MS`). */}

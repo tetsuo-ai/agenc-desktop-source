@@ -1,9 +1,9 @@
+import { shownExact, shownCredit, shownPrice } from "./displayAmount.js";
 import { forgetSubmission, published, SENT, submission, useSubmissions } from "../../marketSubmissions.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
 import { AcceptTurnDown } from "./AcceptTurnDown.js";
 import { jobTitle } from "../../../../shared/jobTitle.js";
-import { creditAmount } from "../../../../shared/usdcCredits.js";
-import { exactAmount, USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
+import { USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import { useHeldPrice } from "./heldReward.js";
 import { JobMargin } from "./JobMargin.js";
 import { JobReceipt, refundIsBack } from "./MoneyHistory.js";
@@ -41,7 +41,7 @@ import { PublicNoteConsent } from "./PublicNoteConsent.js";
 import { workingJobText } from "./roomResultWords.js";
 import { Dollars, dollarsOnly } from "./DollarsFirst.js";
 import { ExactAmount } from "./SellerQuote.js";
-import { besideTryAgain, MarketError, marketCall, marketDollars, PANEL_READ_MS, readWholeDelivery, shownDelivery, verifyReplacement, timeAgo, useNow, useWholeJob, whenMarketShown, type MarketData, type WholeJobState } from "../../market.js";
+import { besideTryAgain, MarketError, marketCall, PANEL_READ_MS, readWholeDelivery, shownDelivery, verifyReplacement, timeAgo, useNow, useWholeJob, whenMarketShown, type MarketData, type WholeJobState } from "../../market.js";
 import { MarketTicker } from "./MarketTicker.js";
 import { MOTION, reducedMotion } from "../../motion.js";
 import { amountKey, useCurrentQuote, useQuoteChanges } from "./quoteChanges.js";
@@ -57,6 +57,7 @@ import { approveAndPayLabel, limitWords } from "./plainWords.js";
 import { approveBlocked, CHECKING_FILES, TERMS_UNREAD } from "./approveBlocked.js";
 import { isKeptDelivery, isWebAddress, OWN_ADDRESS, shownAddress } from "./webAddress.js";
 import type { Money } from "../../../../vendor/agenc-wallet/types.js";
+import { DecisionButtons } from "./Terms.js";
 import {
   disputedView,
   disputeWarning,
@@ -713,6 +714,15 @@ function ownHeight(card: HTMLElement): number {
     + (parseFloat(getComputedStyle(last).marginBottom) || 0));
 }
 
+function CheckDelivery({ reading, busy, retry }: { reading: boolean; busy: boolean; retry: () => void }) {
+  const [press, setPress] = useState(0);
+  return <>
+    {press > 0 && <span key={press}>{reading ? "Checking the delivery. " : "Checked again. "}</span>}
+    <button type="button" className="market-link" disabled={busy || (press > 0 && reading)}
+      onClick={() => { setPress(n => n + 1); retry(); }}>Check the delivery again</button>
+  </>;
+}
+
 function JobRow({ scope, job, stale, features, agentName, focused, onFocused, onReview, refresh, recheckJobs, walletNames, payers = [], workAsks, movedAt }: {
   readonly scope?: string;
   readonly stale?: boolean;
@@ -912,8 +922,8 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   // Once the network has a decision, its buttons and terms give way to one line. Another one waits for the answer.
   const plain = !asking && !turningDown && !disputing && !confirming;
   // rt15-a 2: a held job's row read $0.00 while its room worked; the reward is the job's own.
-  const price = marketDollars(useHeldPrice(job, workAsks));
-  const ratingCost = marketDollars(job.ratingCost);
+  const price = shownPrice(useHeldPrice(job, workAsks));
+  const ratingCost = shownPrice(job.ratingCost);
   // A cancel, the person's or the automatic one, may still come: say what the first one costs.
   const refundQuote = cancellationQuote(job, whole, read.state);
   // Nobody took the job. The button stands there while the figures are read, also when the wallet could not read them now:
@@ -1088,7 +1098,9 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
       delivery: [whole.result && (whole.result.verified || whole.result.text !== null || whole.result.files?.length)
         ? JSON.stringify([hash, replacement, whole.result.text, whole.result.files]) : null] },
   } : null;
-  const changes = useQuoteChanges(open ? decision ?? (job.canApprove ? "pay" : null) : null, facts);
+  // A failed read is not a new delivery. Keep the last readable terms for the next comparison.
+  const changes = useQuoteChanges(open ? decision ?? (job.canApprove ? "pay" : null) : null,
+    plain && quote?.canPay === false && !whole.result?.verified ? null : facts);
   // The check belongs to the file on this open card. The quote is read again whenever the window comes back, so also
   // after a look at the saved file in another program. That changes nothing about the file, and the button binds the terms.
   const fileReview = useFileReview(open && buying && job.canApprove && plain && file
@@ -1102,11 +1114,11 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
     : rating ? add(decisionQuote.fee, rating.maximumDebit) : decisionQuote.fee);
   const feePayer = payer ? (payer.agentId === null ? "your main balance" : `${payer.name}'s own money`)
     : quote?.payer || (fromMain ? "your main balance" : agentName ? `${agentName}'s own money` : "the agent's balance");
-  const payLabel = approveAndPayLabel(price ?? exactAmount(job.price), rating);
+  const payLabel = approveAndPayLabel(price ?? shownExact(job.price), rating);
   const payButton = plain && debit && quote?.canPay
     // With stars chosen the sum holds their cost too, so it is not called a fee.
     ? paymentLabel(`${payLabel} · ${rating ? "with the fee" : "fee"} ${limitWords(reviewAmount(debit))} from ${feePayer}`,
-        `${exactAmount(job.price)} held, up to ${exactAmount(debit)} now`)
+        `${shownExact(job.price)} held, up to ${shownExact(debit)} now`)
     : { children: payLabel };
   const funds = useFundingScope(action, payer, debit ?? undefined, disputing ? terms?.bond : undefined, true);
   // Hashing the rendered text or reading attachments can outlive the card.
@@ -1177,6 +1189,9 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
   // A delivery still read first (not fetched yet, or not reachable just now): looked for again at once.
   const waitsForDelivery = buying && (asking || turningDown) && whole.status === "delivered" && whole.result === null && !unread && !privateDelivery;
   const { externalRequest, externalDelivery } = whole as JobView & { externalRequest?: string; externalDelivery?: string };
+  const openingExternal = externalDelivery && !whole.result && !privateDelivery && !readingDelivery;
+  const checkAgain = <CheckDelivery key={deliveryKey} reading={termsReading} busy={action.busy} retry={retry} />;
+  const blockedReason = quote?.paymentBlockedReason ?? "Payment is unavailable.";
   const lookAgain = (openSource?: string): void => {
     const params = { jobId: job.id, ...(openSource && { openSource }) };
     void action.run(() => marketCall("jobs.get", params));
@@ -1226,7 +1241,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
     const moved = (): void => { movedAt.current = performance.now(); };
     const finish = (): void => { moved(); free(); };
     let glide: Animation | undefined;
-    // The last line stands for a moment before the card shrinks around it.
+    // Once a receipt appears, start the glide immediately. Keep the press guard during the move.
     const rest = answered ? setTimeout(() => {
       if (!card?.animate || reducedMotion()) return finish();
       const own = ownHeight(card);
@@ -1237,7 +1252,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
       glide = card.animate([{ minHeight: `${reservedHeight}px` }, { minHeight: `${own}px` }],
         { duration: MOTION.medium, easing: MOTION.easeInOut, fill: "forwards" });
       glide.onfinish = finish;
-    }, SPACE_REST_MS) : undefined;
+    }, job.status === "paid" ? 0 : SPACE_REST_MS) : undefined;
     document.addEventListener("scroll", free, { capture: true, passive: true });
     card?.addEventListener("click", free);
     return () => {
@@ -1246,7 +1261,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
       document.removeEventListener("scroll", free, { capture: true });
       card?.removeEventListener("click", free);
     };
-  }, [reservedHeight, decidingFrom, confirming, onScreen, answered, movedAt]);
+  }, [reservedHeight, decidingFrom, confirming, onScreen, answered, movedAt, job.status]);
   const answer = !result ? "" : seen.status === "paid" ? "Paid." : seen.status === "refunded" ? "Refunded."
     : seen.status === "changes_requested" ? "Changes requested." : seen.status === "in_review" ? "In review." : result;
 
@@ -1308,7 +1323,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
           <JobPartiesView job={whole}/>
           {features.includes("private-job-inputs") && whole.task && <>
             <ExchangeThread job={whole} features={features} refresh={refresh}/>
-            {whole.role === "buying" && whole.status === "delivered" && <BuyerEvidence key={deliveryKey} job={whole} checking={checking} literal={replacement || missingFile} refresh={refresh}/>}
+            {whole.role === "buying" && whole.status === "delivered" && whole.result?.verified && whole.result.hash && !whole.result.file && <BuyerEvidence key={deliveryKey} job={whole} checking={checking} literal={replacement || missingFile} refresh={refresh}/>}
             {whole.role === "buying" && privateDelivery && (whole.status === "delivered" || whole.status === "paid") &&
               <CollectedDelivery key={"collect-" + deliveryKey} job={whole} refresh={refresh}
                 onRead={result => setDelivery({ key: deliveryKey, result })}/>}
@@ -1344,14 +1359,14 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
           {job.canApprove && plain && !record?.quote && (termsReading || record === undefined) &&
             <p className="market-muted"><MarketTicker text="reading the costs" /></p>}
           {job.canApprove && plain && !changed && record?.termsAvailable === false && !paused && !termsReading && <p className="market-muted" role="status">{TERMS_UNREAD}</p>}
-          {checkingFiles && plain && <p className="market-muted" role="status">
-            {CHECKING_FILES} {paused && !termsReading && <button type="button" className="market-link" disabled={action.busy} onClick={retry}>Check the delivery again</button>}
+          {checkingFiles && plain && !openingExternal && <p className="market-muted" role="status">
+            {CHECKING_FILES} {paused && checkAgain}
           </p>}
           {job.canApprove && plain && holdText && quote?.canPay && <p className="market-warn" role="status">
             {needsPrivate ? "Collect the private delivery and read it before paying." : blocked.text}
           </p>}
-          {paymentBlocked && plain && !paying && <p className="market-muted" role="status">
-            {paymentSent ? "Checking the payment." : changed ? "The delivery or costs changed." : quote?.paymentBlockedReason ?? "Payment is unavailable."} <button type="button" className="market-link" disabled={action.busy} onClick={retry}>Check the delivery again</button>
+          {paymentBlocked && plain && !paying && (!openingExternal || paymentSent) && <p className="market-muted" role="status">
+            {paymentSent ? "Checking the payment." : changed ? "The delivery or costs changed." : blockedReason === action.error ? null : blockedReason} {checkAgain}
           </p>}
           {plain && record?.draft && <button type="button" className="market-button" disabled={!complete}
             onClick={() => begin(record.draft!.action, record.draft!)}>Review chat draft</button>}
@@ -1403,7 +1418,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
           {buying && decisionQuote && (decision === "change" || decision === "reject" || (plain && record?.quote?.canPay)) && <p>
             {decisionQuote.submissionBound ? `You decide about delivery ${decisionQuote.submissionCount} only.` : `You are reviewing delivery ${decisionQuote.submissionCount}.`}
           </p>}
-          <div className="market-actions">
+          <DecisionButtons by={payOffered && !declined ? "paying" : undefined}>
             {confirming && <span className="market-muted">{SENT}</span>}
             {ratingOffered && record?.quote &&
               <BundledRating key={record.quote.id} jobId={job.id} value={rating} disabled={action.busy}
@@ -1470,7 +1485,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
               </button>
             )}
             {held && !confirming && !paying && job.status !== "paid" && <MarketTicker text="checking this job again" />}
-          </div>
+          </DecisionButtons>
           <JobReceipt job={whole} own={own}>
             {whole.operatorPayment && <PayoutReceipt payment={whole.operatorPayment} />}
           </JobReceipt>
@@ -1494,7 +1509,7 @@ function JobRow({ scope, job, stale, features, agentName, focused, onFocused, on
 export function PayoutReceipt({ payment }: {
   payment: NonNullable<JobView["operatorPayment"]> & { credited?: Money; sellerCredited?: Money };
 }) {
-  const amount = (m: Money) => m.mint ? creditAmount(m) : <ExactAmount amount={m} />;
+  const amount = (m: Money) => m.mint ? shownCredit(m) : <ExactAmount amount={m} />;
   return <dl className="market-costs" aria-label="Payout receipt">
     <div><dt>Operator</dt><dd>{payment.address}</dd></div>
     <div><dt>{payment.credited ? "Credited to operator" : "Paid to operator"}</dt><dd>{amount(payment.credited ?? payment.paid)}</dd></div>

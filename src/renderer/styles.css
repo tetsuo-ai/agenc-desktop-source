@@ -19558,6 +19558,10 @@ html:root .app [data-chat-composer] .composer-inner:has(textarea:focus-visible) 
   border-radius: var(--radius-control);
 }
 .model-choice-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 16px; }
+.model-choice-actions .model-choice-terms { flex: 1; align-self: center; margin: 0; color: var(--text-secondary); font-size: 12px; }
+.terms-link { color: var(--text); text-underline-offset: 2px; }
+.terms-link:hover { text-decoration-thickness: 2px; }
+.terms-link:active { color: var(--link); }
 .model-choice-chip { color: var(--text); }
 .routine-model-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 

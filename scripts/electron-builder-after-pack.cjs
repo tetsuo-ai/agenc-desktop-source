@@ -1,6 +1,6 @@
 "use strict";
 
-const { existsSync, readFileSync, statSync } = require("node:fs");
+const { existsSync, readFileSync, statSync, writeFileSync } = require("node:fs");
 const { isDeepStrictEqual } = require("node:util");
 const { basename, join, resolve } = require("node:path");
 const { isPublicSource } = require("./public-source.cjs");
@@ -41,6 +41,10 @@ async function setPackedFuses(context) {
   const { checkPackedFuses, fuseSettings, fuseTarget, setFuses } = await import("./electron-fuses.mjs");
   const platform = context.electronPlatformName;
   const testCdp = packedAppTestCdp(resourcesDirectory(context));
+  if (platform === "darwin") {
+    contactProtocol(join(packedApp(context), "Contents", "Info.plist"),
+      testCdp || process.env.AGENC_ALLOW_NON_MAIN_BUILD === "1" || process.env.AGENC_TEST_CDP === "1");
+  }
   const target = fuseTarget(packedApp(context), platform, context.packager);
   setFuses(target, fuseSettings({ platform, testCdp }));
   const check = () => checkPackedFuses(target, { platform, testCdp });
@@ -231,3 +235,14 @@ module.exports = async function stagePrivateCoreAfterPack(context) {
 };
 module.exports.checkPackedEdition = checkPackedEdition;
 module.exports.setPackedFuses = setPackedFuses;
+
+// Launch Services discovers even a copy that has never been run. Strip the
+// declaration from test apps before signing, keeping the asar integrity data.
+function contactProtocol(file, test) {
+  if (!test) return;
+  const plist = require("plist");
+  const info = plist.parse(readFileSync(file, "utf8"));
+  delete info.CFBundleURLTypes;
+  writeFileSync(file, plist.build(info));
+}
+module.exports.contactProtocol = contactProtocol;

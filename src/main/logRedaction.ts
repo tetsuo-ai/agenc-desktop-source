@@ -20,6 +20,8 @@ export function cleanFailureLine(line: string): string {
 // The words can be anybody's, a megabyte of them too. So each pattern looks only so far ahead from where it starts, and a
 // long text takes time by its length, not by its square.
 const CREDENTIALS: readonly (readonly [RegExp, string])[] = [
+  // Private Messages addresses and shared contact links.
+  [/\b(?:agenc:[a-z_][\w-]{2,31}(?::|%3a)|(?:https?:\/\/)?(?:www\.)?agenc\.ag\/chat#)[^\s"'<>]*/gi, "[redacted]"],
   // A name and password in an address.
   [/\b([a-z][a-z0-9+.-]{0,100}:\/\/)[^\s/@"'<>]+@/giu, "$1[redacted]@"],
   // Authorization schemes and JWT-shaped tokens. Here and below a value has a digit, as every key has and a word has not.

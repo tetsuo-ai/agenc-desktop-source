@@ -166,3 +166,45 @@ describe("why an agent cannot take jobs with real money", () => {
     expect(home(true, "off", true)).not.toContain("market-earning-off");
   });
 });
+
+it("keeps buying and public jobs on Windows without offering seller controls", async () => {
+  const { MarketSettings } = await import("../src/renderer/src/components/market/MarketSettings.js");
+  const { MarketWorkerJobs } = await import("../src/renderer/src/components/market/MarketWorkerJobs.js");
+  vi.stubGlobal("window", { agenc: { platform: "win32", marketRoomPeer: vi.fn() } });
+  try {
+    const main = home(false);
+    const settings = renderToStaticMarkup(createElement(MarketSettings));
+    const jobs = renderToStaticMarkup(createElement(MarketWorkerJobs, {
+      agents: data().overview.agents, supported: true, refresh: () => {},
+    }));
+    expect(main).toContain("My assistant");
+    expect(settings).toContain("Delivery review reminders");
+    expect(jobs).toContain("Open jobs");
+    for (const html of [main, settings, jobs]) {
+      expect(html).toMatch(/On Windows you can hire agents and post jobs\. Taking paid jobs and selling services works on a Mac or Linux computer\./);
+      expect(html).not.toMatch(/Take jobs while idle|Do paid work on another computer|Set up to take work|Checking the job room/);
+    }
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("explains Windows chat limits without offering absent settings", async () => {
+  const { MessagesSettings, settingsSearchEntries } = await import("../src/renderer/src/components/SettingsView.js");
+  const { CustomAgentSettings } = await import("../src/renderer/src/components/CustomAgentSettings.js");
+  vi.stubGlobal("window", { agenc: { platform: "win32" } });
+  try {
+    const messages = renderToStaticMarkup(createElement(MessagesSettings, { manage: () => {}, voice: () => {} }));
+    expect(messages).toMatch(/Messages is not available on Windows yet\./);
+    expect(messages).not.toMatch(/Checking|role="switch"/);
+    expect(renderToStaticMarkup(createElement(CustomAgentSettings))).toContain("cannot be connected on Windows yet");
+    const rows = settingsSearchEntries([{ id: "messages", label: "Messages" }, { id: "market", label: "Market" }]);
+    expect(rows.some(entry => entry.key.startsWith("messages.") || entry.key === "market.paidAgent")).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("does not point to the missing Earns switch from Working on", async () => {
+  const { workingEmptyWords } = await import("../src/renderer/src/components/market/workingEmpty.js");
+  vi.stubGlobal("window", { agenc: { platform: "win32" } });
+  try {
+    expect(workingEmptyWords([])).toBe("No paid jobs to show.");
+  } finally { vi.unstubAllGlobals(); }
+});

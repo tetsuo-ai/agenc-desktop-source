@@ -7,6 +7,7 @@
 //
 // A file that cannot be read, or a model that is gone, is no choice (null): no paid job starts, and Settings asks for one
 // again (`CHOOSE_MODEL_AGAIN`). Never another model by itself.
+import { openNoFollowSync } from "../openNoFollow.js";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ const effortOf = (value: unknown): value is PaidEffort => PAID_EFFORTS.includes(
 /** A small regular file of this user, never through a link. Undefined: there is none. Null: it is something else. */
 export function readOwnFile(path: string): string | null | undefined {
   let fd: number;
-  try { fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)); }
+  try { fd = openNoFollowSync(path, constants.O_NONBLOCK ?? 0); }
   catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : null; }
   try {
     const stat = fstatSync(fd), uid = process.getuid?.();

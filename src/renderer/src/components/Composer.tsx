@@ -7,7 +7,7 @@
 
 import { isWindowVisible, onWindowVisibility } from "../windowVisibility.js";
 import { ModifiedSend, sendsMessage } from "../sendShortcut.js";
-import { onPendingChatCreated, setChatDraft, useChatDraft } from "../chatDrafts.js";
+import { WELCOME, onPendingChatCreated, setChatDraft, useChatDraft } from "../chatDrafts.js";
 import { recalledMessage, type Recall } from "../sentHistory.js";
 import { useTypeToComposer } from "../typeToComposer.js";
 import type { LocalModelDetail } from "../../../shared/types.js";
@@ -562,6 +562,7 @@ function fileScope(chat: string | undefined, drafts: ReadonlyMap<string, DraftFi
 }
 
 export function Composer({
+  welcome,
   textDraft,
   projectCwd,
   projectOnly,
@@ -604,6 +605,7 @@ export function Composer({
   /** A browser can name project files, but cannot attach, record, run commands or change policy. */
   readonly projectOnly?: { model: ReactNode; files: (query: string) => Promise<string[]> };
   readonly projectSessionId?: string;
+  readonly welcome?: boolean;
   readonly sentMessages?: () => readonly string[];
   /** Browser-owned text survives when the chat view unmounts. */
   readonly textDraft?: {
@@ -689,15 +691,18 @@ export function Composer({
     ?? (outsideControls !== undefined ? outsideControls.paused ?? "This chat waits." : "daemon offline, reconnect to continue");
   const [localValue, setLocalValue] = useState("");
   // One composer serves every chat: a chat's text is its own (chatDrafts.ts).
-  const chatText = useChatDraft(projectSessionId);
+  // An externally owned box (including a conversation between people) never
+  // reads or updates the agent draft store.
+  const agentDraft = textDraft ? undefined : welcome ? WELCOME : projectSessionId;
+  const chatText = useChatDraft(agentDraft);
   const draftKey = textDraft?.key ?? projectSessionId;
-  const value = textDraft?.value ?? (projectSessionId === undefined ? localValue : chatText);
+  const value = textDraft?.value ?? (agentDraft === undefined ? localValue : chatText);
   const recall = useRef<Recall | null>(null);
   useEffect(() => { recall.current = null; }, [projectSessionId, draftKey]);
-  const setValue = (update: SetStateAction<string>): void => {
+  const setValue = (update: SetStateAction<string>, source?: "typing"): void => {
     recall.current = null;
     if (textDraft !== undefined) textDraft.setValue(update);
-    else if (projectSessionId !== undefined) setChatDraft(projectSessionId, update);
+    else if (agentDraft !== undefined) setChatDraft(agentDraft, update, source);
     else setLocalValue(update);
   };
   const parity = timelineEnabled();
@@ -2051,7 +2056,7 @@ export function Composer({
           disabled={disabled}
           onChange={(event) => {
             const next = event.target.value;
-            setValue(next);
+            setValue(next, "typing");
             const inputType = (event.nativeEvent as InputEvent).inputType;
             if (next.trim().length > 0 && !running && !disabled
               && inputType !== "insertFromPaste" && inputType !== "insertFromDrop") {

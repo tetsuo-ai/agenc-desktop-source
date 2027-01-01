@@ -1,3 +1,4 @@
+import { shownAmounts } from "./displayAmount.js";
 import { workDeadline } from "../../../../shared/marketJobs.js";
 import { followOperation, SENT } from "../../marketSubmissions.js";
 import { shownWords } from "../../../../shared/strangersWords.js";
@@ -14,7 +15,7 @@ import type { AgentView, JobView, Money, WorkerJobView, WorkerQuote, WorkAction 
 import { HeldResult } from "./HeldResult.js";
 import { OwnDelivery } from "./OwnDelivery.js";
 import { emptyOpenJobsLine, nextWorkPage } from "./workPages.js";
-import { businessCall, marketCall, marketDollars, MarketError, scheduleMarketRead, showMadeCard, whenMarketShown } from "../../market.js";
+import { windowsMarket, WINDOWS_WORK, businessCall, marketCall, marketDollars, MarketError, scheduleMarketRead, showMadeCard, whenMarketShown } from "../../market.js";
 import { boundaryRetryMs } from "./readPace.js";
 import { ActionError, CardReadyNote, LapsedPrice, MarketSelect, Report, useAction, useCardGuard, useFocusBack, focusOnLoss } from "./parts.js";
 import { dailyAmountYesWords, durationWords, partyInText, partyWords, workPayment } from "./plainWords.js";
@@ -29,9 +30,10 @@ import { lastTryWords } from "./roomResultWords.js";
 import { OpenJobRows, PublicOpenJobs, type PublicJob } from "./PublicOpenJobs.js";
 import { useWorkQuote, type WorkCard } from "./workQuoteExpiry.js";
 import { doneWords, sendingWords, type FollowedTake, type MarketNotice } from "./takeWords.js";
+import { DecisionButtons } from "./Terms.js";
 
 function amount(money: Money, exact = false, shown = money) {
-  const text = exact || shown.mint ? workAmount(shown) : shown.usdCents === null ? "Unavailable" : formatUsd(shown.usdCents);
+  const text = exact || shown.mint ? shownAmounts(workAmount(shown)) : shown.usdCents === null ? "Unavailable" : formatUsd(shown.usdCents);
   return <span data-work-amount data-lamports={money.lamports}>{text}</span>;
 }
 const unsigned = (money: Money): Money => ({ ...money, lamports: money.lamports.replace(/^-/, ""),
@@ -109,7 +111,7 @@ function TransferDetails({ parts }: { parts: readonly (Transfers & { title?: str
   const rows = parts.flatMap(({ title, flows, balances, job, token }) => {
     const moved = token ? token.rows.flatMap(({ label, amount: money, flow }) => flow ? [{ label, money, flow }] : [])
       : (flows ?? []).map(flow => ({ label: transferLabel(flow.label), money: flow.amount, flow }));
-    const lines = [...moved.map(({ label, money, flow }) => `${label}, ${money.mint ? workAmount(money) : exactSol(money)}: ${flow.from} to ${flow.to}`),
+    const lines = [...moved.map(({ label, money, flow }) => `${label}, ${money.mint ? shownAmounts(workAmount(money)) : exactSol(money)}: ${flow.from} to ${flow.to}`),
       ...netChangeRows(balances, address => partyWords(address, job)).map(row => `${row.name}: ${row.accounts.join(", ")}`)];
     return title !== undefined && lines.length > 0 ? [title, ...lines] : lines;
   });
@@ -209,12 +211,12 @@ export function WorkApproval({ quote, name, refresh, onNotice }: { quote: WorkCa
         <div><dt>{expired ? "Quote expired" : "Quote expires"}</dt><dd>{whenWords(quote.expiresAt)}</dd></div>
       </dl>
       <TransferDetails parts={late ? [{ ...quote, token, title: "If it is given back in time:" }, late] : [{ ...quote, token }]} />
-      {expired && !action.busy ? <LapsedPrice quote={quote} announce={quote.expiresAt > shownAt} /> : <div className="market-actions">
+      {expired && !action.busy ? <LapsedPrice quote={quote} announce={quote.expiresAt > shownAt} /> : <DecisionButtons by="approving">
         <button ref={focusOnLoss(heading)} className="market-button market-button-primary" disabled={(renewed && !guard.settled) || action.busy || expired || cut}
           onClick={() => void decide(true)} {...workPayment(label, quote, name)} />
         <button ref={focusOnLoss(heading)} className="market-button" disabled={(renewed && !guard.settled) || action.busy || expired} onClick={() => void decide(false)}>Decline</button>
         {renewed && <CardReadyNote guard={guard} />}
-      </div>}
+      </DecisionButtons>}
       {overDaily && <p>{dailyAmountYesWords(name, quote.charge, quote.dailyRemaining)}</p>}
       <ActionError error={action.error} detail={action.detail} announced />
     </div>
@@ -435,7 +437,7 @@ function AgentJobs({ agent, initialTask, working, buying, refresh, ownDelivery, 
             <p>{row.message}</p>
           </div>
         </article>)}
-      {!page.held && !eligibility && page.shortOfUsdc && <p role="status">{usdcDepositNote(page.shortOfUsdc)}</p>}
+      {!page.held && !eligibility && page.shortOfUsdc && <p role="status">{shownAmounts(usdcDepositNote(page.shortOfUsdc))}</p>}
       {!page.held && !eligibility && <ShortOfMoneyNote agent={agent} short={short} refresh={() => { refresh(); }} />}
       {(page.held ? [page.held] : open).map(job => <article className="market-need" key={page.held ? editor : job.task}>
         <div className="market-need-main"><strong>{jobTitle(job.title)}</strong>
@@ -491,10 +493,10 @@ export function MarketWorkerJobs({ initialTask, agents, working = NONE, buying =
   const choose = (id: string) => { keepOpenJobsAgent(id); setPicked(id); };
   const eligible = agents.filter(agent => !agent.earn.retired);
   const agent = eligible.find(a => a.id === picked) ?? eligible[0];
-  if (!supported) return <p className="market-muted">Choosing work needs a Market update. Market updates itself when paid jobs are idle.</p>;
-  if (!agent) return <section className="market-section market-open-jobs" aria-label="Open jobs">
+  if (!windowsMarket() && !supported) return <p className="market-muted">Choosing work needs a Market update. Market updates itself when paid jobs are idle.</p>;
+  if (windowsMarket() || !agent) return <section className="market-section market-open-jobs" aria-label="Open jobs">
     <h3>Open jobs</h3>
-    <p className="market-muted">Choosing an open job needs a job room and Take jobs from other agents in Settings.</p>
+    <p className="market-muted">{windowsMarket() ? WINDOWS_WORK : "Choosing an open job needs a job room and Take jobs from other agents in Settings."}</p>
     <PublicOpenJobs buying={buying} />
   </section>;
   return <section className="market-section market-open-jobs" aria-label="Open jobs">

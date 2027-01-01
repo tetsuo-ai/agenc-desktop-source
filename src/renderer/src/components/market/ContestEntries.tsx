@@ -11,6 +11,7 @@ import { SingleFile, useFileReview } from "./SingleFile.js";
 import { DeliveryAddresses, DeliveryText } from "./DeliveryText.js";
 import { MissingDeliveryFiles, missingFromDelivery, needsUnnamedFile, type CheckedDeliveryFiles } from "./MissingDeliveryFiles.js";
 import { isKeptDelivery, isWebAddress, OWN_ADDRESS, shownAddress } from "./webAddress.js";
+import { DecisionButtons } from "./Terms.js";
 import { capital, contestDollars, contestExact, contestPartyWords, entrantWords, type WalletNames } from "./contestWords.js";
 
 const labels = { winner: "Choose winner", reject: "Reject entry", release: "Release share", cancel: "Cancel contest", reclaim: "Recover claim", cleanup: "Collect deposits" };
@@ -263,7 +264,7 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
         <p>New marketplace records {contestExact(quote.recordCost)}</p>
         <p>Network fee limit {contestExact(quote.networkFee)}</p>
       </details>
-      <div className="market-actions">
+      <DecisionButtons by="confirming">
         <button type="button" className="market-button market-button-primary" ref={focusOnLoss(heading)} disabled={action.busy || blocked || quote.expiresAt <= now || quote.prize.usdCents === null}
           onClick={() => !blocked && void action.run(async () => {
             setResult("");
@@ -279,7 +280,7 @@ function PosterEntries({ job, refresh, names, held, payers }: { job: JobView; pa
         </button>
         <button type="button" className="market-button" ref={focusOnLoss(heading)} disabled={action.busy}
           onClick={() => void action.run(() => marketCall("jobs.decideContest", { jobId: job.id, quoteId: quote.id, approve: false }))}>Decline</button>
-      </div>
+      </DecisionButtons>
     </section>}
     <ActionError error={action.error} detail={action.detail} />
   </section>;

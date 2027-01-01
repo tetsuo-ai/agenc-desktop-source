@@ -1,3 +1,5 @@
+import type { NoticeCounts } from "./alerts.js";
+import type { DraftEdit } from "./conversationView.js";
 import { nickname } from "./reserved.js";
 import { validCode } from "./contactCode.js";
 import { restoreUsage, validUsage, type AgentUsage } from "./agentUsage.js";
@@ -16,7 +18,7 @@ export type Peer = {
   // The pin alone is a requirement, never proof that the comparison finished.
   contactCode?: string; codeMismatch?: boolean; replacing?: string;
   contactName?: string; marketName?: string; pendingMarket?: true;
-  trimmed?: boolean; label?: string; syncContact?: boolean;
+  trimmed?: boolean; label?: string; muted?: true; syncContact?: boolean;
 };
 /** Readback only. No button or permission to write survives a restart. */
 export type ListingCheck = {
@@ -39,6 +41,9 @@ export type Identity = {
   /** Once a Mac can ask, a temporary lockout must not turn Lock into one click. */
   requireTouchID?: true;
   peers: Record<string, Peer>;
+  // Optional v1 extension. Older readers preserve unknown fields.
+  noticeCounts?: NoticeCounts;
+  drafts?: Omit<DraftEdit, "action">[];
   agentUsage?: AgentUsage;
   /** A notice for the next visit. No permission, text or agent session survives quit. */
   endedChats?: Record<string, number[]>;
@@ -82,6 +87,7 @@ function valid(state: RecordV1, setup: Setup) {
       (p.codeMismatch !== undefined && typeof p.codeMismatch !== "boolean") ||
       (p.replacing !== undefined && (!validCode(p.replacing) || !p.codeMismatch)) ||
       (p.label !== undefined && typeof p.label !== "string") ||
+      (p.muted !== undefined && p.muted !== true) ||
       (p.keepThrough !== undefined && (!Number.isSafeInteger(p.keepThrough) || p.keepThrough < 0)) ||
       (p.historyChat !== undefined && (!Number.isSafeInteger(p.historyChat) || p.historyChat < 0)) ||
       (p.historyUnread !== undefined && (!Number.isSafeInteger(p.historyUnread) || p.historyUnread < 0)) ||
@@ -144,6 +150,16 @@ export class Vault {
         const state = JSON.parse(secureStorage.decryptString(readFileSync(file))) as RecordV1;
         if (state.agentUsage !== undefined) state.agentUsage = restoreUsage(state.agentUsage);
         valid(state, this.setup);
+        const counts = state.noticeCounts;
+        if (counts !== undefined && (!counts || typeof counts !== "object" || Array.isArray(counts) ||
+            Object.entries(counts).some(([peer,c]) => !account.test(peer) || !c ||
+              !Number.isSafeInteger(c.chat) || c.chat < 0 || !Number.isSafeInteger(c.unread) || c.unread < 1)))
+          delete state.noticeCounts;
+        // Damaged drafts cannot lock the person out of their messages.
+        if (state.drafts !== undefined && (!Array.isArray(state.drafts) || state.drafts.some(d =>
+          !d || d.owner !== state.owner || !account.test(d.account) || !Number.isSafeInteger(d.chat) ||
+          typeof d.safety !== "string" || !d.safety || typeof d.text !== "string" || Buffer.byteLength(d.text) > 16384)))
+          delete state.drafts;
         state.listed ??= false;
         return state;
       } finally { closeSync(file); }

@@ -1,8 +1,8 @@
+import { shownMoney } from "./displayAmount.js";
 import { jobTitle } from "../../../../shared/jobTitle.js";
 import { ListingInquiry, type InquiryClient } from "./ListingInquiry.js";
 import { useEffect, useMemo, useState } from "react";
 import type { DiscoveryPage, DiscoveryQuery } from "../../../../vendor/agenc-wallet/discovery.js";
-import { formatMoney } from "../../../../vendor/agenc-wallet/format.js";
 import type { ServiceView } from "../../../../vendor/agenc-wallet/types.js";
 import { useServices } from "./useServices.js";
 import { ServiceFilters } from "./ServiceFilters.js";
@@ -56,7 +56,7 @@ export function PublicMarketBrowser({ readServices, readTasks, readInquiries, on
       {search.loading && <p role="status">Reading services…</p>}
       {search.services?.length === 0 && <p>No services match.</p>}
       <ul>{search.services?.map(row => <li key={row.listing}>
-        <button type="button" onClick={() => select(row.listing)}>{row.name}</button> {formatMoney(row.price)}
+        <button type="button" onClick={() => select(row.listing)}>{row.name}</button> {shownMoney(row.price)}
         <MessageSeller seller={sellers.get(row.provider)} />
         {selected === row.listing && (detailError ? <p role="alert">{detailError}</p> : detail?.listing === selected ? <>
           <ServiceDetails service={detail} inquiries={publicClient && detail.availability &&

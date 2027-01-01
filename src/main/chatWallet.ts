@@ -1,5 +1,6 @@
+import { replaceFileSync } from "./replaceFile.js";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MESSAGE_TOOL_NAMES } from "./messageToolNames.js";
@@ -158,7 +159,7 @@ class ChatWallet {
             linkSync(path, name);
             saved = name;
           }
-          renameSync(tmp, path);
+          replaceFileSync(tmp, path);
         } catch (error) {
           // The original still exists. Do not leave a new pair of files
           // on each failed attempt to repair it.

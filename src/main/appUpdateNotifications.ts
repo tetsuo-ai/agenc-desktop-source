@@ -1,5 +1,6 @@
+import { replaceFile } from "./replaceFile.js";
 import { Notification } from "electron";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AppUpdateState } from "../shared/appUpdates.js";
 
@@ -75,7 +76,7 @@ export function createUpdateNotifier(
           await mkdir(dirname(historyFile), { recursive: true });
           const temporary = `${historyFile}.${process.pid}.tmp`;
           await writeFile(temporary, `${JSON.stringify(history)}\n`, { mode: 0o600 });
-          await rename(temporary, historyFile);
+          await replaceFile(temporary, historyFile);
         } catch { /* The notification still appears if the profile is read-only. */ }
       }
       show();

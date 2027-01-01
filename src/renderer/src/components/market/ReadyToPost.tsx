@@ -11,9 +11,15 @@ import { deadlineMs } from "./localDeadline.js";
 import { POSTING_LIST } from "./purchaseJournal.js";
 import { toSeconds } from "./JobTerms.js";
 import { durationWords, whenWords } from "./plainWords.js";
+import { DecisionButtons } from "./Terms.js";
 import "./readyToPost.css";
 
 const LOAD_FAILED = "Market could not read the list. Reopen Market to try again.";
+
+const KEPT = "Kept for checking. Only other requests can be posted.";
+function keptNotice(list: SavedPosts) {
+  return list.pending || list.rows.some(row => !row.posted) ? KEPT : "";
+}
 
 // Reopening Hire in this window must not retry a check or pick up a new press.
 const opened = new Set<string>();
@@ -44,7 +50,7 @@ export function usePostList(scope: string | null, shown: boolean, journal: { epo
         if (!live || running.current) return;
         setSnapshot(posts);
         setReady(true);
-        setMessage(old => changed || old === LOAD_FAILED ? "" : old);
+        setMessage(old => changed || old === LOAD_FAILED ? "" : old === KEPT ? keptNotice(posts) : old);
       }, () => {
         if (live && !running.current) { setReady(false); setMessage(LOAD_FAILED); }
       });
@@ -171,7 +177,7 @@ export function usePostList(scope: string | null, shown: boolean, journal: { epo
       const { list, checks } = await keepPost(scope, snapshot);
       publish(list);
       journal.checksChanged(checks);
-      return list.pending || list.rows.some(row => !row.posted) ? "Kept for checking. Only other requests can be posted." : "";
+      return keptNotice(list);
     }),
     check: () => run(async () => {
       const { list: updated, approved } = await checkPost(scope, snapshot, list => {
@@ -319,10 +325,11 @@ export const ReadyToPost = memo(function ReadyToPost({ formHeading, list, disabl
       <button ref={toTitle} type="button" className="market-button" disabled={blocked} onClick={() => void list.check()}>Check result</button>
       <button ref={toTitle} type="button" className="market-button" disabled={locked} onClick={() => void list.keep()}>Check later</button>
     </>}
-    {count > 0 && !pending &&
+    {count > 0 && !pending && <DecisionButtons by="posting">
       <button ref={toTitle} type="button" className="market-button market-button-primary market-purchase-decision" disabled={blocked || !payment}
         key={postKey} onKeyDown={event => { if (event.repeat) event.preventDefault(); }}
         onClick={event => { if (payment && !(event.detail > 1)) void list.post(); }}
-        {...(payment ?? { children: "Cost unavailable" })} />}
+        {...(payment ?? { children: "Cost unavailable" })} />
+    </DecisionButtons>}
   </section>;
 });

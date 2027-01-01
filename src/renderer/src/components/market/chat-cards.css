@@ -1,5 +1,9 @@
 /* Market cards inside a chat: the chat's column and spacing, like a permission ask. */
 .chat-market-cards { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 14px; max-width: 640px; }
+/* Leave the last line above the round jump button when a card or its controls scroll into view. */
+.timeline-chat :is(.chat-market-card, .chat-market-ended, .chat-market-card :is(button, input, summary)) {
+  scroll-margin-bottom: calc(var(--look-jump, 28px) + var(--look-jump-gap, 16px) + var(--jump-lift, 0px));
+}
 .chat-market-card.market-approval { margin: 0; border: 1px solid var(--border, rgba(127, 127, 127, 0.25)); border-radius: 12px; padding: 14px 16px; }
 /* The chat's own paragraph margins stay out of a card: the card's gap and the rules below space it, as in Market. */
 .chat-market-card :where(p, ul, ol, dl, blockquote) { margin: 0; }

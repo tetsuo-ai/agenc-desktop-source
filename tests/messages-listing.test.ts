@@ -729,7 +729,7 @@ it("copies only the confirmed public name and current contact code in main", asy
   const f = fixture();
   await f.host.resume();
   const result = await f.host.copyContact(() => true);
-  expect(native.copy).toHaveBeenCalledExactlyOnceWith("agenc:rivers:" + mine.code);
+  expect(native.copy).toHaveBeenCalledExactlyOnceWith("https://agenc.ag/chat#rivers:" + mine.code);
   expect(result).toBe("Contact copied.");
   expect(f.calls).toContain("identity");
   expect(f.calls).not.toContain("send");
@@ -740,7 +740,7 @@ it("copies the same complete contact from chat without returning the code to the
   const f = fixture();
   await f.host.resume();
   const answer = await f.host.handle({ action: "copy" }, () => true);
-  expect(native.copy).toHaveBeenCalledExactlyOnceWith("agenc:rivers:" + mine.code);
+  expect(native.copy).toHaveBeenCalledExactlyOnceWith("https://agenc.ag/chat#rivers:" + mine.code);
   expect(answer).toMatchObject({ ok: true, inbox: { state: "open", notice: "Contact copied." } });
   expect(JSON.stringify(answer)).not.toContain(mine.code);
 });

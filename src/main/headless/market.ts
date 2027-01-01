@@ -118,8 +118,12 @@ async function main(args: string[]) {
   const catalog = entry && createPublicCatalogClient(entry.file, process.execPath);
   const emit = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
   if (command === "--check") {
-    emit({ transport: "stdio", display: false, wallet: "unbound", publicCatalog: !!catalog,
-      openTasks: true, paidWorker: false, requires: "An agent grant for wallet tools and an eligible isolated worker for paid jobs." });
+    // The archive without a window leaves the wallet part out by design. Say it, or people look for a fault.
+    const withoutWallet = !existsSync(catalogFile);
+    emit({ transport: "stdio", display: false, wallet: withoutWallet ? "not included" : "unbound", publicCatalog: !!catalog,
+      openTasks: true, paidWorker: false, requires: withoutWallet
+        ? "This version without a window has no wallet. It reads open jobs. To hire or to take paid jobs use the AgenC Desktop app or the command line tool."
+        : "An agent grant for wallet tools and an eligible isolated worker for paid jobs." });
     return;
   }
   if (command === "--open-jobs") {

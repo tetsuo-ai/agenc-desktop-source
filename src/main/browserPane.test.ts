@@ -86,8 +86,9 @@ import { BrowserPane, DesktopNavigationError } from "./browserPane.js";
 const owner: DesktopSurfaceOwner = { sessionId: "session-a", windowId: 1, cwd: "/work/a" };
 const other: DesktopSurfaceOwner = { sessionId: "session-b", windowId: 1, cwd: "/work/b" };
 /** Off macOS by default: a view coming back on screen is captured there (see "a page coming back on screen"). */
-function fixture(onContext = vi.fn(), onImage = vi.fn(), platform: NodeJS.Platform = "linux") {
-  const pane = new BrowserPane({ platform });
+function fixture(onContext = vi.fn(), onImage = vi.fn(), platform: NodeJS.Platform = "linux",
+  address?: { read(): string | undefined; write(value: string | undefined): void }) {
+  const pane = new BrowserPane({ platform, address });
   const children: unknown[] = [];
   const contentView = {
     children,
@@ -1242,4 +1243,82 @@ describe("a page coming back on screen", () => {
     linux.setVisible(false); linux.setVisible(true);
     expect(wakes(contents)).toBe(0);
   });
+});
+
+describe("the user's last browser page", () => {
+  it("only reloads a user address on the explicit first open, even after an agent took over", async () => {
+    const addresses: string[] = [];
+    const pane = fixture(vi.fn(), vi.fn(), "darwin", {
+      read: () => addresses.at(-1), write: address => { if (address) addresses.push(address); },
+    });
+    expect(native.views).toHaveLength(0);
+    pane.setVisible(true);
+    await pane.navigate("https://person.test/docs");
+    await pane.openTab(owner, "https://agent.test/private");
+    native.views.at(-1).webContents.emit("did-navigate-in-page", {}, "https://agent.test/#more", true);
+    expect(pane.state.agentDriving).toBe(false);
+    expect(addresses).toEqual(["https://person.test/docs"]);
+    pane.destroy();
+    expect(pane.state.visible).toBe(false);
+    pane.setVisible(true);
+    expect(native.views.at(-1).webContents.loadURL.mock.calls).toEqual([["about:blank"]]);
+    pane.destroy();
+    pane.setVisible(true, true);
+    const contents = native.views.at(-1).webContents;
+    await vi.waitFor(() => expect(contents.loadURL).toHaveBeenLastCalledWith("https://person.test/docs"));
+    pane.setVisible(false);
+    pane.setVisible(true, true);
+    expect(contents.loadURL).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers the remaining user tab and respects clearing and temporary browsing", async () => {
+    let saved: string | undefined;
+    const pane = fixture(vi.fn(), vi.fn(), "linux", { read: () => saved, write: address => { saved = address; } });
+    pane.setVisible(true);
+    await pane.navigate("https://first.test/");
+    const second = pane.newTab();
+    await pane.navigate("https://second.test/");
+    expect(saved).toBe("https://second.test/");
+    pane.closeTab(second);
+    expect(saved).toBe("https://first.test/");
+    await pane.clearBrowsingData();
+    expect(saved).toBeUndefined();
+    pane.setPersistSession(false);
+    await pane.navigate("https://temporary.test/");
+    expect(saved).toBeUndefined();
+  });
+
+  it("never saves an untargeted agent navigation, even after the call finishes", async () => {
+    const write = vi.fn();
+    const pane = fixture(vi.fn(), vi.fn(), "linux", { read: () => undefined, write });
+    await pane.navigate("https://agent.test/", true);
+    native.views[0].webContents.emit("did-navigate-in-page", {}, "https://agent.test/#more", true);
+    expect(write).not.toHaveBeenCalled();
+    pane.destroy();
+    expect(pane.state.visible).toBe(false);
+  });
+});
+
+it("keeps Windows drive paths out of web searches, including extended paths", async () => {
+  const { resolveTarget } = await import("./browserPane.js");
+  for (const file of ["C:/Jörg A/a#b.txt", "C:\\Jörg A\\a#b.txt", "\\\\?\\C:\\Jörg A\\a#b.txt"]) {
+    expect(resolveTarget(file, "win32")).toBe("file:///C:/J%C3%B6rg%20A/a%23b.txt");
+  }
+  expect(resolveTarget("/home/a b", "linux")).toBe("file:///home/a%20b");
+  expect(resolveTarget("localhost:5000", "win32")).toBe("http://localhost:5000");
+  expect(() => resolveTarget("\\\\server\\share\\a", "win32")).toThrow();
+});
+
+it("uses the Windows project and reserves both spellings during downloads", async () => {
+  const { BrowserDownloads } = await import("./browserDownloads.js");
+  const downloads = new BrowserDownloads("win32");
+  downloads.use("D:\\Jörg A");
+  expect(downloads.project).toBe("D:\\Jörg A");
+  const files = new BrowserDownloads("win32");
+  const folder = files.folder();
+  try {
+    expect(files.pathFor("photo.png")).toBeTruthy();
+    expect(files.pathFor("Photo.png")).toContain("Photo (1).png");
+    for (const bad of ["NUL.txt", "doc:stream", "photo.png."]) expect(files.pathFor(bad)).toBeNull();
+  } finally { (await import("node:fs")).rmSync(folder, { recursive: true, force: true }); }
 });

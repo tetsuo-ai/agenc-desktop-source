@@ -356,6 +356,17 @@ async function main(argv: readonly string[]): Promise<number> {
         if (deadline !== undefined && monotonicMs() >= deadline) throw new RoomUnavailable("The claim deadline passed.");
       };
       let leastCents: number | undefined;
+      // A paid check can prepare its disposable image and folder while
+      // Desktop checks the login. The probe never receives credentials or a job.
+      const stopProbe = new AbortController();
+      const prepare = async () => {
+        const probeSignal = AbortSignal.any([signal, stopProbe.signal]);
+        const assets = connected ? await loadPaidImage(assetsDir, arch, choice as PaidRoomAgent)
+          : await loadRoomAssets(assetsDir, arch, builtPins()[arch]);
+        probeSignal.throwIfAborted();
+        return roomSelfTest(host, assets, scratchDir, undefined, probeSignal, connected);
+      };
+      let preparing: ReturnType<typeof prepare> | undefined;
       const checkAdmission = async (authenticate = false) => {
         checkTime();
         const problem = managedSettingsProblem();
@@ -372,6 +383,11 @@ async function main(argv: readonly string[]): Promise<number> {
         }
         if (connected && requiresCore) throw new RoomUnavailable("This job needs Core's service or private file tools.");
         if (connected || source === "external") {
+          if (source && !authenticate) {
+            preparing = prepare();
+            // The login may take longer. Observe either failure immediately.
+            void preparing.catch(() => {});
+          }
           const lifetime = source ? Math.max(0, Math.min(AROUND_JOB_MS + (model ? paidJobMs(choice as PaidRoomAgent, model) : 13 * 60_000), (deadline ?? Infinity) - monotonicMs())) : 0;
           const keys = await readJobKeys(join(scratchDir, "readiness"), undefined, source === "own", lifetime, true, signal);
           checkTime();
@@ -413,10 +429,13 @@ async function main(argv: readonly string[]): Promise<number> {
           }
         }
       };
-      await checkAdmission();
-      const assets = connected ? await loadPaidImage(assetsDir, arch, choice as PaidRoomAgent)
-        : await loadRoomAssets(assetsDir, arch, builtPins()[arch]);
-      const report = await roomSelfTest(host, assets, scratchDir, undefined, signal, connected);
+      try { await checkAdmission(); }
+      catch (error) {
+        stopProbe.abort();
+        await preparing?.catch(() => {});
+        throw error;
+      }
+      const report = await (preparing ?? prepare());
       if (report.ok) await checkAdmission(true);
       // Give the wallet log, the service and the saved check the same safe reason.
       const failure = report.ok ? null : selfTestWords(report);

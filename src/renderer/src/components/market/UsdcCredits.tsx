@@ -1,6 +1,7 @@
+import { shownCredit } from "./displayAmount.js";
 import { followOperation } from "../../marketSubmissions.js";
 import { useEffect, useState } from "react";
-import { creditAmount, matchesCreditQuote, validCredit, type CreditQuote, type UsdcCredit } from "../../../../shared/usdcCredits.js";
+import { matchesCreditQuote, validCredit, type CreditQuote, type UsdcCredit } from "../../../../shared/usdcCredits.js";
 import type { PaymentOutcome } from "../../../../vendor/agenc-wallet/money-operations.js";
 import type { WalletOverview } from "../../../../vendor/agenc-wallet/types.js";
 import { marketCall, MarketError, useNow } from "../../market.js";
@@ -104,7 +105,7 @@ export function UsdcCredits({ overview, refresh }: Props) {
     {load > 0 && !error && !reading && !rows.length && <p role="status">No USDC credits are due.</p>}
     {rows.map(row => <div key={row.task + "/" + row.recipient} className="market-setting">
       <div>
-        <strong>{name(row) ?? row.recipient} · {creditAmount(row.credit)}</strong>
+        <strong>{name(row) ?? row.recipient} · {shownCredit(row.credit)}</strong>
         <small>The USDC account could not receive this payment.</small>
         <details className="market-details"><summary>Details</summary>
           <p>Job {row.task}</p><p>Recipient {row.recipient}</p>

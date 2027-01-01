@@ -197,7 +197,7 @@ describe("the first answer of a bot that sells", () => {
     expect(said.text).not.toMatch(/is not read yet|could not be read/);
     // The status wants to know the balance, and why a service would be off offer. That is one reading, and the scan is one for orders alone.
     expect([state.readings, state.scans]).toEqual([1, [{ facts: true, orders: true }]]);
-    expect((await tool({ action: "list" })).text).toMatch(/\nSomebody looked for orders last: Dec \d+, \d\d:\d\d UTC\.$/);
+    expect((await tool({ action: "list" })).text).toMatch(/\nSomebody looked for orders last: [A-Z][a-z]{2} \d+, \d\d:\d\d UTC\.$/);
   });
 });
 
@@ -488,7 +488,7 @@ describe("a service that stays on offer while the computer sleeps", () => {
     const told = [...answer.notices ?? [], ...list.notices ?? []].filter(row => row.id.includes(":routines:"));
     expect(told).toMatchObject([{ kind: "attention", text: `"Tea Lines" stays on offer while this computer sleeps. Propose these routines to the person, and set them up after their yes. 1. ${watch.when}. ${watch.then} 2. ${byTime.when}. ${byTime.then}` }]);
     void tool({ action: "next" }, "market_work");
-    await vi.waitFor(async () => expect((await tool({ action: "list" })).text).toMatch(/\nSomebody looked for orders last: Dec \d+, \d\d:\d\d UTC\.$|\nSomebody looked for orders last: [A-Z][a-z]+ \d+, \d\d:\d\d UTC\.$/));
+    await vi.waitFor(async () => expect((await tool({ action: "list" })).text).toMatch(/\nSomebody looked for orders last: [A-Z][a-z]{2} \d+, \d\d:\d\d UTC\.$|\nSomebody looked for orders last: [A-Z][a-z]+ \d+, \d\d:\d\d UTC\.$/));
   }, 30_000);
 
   it.each([{ stays_on: true }, {}])("says what becomes of an order that came while the limits ended, once it was on offer: %j", async choice => {

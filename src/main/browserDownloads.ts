@@ -12,11 +12,14 @@ function isLink(path: string): boolean {
 }
 
 // A Mac volume can treat differently cased or composed spellings as one file.
-function reservation(path: string) {
-  return process.platform === "darwin" ? path.normalize("NFD").toLowerCase() : path;
+function reservation(path: string, platform: NodeJS.Platform) {
+  if (platform === "win32") return path.toLowerCase();
+  return platform === "darwin" ? path.normalize("NFD").toLowerCase() : path;
 }
 
 export class BrowserDownloads {
+  constructor(private readonly system?: NodeJS.Platform) {}
+  private get platform() { return this.system ?? process.platform; }
   #project: string | null = null;
   #own: string | null = null;
   /** Names given to downloads that are still running: their files may not be there yet. */
@@ -26,7 +29,7 @@ export class BrowserDownloads {
   get project(): string | null { return this.#project; }
 
   use(cwd: string): void {
-    if (cwd.startsWith("/")) this.#project = cwd;
+    if (this.platform === "win32" ? /^(?:\\\\\?\\)?[a-z]:[\\/]/i.test(cwd) : cwd.startsWith("/")) this.#project = cwd;
   }
 
   /** The folder, made when it is missing. */
@@ -51,16 +54,18 @@ export class BrowserDownloads {
   pathFor(name: string): string | null {
     try {
       const folder = this.folder(), file = basename(name);
+      if (this.platform === "win32" && (/[<>:"/\\|?*\x00-\x1f]|[ .]$/.test(file) ||
+          /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(file))) return null;
       const [, stem, end = ""] = /^(.+?)((?:\.tar)?\.[^.]+)?$/s.exec(file)!;
       for (let number = 0; number < 1000; number++) {
         const target = join(folder, number === 0 ? file : `${stem} (${number})${end}`);
         // Chromium writes the second one first and gives it the name at the end.
         const early = `${target}.crdownload`;
         if (isLink(target) || isLink(early)) return null;
-        if (this.#running.has(reservation(target)) || this.#running.has(reservation(early)) ||
+        if (this.#running.has(reservation(target, this.platform)) || this.#running.has(reservation(early, this.platform)) ||
             existsSync(target) || existsSync(early)) continue;
-        this.#running.add(reservation(target));
-        this.#running.add(reservation(early));
+        this.#running.add(reservation(target, this.platform));
+        this.#running.add(reservation(early, this.platform));
         return target;
       }
     } catch { /* The folder cannot be used. */ }
@@ -68,7 +73,7 @@ export class BrowserDownloads {
   }
 
   done(target: string): void {
-    this.#running.delete(reservation(target));
-    this.#running.delete(reservation(`${target}.crdownload`));
+    this.#running.delete(reservation(target, this.platform));
+    this.#running.delete(reservation(`${target}.crdownload`, this.platform));
   }
 }

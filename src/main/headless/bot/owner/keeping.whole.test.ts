@@ -41,7 +41,12 @@ const wallet = (computer: Computer, action: string, more: Record<string, unknown
 const say = async (computer: Computer, asked: Answer, answer = "yes"): Promise<Answer> => { await wait(SOON_MS + 200); return computer.tool("market_answer", { ask: asked.data.ask, answer }, CHAT); };
 const configOf = (computer: Computer): BotConfig | null => {
   const file = join(computer.home, "config.json");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as BotConfig : null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as BotConfig;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 };
 const staged = (computer: Computer): string[] => existsSync(computer.home) ? readdirSync(computer.home).filter((name) => name.startsWith("new-")) : [];
 const earlier = (computer: Computer): string[] => existsSync(join(computer.home, "earlier")) ? readdirSync(join(computer.home, "earlier")).map((name) => join(computer.home, "earlier", name)) : [];
@@ -79,7 +84,10 @@ const STEPS: readonly (readonly [string, (computer: Computer, before: BotConfig 
   ["the new key is written", (computer) => staged(computer).some((name) => inPlace(computer, name, "secret", "machine.key"))],
   ["the wallet is made", (computer) => staged(computer).some((name) => inPlace(computer, name, "wallet", "mainnet", "vault.json"))],
   ["the move begins", (computer, before) => staged(computer).some((name) => inPlace(computer, name, "ready.json")) || configOf(computer)?.owner !== before?.owner],
-  ["the wallet is in its place", (computer, before) => inPlace(computer, "config.json") && configOf(computer)?.owner !== before?.owner],
+  ["the wallet is in its place", (computer, before) => {
+    const current = configOf(computer);
+    return current !== null && current.owner !== before?.owner;
+  }],
 ];
 /** The first wallet is made in its place. */
 const FIRST: typeof STEPS = [

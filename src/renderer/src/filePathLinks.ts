@@ -22,7 +22,7 @@ export function fileUrlPath(target: string): string | null {
 /** A bounded lexical pass; main decides whether each candidate exists and is safe. */
 export function filePathAt(text: string, index: number): string | null {
   if (index > 0 && !/[\s([`'"=]/.test(text[index - 1] ?? "")) return null;
-  const match = /^(?:(?:[a-z]:\\|\.\.?\\)[^\s`'"<>()[\]{}]+?\.[a-z0-9]{1,12}|(?:\/|\.\.?\/|[\w.-]+\/)[^\s`'"<>()[\]{}]+?\.[a-z0-9]{1,12}|[\w.-]+\.[a-z0-9]{1,12})/i.exec(text.slice(index));
+  const match = /^(?:(?:[a-z]:[\\/]|\.\.?\\)[^\s`'"<>()[\]{}]+?\.[a-z0-9]{1,12}(?![\w\\/]|\.\w)|(?:\/|\.\.?\/|[\w.-]+\/)[^\s`'"<>()[\]{}]+?\.[a-z0-9]{1,12}|[\w.-]+\.[a-z0-9]{1,12})/i.exec(text.slice(index));
   if (!match) return null;
   return match[0].replace(/[.,;:!?]+$/, "");
 }

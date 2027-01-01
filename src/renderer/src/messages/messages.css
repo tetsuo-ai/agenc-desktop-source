@@ -14,7 +14,7 @@
   --ink:var(--ui-text,light-dark(#252528,#ededf0));
   --warm:var(--ink); --ink-on:var(--messages-bg); --focus:var(--dim); --online:#98d6a8;
   --selected:var(--raised); --field-line:var(--line); --field-focus:var(--focus); --step:var(--panel);
-  --unread:var(--ui-accent,light-dark(#806200,#e2c55b));
+  --unread:var(--ui-accent,light-dark(#806200,#e2c55b)); --request:light-dark(#e06500,#ff7b2e);
   /* The bubbles. Own lines take the hue of the theme's accent, equally light and equally strong in every theme. */
   --tint:var(--ui-accent,var(--look-link,light-dark(#1758ad,#81b5ff)));
   --own:light-dark(oklch(from var(--tint) .93 .036 h),oklch(from var(--tint) .375 .06 h));
@@ -144,18 +144,38 @@ aside .contacts {margin:0;padding:4px 0 16px;overscroll-behavior:contain;overflo
   font-size:9px;font-weight:500;line-height:1;background:color-mix(in srgb,currentColor 9%,transparent);color:var(--ink);
 }
 .current .contact .display-name {font-weight:560}
-/* Something to read: a line at the left edge, in the colour of the number beside Messages in the menu. */
-.contact .badge {position:absolute;left:0;top:6px;bottom:6px;width:3px;margin:0;padding:0;font-size:0;border-radius:0 2px 2px 0;background:var(--unread)}
+/* Something to read: a line at the left edge and how many at the right, in the colour of the number beside Messages in the menu.
+   A request has a colour of its own. */
+[data-unread=true] {--mark:var(--unread)}
+[data-unread=request] {--mark:var(--request);--on-mark:#000}
+.contact-line[data-unread]::before,.toggle-list[aria-expanded=false]:not([data-unread=false])::before {
+  content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:0 2px 2px 0;background:var(--mark);
+}
+.toggle-list {position:relative}
+.toggle-list[aria-expanded=false]:not([data-unread=false])::before {top:3px;bottom:3px}
+/* The number stands where the options open and moves aside for them. */
+.contact-line .badge {
+  position:absolute;right:14px;top:50%;translate:0 -50%;min-width:16px;padding:0 5px;border-radius:8px;
+  background:var(--mark);color:var(--on-mark,light-dark(#fff,#000));font-size:10px;font-weight:600;line-height:16px;text-align:center;
+  transition:translate var(--m-quick) var(--m-ease-out);
+}
+.contact-line[data-unread]:is(:hover,:focus-within) .badge {translate:-26px -50%}
+.contact-line[data-unread]:is(:hover,:focus-within) .contact {padding-right:38px}
 .tool[hidden] {display:none!important}
 .tool {background:transparent;padding:0;display:grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:7px;color:var(--dim)}
 .tool svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .whisper-mode[aria-pressed=true],.whisper-mode[aria-pressed=true]:enabled:hover {color:var(--unread)}
 .whisper-mode:disabled {opacity:.34;cursor:default}
 .tool:enabled:hover,.row-menu button:hover,.matches button:hover {color:var(--ink);background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.give[data-done=true] {color:var(--ink)}
 .contact-line .tool {width:24px;height:26px;opacity:0;transition:opacity var(--m-quick) var(--m-ease-out)}
 .contact-line:is(:hover,:focus-within) .tool {opacity:1}
 .more svg {stroke-width:2.25}
-@media (hover:none) { .contact-line .tool {opacity:1} }
+@media (hover:none) {
+  .contact-line .tool {opacity:1}
+  .contact-line[data-unread] .badge {translate:-26px -50%}
+  .contact-line[data-unread] .contact {padding-right:38px}
+}
 dialog {background:var(--menu);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 38px #0003}
 dialog[open] {animation:m-pop-in var(--m-short) var(--m-ease-out) both}
 .row-menu {position:fixed;inset:auto;margin:0;width:198px;padding:5px;border-radius:12px}
@@ -564,7 +584,8 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
 .contact-page .compare strong {flex:1 1 220px;font-size:12px;font-weight:500;line-height:1.7}
 .contact-page button:not(.tool) {flex:none;min-height:32px;padding:6px 14px;border-radius:8px;font-size:12.5px}
 .contact-page button:not(.tool,.accent) {border-color:var(--line)}
-.contact-end small:empty { display:none }
+.contact-end small:empty,.contact-end .report-text:empty { display:none }
+.contact-end .report-text {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .contact-page > button {margin-top:12px}
 .setup-intro {position:relative}
 .exit-new {position:absolute;right:0;top:-2px}
@@ -616,6 +637,7 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
   .tool:enabled:active,.pane footer .accent:enabled:active {transform:scale(.94)}
   .pane footer {transition:border-color var(--m-quick) var(--m-ease-out)}
   .contact .badge {animation:m-pop-in var(--m-short) var(--m-ease-out) backwards}
+  .contact-line[data-unread]::before {animation:m-fade-in var(--m-short) var(--m-ease-out) backwards}
   .contact-search[open]::backdrop {animation:m-fade-in var(--m-short) var(--m-ease-out) backwards}
 }
 
@@ -626,6 +648,7 @@ select.history-choice option:is(:hover,:focus-visible) { background: color-mix(i
 .private-preferences .account-settings form { border-block:1px solid var(--line);gap:8px }
 .private-preferences .account-settings .details {width:100%;display:grid;gap:8px;margin:14px 0}
 .private-preferences .account-settings .details:empty {display:none}
+.account-settings .privacy-choices {display:grid;gap:8px;width:100%}
 .private-preferences .account-settings .details + .details:not(:empty) {padding-top:14px;border-top:1px solid var(--line)}
 
 /* The native view sits above the app. Keep the two sets of controls on
@@ -673,9 +696,32 @@ body:has(main:is(.locked,.enroll)) #window-strip {background:var(--panel);app-re
 .connection-note { color:var(--dim);font-size:12px;line-height:18px;text-align:center;overflow-wrap:anywhere }
 .connection-note small { display:inline }
 .connection-note button { margin-left:6px;padding:1px 5px;color:var(--ink);border-radius:5px }
-.setup-screen .connection-note { margin-top:10px }
+.setup-screen .connection-note { margin-top:14px }
+/* On its way: the mark and the lowercase words of a running turn (AgencTraceMark.tsx, look/lead.css). */
+.connecting:not([hidden]) { display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ink);font-size:13px;line-height:20px }
+.connecting svg { flex:none;width:16px;height:16px;overflow:visible;fill:currentColor }
+.connecting .corners { opacity:.55 }
+.connecting .core { opacity:.22 }
+.connecting .outline { fill:none;stroke:currentColor;stroke-width:12;stroke-dasharray:100;animation:trace 2.4s linear infinite }
+@keyframes trace {
+  0% { stroke-dashoffset:100 }
+  55% { stroke-dashoffset:0;opacity:1 }
+  75%,to { stroke-dashoffset:0;opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) { .connecting .outline { animation:none } }
+/* While the chat server makes the account the form makes room for it. The form keeps its place and its words: an answer brings it back. */
+main[data-setting-up] .setup-screen > :not(.connection-note) { transition:opacity var(--m-medium) var(--m-ease-out) }
+main[data-setting-up=true] .setup-screen { position:relative }
+main[data-setting-up=true] .setup-screen > :not(.connection-note) { opacity:0;visibility:hidden;transition:opacity var(--m-medium) var(--m-ease-out),visibility 0s var(--m-medium) }
+main[data-setting-up=true] .connection-note {
+  position:absolute;inset:0 0 auto;height:var(--rest);margin:0;
+  display:grid;align-content:center;justify-items:center;gap:8px;animation:m-fade-in var(--m-medium) var(--m-ease-out) both;
+}
+main[data-setting-up=true] .connecting { flex-direction:column;gap:20px;font-size:15px }
+main[data-setting-up=true] .connecting svg { width:52px;height:52px }
 /* The form is centered. The line keeps its place when the connection stands, so the form does not jump. */
-.pane > .setup-screen .connection-note[hidden] { display:block;visibility:hidden;min-height:18px }
+.pane > .setup-screen .connection-note { min-height:20px }
+.pane > .setup-screen .connection-note[hidden] { display:block;visibility:hidden }
 /* The centered form keeps room for two lines even after Tor connects. */
 main:is(.locked,.enroll) .connection-note { min-height:36px }
 .pane .lines ~ .connection-note { flex:none;width:min(720px,100% - 64px);margin-inline:auto }

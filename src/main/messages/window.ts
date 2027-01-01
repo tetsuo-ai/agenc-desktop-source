@@ -7,11 +7,11 @@ import { sellerForButton } from "../market/marketContacts.js";
 import type { PublicContact } from "./publicContact.js";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { addressTimeout, messagesBackground, messagesTheme, type Answer } from "../../shared/messages.js";
+import { addressTimeout, messagesBackground, messagesTheme, type Answer, type ContactTarget, type NoticeTarget } from "../../shared/messages.js";
 import { clampUiZoom, usesRendererWindowControls, windowChromeCssMetrics } from "../../shared/windowChromeGeometry.js";
 import { shellDocumentUrl } from "../trustedSender.js";
 import { installDictation, type LocalSpeech } from "./dictation.js";
-import { parseAlerts, readAlerts, saveAlerts } from "./alerts.js";
+import { MessageNotices, parseAlerts, parseDetails, readAlerts, readDetails, saveAlerts, saveDetails, type NoticeCounts, type NoticeRow } from "./alerts.js";
 import { allowAgents, clearAgentChoice, confirmed, saveChoice } from "./preferences.js";
 import { ManagedInbox } from "./managed.js";
 import type { ListingMarket } from "./listing.js";
@@ -63,8 +63,10 @@ export function paneBounds(value: unknown, parent: BrowserWindow): Area | null {
 // both drafts and the document's outstanding requests.
 function openInbox(parent: BrowserWindow, available: () => boolean,
     connection: MessageConnection, change: (choice: boolean | "retry", current: (afterPause?: boolean) => boolean) => Promise<boolean | "unsaved">,
-    reportDraft: (chat: unknown) => string | undefined,
-    cancelChoice: () => void, handle: (raw: unknown, sameSender?: () => boolean) => Promise<Answer>, closed: () => void, speech?: LocalSpeech) {
+    reportDraft: (chat: unknown) => string | undefined, saveDraft: (edit: unknown) => Promise<boolean | undefined>,
+    takeNotice: () => NoticeTarget | ContactTarget | undefined, mute: (raw: unknown) => boolean,
+    cancelChoice: () => void, handle: (raw: unknown, sameSender?: () => boolean) => Promise<Answer>, closed: () => void,
+    viewed: () => void, speech?: LocalSpeech) {
   const page = pathToFileURL(join(__dirname, "../renderer/messages.html")).href;
   const local = isolatedSession(page);
   const view = new WebContentsView({
@@ -123,7 +125,20 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   const visible = () => live() && attached && !hidden && !minimized && available() &&
     parent.isVisible() && !parent.isMinimized();
   const inFront = () => visible() && parent.isFocused();
+  // The conversation whose newest line stands on the page, as the page names it. It changes the number beside
+  // Messages and nothing else. What counts as read is decided in inbox.ts, and only in front.
+  let viewing: number | null = null;
+  const pageShown = () => { if (viewing !== null) viewed(); };
   const focused = () => inFront() && wc.isFocused();
+  function showNotice() {
+    if (!loaded || !inFront() || wc.mainFrame.url !== page) return;
+    const target = takeNotice();
+    if (!target) return;
+    seller = undefined;
+    pendingSettings = false;
+    if (!("contact" in target) || !wc.isFocused()) wc.focus();
+    wc.send("messages:update", target);
+  }
   function showSeller() {
     if (!seller || !loaded || !focused()) return;
     wc.send("messages:update", { name: seller.name, account: seller.account });
@@ -145,6 +160,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   }
   function comeBack() {
     takeKeyboard();
+    showNotice();
     wakeRequests();
   }
   shell.on("focus", typingElsewhere);
@@ -156,7 +172,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     for (const wake of pending) wake();
   }
   let blockRevision = 0;
-  function update(kind: "changed" | "lock" | "address" | "address-ready" | "blocked", account?: string) {
+  function update(kind: "forget-contact" | "changed" | "lock" | "address" | "address-ready" | "blocked", account?: string) {
     if (kind === "blocked") {
       if (seller?.account === account) seller = undefined;
       // A detached document may still hold both a thread and an IPC reply.
@@ -190,8 +206,10 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
   function reveal() {
     wakeRequests();
     if (visible()) {
+      pageShown();
       paintStrip();
       wc.send("messages:palette", palette);
+      showNotice();
       showSettings();
       // A restored window can be in front before it counts as visible.
       takeKeyboard();
@@ -233,14 +251,17 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     if (!attached) {
       attached = true;
       parent.contentView.addChildView(view);
+      pageShown();
       wakeRequests();
       if (visible() && wc.mainFrame.url === page) {
+        showNotice();
         showSettings();
         if (parent.isFocused()) wc.focus();
         update("changed");
       }
     }
     if (visible()) { paintStrip(); wc.send("messages:palette", palette); }
+    showNotice();
     showSettings();
     showSeller();
   }
@@ -252,6 +273,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     typing = left = false;
     endVisit();
     if (!parent.isDestroyed()) parent.contentView.removeChildView(view);
+    pageShown();
   }
   function close() {
     if (closing) return;
@@ -282,6 +304,7 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     wc.on("did-start-navigation", close);
     loaded = true;
     if (connection.state !== "hidden") showConnection(connection.state,connection.online);
+    showNotice();
     showSettings();
     showSeller();
     if (visible()) { paintStrip(); wc.send("messages:palette", palette); }
@@ -308,6 +331,8 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
     if (!trusted()) throw new Error("Messages is locked.");
     const locked: Answer = { ok: false, error: "Messages is locked." };
     const action = (request as { action?: unknown } | null)?.action;
+    // The last letter can arrive after the window was left. It goes to the chat it was typed in, or nowhere.
+    if (action === "draft") return saveDraft(request);
     // The page can lose the keyboard or be covered between the press and this call. Its Lock counts all the same.
     // The answer still waits below until the page is seen again.
     if (action !== "lock" && !visible()) return { ...locked, covered: true };
@@ -319,10 +344,17 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
       return { ok: false, error: "Return to Messages and try again.", unsent: true };
 
     // Only the focused private document can ask. Neither action takes an address from the page.
-    if (action === "terms" || action === "report") {
-      const url = action === "terms" ? "https://agenc.ag/terms" : reportDraft((request as { chat?: unknown }).chat);
-      if (url) await systemShell.openExternal(url);
-      return;
+    if (action === "mute") return mute(request);
+    if (action === "terms") return systemShell.openExternal("https://agenc.ag/terms");
+    if (action === "report") {
+      const url = reportDraft((request as { chat?: unknown }).chat);
+      if (!url) return;
+      const started = generation, here = visit, revision = blockRevision;
+      // Some desktops report success even with no mail app. Offer the same text either way.
+      try { await systemShell.openExternal(url); } catch { /* Copy below. */ }
+      if (!trusted() || !visible() || here !== visit || started !== generation || revision !== blockRevision) return;
+      const fields = new URL(url).searchParams;
+      return [fields.get("subject"), fields.get("body")].filter(Boolean).join("\n\n");
     }
 
     // Dispatch once. Visibility changes only wake this invocation, never
@@ -392,33 +424,40 @@ function openInbox(parent: BrowserWindow, available: () => boolean,
       if (control === "close") parent.close();
     }
   });
+  wc.ipc.handle("messages:viewing", (event, chat: unknown) => {
+    if (!live() || event.sender !== wc || !event.senderFrame || event.senderFrame !== wc.mainFrame || event.senderFrame.url !== page) return;
+    viewing = Number.isSafeInteger(chat) ? chat as number : null;
+    viewed();
+  });
   const microphone = speech && installDictation(wc, page, focused, speech);
   void wc.loadURL(page).then(() => {
     if (visible() && parent.isFocused()) wc.focus();
   }).catch(close);
-  return { parent, attach, detach, showConnection, takeKeyboard, attached: () => attached, visible, close, focused, update };
+  return { parent, attach, detach, showNotice, inFront, viewing: () => visible() ? viewing : null, showConnection, takeKeyboard, attached: () => attached, visible, close, focused, update };
 }
 
 // Registration precedes creation of the shell. Keep only a number for it, and
 // replay that number when the shell first loads or is recreated on macOS.
-function shellBadge(getShell: () => BrowserWindow | null, focused: () => boolean) {
+function shellBadge(getShell: () => BrowserWindow | null, inFront: () => boolean, viewing: () => number | null,
+    select: (target?: NoticeTarget) => boolean) {
   const url = shellDocumentUrl(app.isPackaged, join(__dirname, "../renderer/index.html"), process.env.ELECTRON_RENDERER_URL);
   const file = join(app.getPath("userData"), "messages-alerts.json");
-  let preferences = readAlerts(file) ?? { notifications: false, badge: false };
-  let previous: number | undefined;
-  let alert: Notification | undefined;
-  let lastAlert = -Infinity;
+  const extra = join(app.getPath("userData"), "messages-notification-details.json");
+  const basic = readAlerts(file);
+  let preferences = basic ? { ...basic, ...readDetails(extra) }
+    : { notifications:false, badge:false, names:false, sound:false };
+  let repair = !basic;
   let activating = false;
-  function publish() {
+  function publish(): void {
     const parent = getShell();
     if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed()) return;
     try {
       const shell = parent.webContents;
       if (shell.mainFrame.url.split("#", 1)[0] !== url.split("#", 1)[0]) return;
-      shell.send("agenc:messagesCount", preferences.badge ? Math.min(999, previous ?? 0) : 0);
+      shell.send("agenc:messagesCount", notices.number(viewing()));
       if (activating) {
-        activating = false;
         shell.send("agenc:messagesActivate");
+        activating = false;
       }
     } catch {
       // The shell can go away while the helper remains connected.
@@ -429,81 +468,88 @@ function shellBadge(getShell: () => BrowserWindow | null, focused: () => boolean
   }
   app.on("browser-window-created", created);
   app.on("browser-window-focus", publish);
-  function dismiss() {
-    const old = alert;
-    alert = undefined;
-    try { old?.close(); } catch { /* Optional OS service. */ }
-  }
-  let previousKnown = 0;
-  let previousRequests = 0;
-  let lastRequest = -Infinity;
-  function set(n: number, quiet = 0, requests = 0) {
-    const known = Math.max(0, n - quiet - requests);
-    const increased = previous !== undefined && n > previous;
-    const contact = known > previousKnown;
-    const request = requests > previousRequests;
-    previousKnown = known;
-    previousRequests = requests;
-    previous = n;
-    publish();
-    if (!n) dismiss();
-    if (increased && Date.now() - lastAlert >= 15_000 &&
-        (contact || (request && Date.now() - lastRequest >= 60_000))) {
-      if (show("New private message") && request) lastRequest = Date.now();
-    }
-  }
-  function show(body: string) {
-    if (!preferences.notifications || focused()) return;
+  const mac = process.platform === "darwin";
+  const groupId = "agenc-messages";
+  const live = new Map<string, Notification>();
+  if (mac) {
+    try { app.setBadgeCount(0); } catch { /* The Dock may be hidden. */ }
     try {
-      if (!Notification.isSupported()) return;
-      dismiss();
-      const notice = new Notification({ title: "AgenC Messages", body, silent: true });
-      alert = notice;
-      notice.on("click", () => {
-        if (alert !== notice) return;
-        activating = true;
-        const parent = getShell();
-        if (!parent || parent.isDestroyed()) {
-          app.emit("activate");
-          return;
+      void Notification.getHistory().then(history => {
+        for (const n of history) {
+          if (!live.has(n.id) && (n.groupId === groupId ||
+              (n.title === "AgenC Messages" && n.body === "New private message"))) remove(n.id);
         }
-        if (parent.isMinimized()) parent.restore();
-        parent.show();
-        parent.focus();
-        publish();
-      });
-      notice.show();
-      lastAlert = Date.now();
-      return true;
-    } catch {
-      // System notifications must not affect a completed request.
-    }
+      }).catch(() => {});
+    } catch { /* Notification Center can be unavailable. */ }
   }
-  function clear() {
-    activating = false;
-    previous = undefined;
-    lastAlert = -Infinity;
-    dismiss();
+  function remove(id: string) {
+    const old = live.get(id);
+    live.delete(id);
+    try { old?.close(); } catch { /* Optional OS service. */ }
+    if (mac) try { Notification.remove(id); } catch { /* Already gone. */ }
+  }
+  const notices: MessageNotices = new MessageNotices({
+    now: () => Date.now(),
+    remove,
+    badge(n) {
+      if (mac) try { app.setBadgeCount(n); } catch { /* The Dock may be hidden. */ }
+      publish();
+    },
+    show({id,title,body,silent,click}) {
+      try {
+        if (!Notification.isSupported()) return;
+        // Linux has no replacement id. Close just this person's old bubble.
+        if (live.has(id)) remove(id);
+        const notice = new Notification({ title, body, silent, ...(mac && { id, groupId }) });
+        live.set(id,notice);
+        notice.on("click", click);
+        notice.show();
+      } catch { /* System notifications must not affect a completed request. */ }
+    },
+  }, preferences, inFront, target => {
+    if (select(target)) activate();
+  });
+  function activate() {
+    activating = true;
+    const parent = getShell();
+    if (!parent || parent.isDestroyed()) {
+      app.emit("activate");
+      return;
+    }
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+    parent.focus();
     publish();
   }
   function dispose() {
     app.removeListener("browser-window-created", created);
     app.removeListener("browser-window-focus", publish);
-    clear();
+    activating = false;
+    notices.clear();
   }
   function alerts(raw?: unknown) {
     if (raw === undefined) return preferences;
-    const next = parseAlerts(raw);
-    if (!next || !saveAlerts(file, next)) return null;
-    preferences = next;
-    if (!next.notifications) dismiss();
-    publish();
-    return next;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const { names, sound, ...rest } = raw as Partial<typeof preferences>;
+    const next = parseAlerts(rest), details = parseDetails({names,sound});
+    if (!next || !details) return null;
+    const detailsChanged = repair || names !== preferences.names || sound !== preferences.sound;
+    if (detailsChanged && !saveDetails(extra,details)) return null;
+    if ((repair || next.notifications !== preferences.notifications || next.badge !== preferences.badge) && !saveAlerts(file,next)) {
+      if (detailsChanged) saveDetails(extra,preferences);
+      return null;
+    }
+    repair = false;
+    preferences = { ...next, ...details };
+    notices.configure(preferences);
+    return preferences;
   }
-  return { set, clear, dispose, alerts, finished: () => show("An agent conversation has ended or paused.") };
+  return { notices, activate, dispose, alerts, publish, pause() { activating = false; notices.pause(); } };
 }
 
 declare const __MESSAGES_RELEASE__: boolean;
+let receiveContact: ((contact: string | null) => void) | undefined;
+export const openMessageContact = (contact: string | null) => receiveContact?.(contact);
 let quit: ((on: boolean) => void) | undefined;
 /** A quit can wait hours for a paid job, behind hidden windows (paidJobQuit.ts). Until the app opens again, Messages rests as in sleep. */
 export const messagesQuit = (on: boolean) => quit?.(on);
@@ -536,7 +582,69 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   let changed = false;
   const available = () => !disposed && !paused.size;
   const focused = () => pane?.focused() ?? false;
-  const badge = shellBadge(getShell, focused);
+  let destination: NoticeTarget | undefined;
+  const badge = shellBadge(getShell, () => !!pane?.inFront(), () => pane?.viewing() ?? null, target => {
+    if (!available()) return false;
+    selection = undefined;
+    destination = target;
+    pane?.showNotice();
+    return true;
+  });
+  // The contact is handed off once, even to a locked page. Unlike a notice it
+  // has no account to resolve. Sleep and reconnect may invalidate a notice.
+  let link: ContactTarget | undefined;
+  let nextFocus = 0;
+  let retryLink: NodeJS.Timeout | undefined;
+  function forgetContact() {
+    clearTimeout(retryLink);
+    retryLink = link = undefined;
+    pane?.update("forget-contact");
+  }
+  function asking() {
+    const parent = getShell();
+    return question || addressQuestion || changing || checking || host.asking || review?.asking() ||
+      (parent && !parent.isDestroyed() && parent.isEnabled?.() === false);
+  }
+  function retryContact(ms = 100) {
+    retryLink ??= setTimeout(presentContact, ms);
+  }
+  function presentContact() {
+    retryLink = undefined;
+    if (!link || !available()) return;
+    if (asking()) return retryContact();
+    const now = performance.now();
+    if (now >= nextFocus) {
+      nextFocus = now + 2000;
+      badge.activate();
+    } else if (!pane?.inFront()) {
+      return retryContact(Math.ceil(nextFocus - now));
+    }
+    pane?.showNotice();
+  }
+  receiveContact = contact => {
+    if (disposed || paused.has("quit")) return;
+    selection = destination = undefined;
+    // Coalesce a burst in one slot. Supersede an earlier wait in a detached
+    // or locked document before it can return to the foreground.
+    const cooling = performance.now() < nextFocus;
+    if (!link && pane && (cooling || !pane.inFront() || asking())) pane.update("forget-contact");
+    link = { contact };
+    if (cooling) retryContact();
+    else if (!retryLink) presentContact();
+  };
+  function takeNotice() {
+    if (link) {
+      if (asking()) { retryContact(); return; }
+      const target = link;
+      clearTimeout(retryLink);
+      link = retryLink = undefined;
+      if (!host.signedOut || target.contact === null) return target;
+    }
+    if (!destination || manual || !host.openAccount) return;
+    const target = destination;
+    destination = undefined;
+    if (!host.signedOut && host.openAccount === target.owner) return target;
+  }
   const connection = MessageConnection.bundled(userData,relay.onion,(state,online)=>pane?.showConnection(state,online),()=>{
     host.pause();
     queueMicrotask(()=>void resume());
@@ -547,7 +655,11 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     directAllowed: ()=>connection.directAllowed(), ended: ()=>connection.stop(true),
     route: form=>connection.route(form), transport: ()=>connection.transport,
     report: state => {
-      if (state === "signedOut" && address) return failAddress();
+      if (state === "signedOut") {
+        clearAccount();
+        if (address) return failAddress();
+      }
+      if (state === "waiting" || state === "clock") badge.notices.reconnecting();
       connection.report(state);
     },
     unanswered: ()=>connection.unanswered(),
@@ -653,7 +765,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   }
   const review = control && messageReviewHost(getShell, control, host,
     granted => agentsEnabled() && available() && !manual && (!!granted || !pane?.attached()), policy,
-    () => { if (available() && !manual) badge.finished(); }, agentsEnabled);
+    () => { if (available() && !manual) badge.notices.finished(); }, agentsEnabled);
   if (review) review.onChange = notify => {
     observers.add(notify);
     return () => observers.delete(notify);
@@ -682,7 +794,8 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     refresh = reconnect = undefined;
     counting = undefined;
     changed = false;
-    badge.clear();
+    destination = undefined;
+    badge.pause();
     pane?.update(account ? "address" : "lock", account);
   }
   function retry() {
@@ -700,6 +813,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     if (!available() || changing) return;
     // The window can be back in front before the computer says that it is awake.
     pane?.takeKeyboard();
+    if (link && !retryLink) presentContact();
     if (manual) return host.stayLocked();
     const started = generation;
     try {
@@ -724,10 +838,15 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     const started = generation;
     const revision = blockRevision;
     try {
-      let quiet = 0, requests = 0, total: number | undefined;
-      const n = await host.count(n => { quiet += n; }, (pending, sum) => { requests = pending; total = sum; });
+      let owner = "", rows: NoticeRow[] = [], total: number | undefined, previous: NoticeCounts | undefined;
+      const n = await host.count(undefined, (_, sum) => { total = sum; }, (account, contacts, saved) => {
+        previous = saved;
+        owner = account;
+        rows = contacts;
+      });
       if (started !== generation || revision !== blockRevision || n === null || !Number.isSafeInteger(n) || n < 0) return false;
-      badge.set(total ?? n, quiet, requests);
+      if (host.signedOut) badge.notices.clear();
+      else badge.notices.set(owner, rows, total ?? n, previous);
       clearTimeout(reconnect);
       reconnect = undefined;
       return true;
@@ -759,12 +878,20 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
       if (!counted && retryBusy) scheduleCount(false, false);
     }, 140);
   }
-  function onEvent(kind: "changed" | "message" | "lock" | "blocked", account?: string) {
+  function clearAccount() {
+    forgetContact();
+    destination = undefined;
+    blockRevision++;
+    badge.notices.clear();
+  }
+  function onEvent(kind: "changed" | "message" | "lock" | "blocked" | "accountChanged", account?: string) {
+    if (kind === "accountChanged") return clearAccount();
     if (!available() || manual) return;
     if (kind === "blocked") {
       if (selection?.account === account) selection = undefined;
       blockRevision++;
-      badge.clear();
+      if (destination?.account === account) destination = undefined;
+      if (account) badge.notices.block(account);
       pane?.update(kind, account);
       return scheduleCount(true);
     }
@@ -783,6 +910,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     const locking = action === "lock";
     if (!locking && (changing || (address && (!address.ready || action !== "show")))) return {ok:false as const,error:"Messages is reconnecting."};
     if (locking) {
+      forgetContact();
       cancelChoice();
       manual = true;
       // Resume may still be waiting for an old read to finish. Its abort
@@ -803,20 +931,27 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     if (result.ok) form = result.inbox.state === "locked" && ["new","retry","recover"].includes(result.inbox.mode ?? "");
     const removing = action === "delete" || action === "removeLocal";
     if (locking || (removing && form)) connection.stop();
-    if (removing && generation === started + 1 && result.ok &&
-        result.inbox.state === "locked" && result.inbox.mode === "new") {
+    if (removing && generation === started + 1 && result.ok && result.inbox.state === "locked" && result.inbox.mode === "new") {
+      clearAccount();
       // The helper's lock scheduled a reconnect. The deleted account is gone.
       clearTimeout(reconnect);
       reconnect = undefined;
     }
     if (!locking && started === generation && result.ok && result.inbox.state === "open") {
       manual = false;
+      if (result.inbox.signedOut) badge.notices.clear();
+      else {
+        pane?.showNotice();
+        if (action === "read" && result.inbox.current) badge.notices.read(result.inbox.current);
+      }
       scheduleCount(false);
     }
     return result;
   }
 
+  let pendingVisit: { cancel(): void; resize(box: unknown, theme: unknown): void } | undefined;
   function pause(reason: "sleep" | "screen" | "quit") {
+    pendingVisit?.cancel();
     const active = available();
     cancelChoice();
     paused.add(reason);
@@ -831,7 +966,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   const unlockScreen = () => { paused.delete("screen"); void resume(); };
   quit = on => {
     host.quitting(on);
-    if (on) return pause("quit");
+    if (on) { forgetContact(); return pause("quit"); }
     paused.delete("quit");
     void resume();
   };
@@ -840,9 +975,12 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
   powerMonitor.on("resume", wake);
   powerMonitor.on("unlock-screen", unlockScreen);
   function dispose() {
+    pendingVisit?.cancel();
     clearInterval(address?.timer);
     app.removeListener("before-quit", failAddress);
     disposed = true;
+    clearTimeout(retryLink);
+    link = receiveContact = undefined;
     quit = undefined;
     cancelChoice();
     question?.abort();
@@ -857,8 +995,9 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     app.removeListener("will-quit", dispose);
     app.removeListener("quit", dispose);
     pane?.close();
+    const last = manual || host.signedOut ? undefined : badge.notices.snapshot();
     badge.dispose();
-    host.dispose();
+    host.dispose(last);
     connection.stop();
   }
   app.on("before-quit", failAddress);
@@ -868,6 +1007,7 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     const parent = getShell();
     if (disposed || !parent || parent.isDestroyed() || event.sender !== parent.webContents || event.sender.isDestroyed() ||
         event.senderFrame !== event.sender.mainFrame) return false;
+    if (create || box === null) pendingVisit?.cancel();
     if (pane && pane.parent !== parent) pane.close();
     if (box === null) {
       selection = undefined;
@@ -876,18 +1016,60 @@ export function registerMessages(pins: Pins, getShell: () => BrowserWindow | nul
     }
     const bounds = paneBounds(box, parent);
     if (!bounds) {
+      pendingVisit?.cancel();
       pane?.detach();
       return false;
     }
+    if (!create && pendingVisit) {
+      pendingVisit.resize(box, theme);
+      return false;
+    }
     if (!pane?.attached() && create !== true) return false;
-    if (create === true && (!available() || !parent.isFocused() || !parent.isVisible() || parent.isMinimized())) return false;
-    const colors = messagesTheme(theme);
-    pane ??= openInbox(parent, () => available() && parent === getShell(), connection, change,
-      chat => host.reportDraft(chat), cancelChoice, handle, () => { pane = undefined; }, speech);
-    pane.attach(bounds, colors, create === true && settings === true, box as WindowStrip, selection);
-    selection = undefined;
+    if (!available()) return false;
+    // The shell measures only once if the rectangle stays the same. Keep its
+    // request, never a private reply, until this exact visit is in front.
+    if (create === true && (!parent.isFocused() || !parent.isVisible() || parent.isMinimized())) {
+      const frame = event.senderFrame, shell = parent.webContents;
+      const cancel = () => {
+        parent.removeListener("focus", retry);
+        parent.removeListener("show", retry);
+        parent.removeListener("restore", retry);
+        parent.removeListener("closed", cancel);
+        shell.removeListener("did-start-navigation", cancel);
+        shell.removeListener("render-process-gone", cancel);
+        pendingVisit = undefined;
+      };
+      const retry = () => {
+        if (!available() || getShell() !== parent || parent.isDestroyed() || shell.isDestroyed() || shell.mainFrame !== frame) return cancel();
+        if (!parent.isFocused() || !parent.isVisible() || parent.isMinimized()) return;
+        cancel();
+        const latest = paneBounds(box, parent);
+        if (latest) attach(parent, latest, box, theme, settings === true);
+      };
+      pendingVisit = { cancel, resize(next, colors) { box = next; theme = colors; } };
+      parent.on("focus", retry);
+      parent.on("show", retry);
+      parent.on("restore", retry);
+      parent.once("closed", cancel);
+      shell.once("did-start-navigation", cancel);
+      shell.once("render-process-gone", cancel);
+      return false;
+    }
+    attach(parent, bounds, box, theme, create === true && settings === true);
     return true;
   });
+  function attach(parent: BrowserWindow, bounds: Area, box: unknown, theme: unknown, settings: boolean) {
+    const colors = messagesTheme(theme);
+    pane ??= openInbox(parent, () => available() && parent === getShell(), connection, change,
+      chat => host.reportDraft(chat), edit => host.saveDraft(edit), takeNotice, raw => {
+        if (!host.mute(raw)) return false;
+        blockRevision++;
+        badge.notices.mute((raw as NoticeTarget).account);
+        return true;
+      }, cancelChoice, handle, () => { pane = undefined; }, badge.publish, speech);
+    pane.attach(bounds, colors, settings, box as WindowStrip, selection);
+    selection = undefined;
+  }
   // Same trusted window as the sidebar.
   const shellUrl = shellDocumentUrl(app.isPackaged, join(__dirname, "../renderer/index.html"), process.env.ELECTRON_RENDERER_URL);
   ipcMain.handle("agenc:messagesBlock", (event, id: unknown) => {

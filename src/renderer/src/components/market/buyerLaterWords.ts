@@ -7,8 +7,8 @@
  * nothing here decides or moves money.
  */
 
+import { shownCredit } from "./displayAmount.js";
 import { jobTitle } from "../../../../shared/jobTitle.js";
-import { creditAmount } from "../../../../shared/usdcCredits.js";
 import { USDC_MINT } from "../../../../vendor/agenc-wallet/format.js";
 import { DELIVERY_LACK_WORDS, type JobView } from "../../../../vendor/agenc-wallet/types.js";
 import { marketDollars } from "../../market.js";
@@ -22,7 +22,7 @@ export function buyerLaterWords(job: (Pick<JobView, "kind" | "title" | "status" 
   const request = job.kind === "request";
   const start = request ? "Posted." : "Hired.";
   const who = request ? "Whoever took it" : jobTitle(job.title);
-  const amount = job.price.mint === USDC_MINT ? creditAmount(job.price) : marketDollars(job.price);
+  const amount = job.price.mint === USDC_MINT ? shownCredit(job.price) : marketDollars(job.price);
   const thing = request ? "reward" : "price";
   switch (job.status) {
     case "starting":

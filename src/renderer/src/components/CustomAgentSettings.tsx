@@ -15,7 +15,9 @@ export function CustomAgentSettings() {
   const [command, setCommand] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  if (!state?.enabled) return null;
+  if (!state?.enabled) return typeof window !== "undefined" && window.agenc?.platform === "win32"
+    ? <p className="setting-desc" {...settingAttrs(ACP_AGENT_ROWS.acpAgents)}>Claude Code, Codex and other coding agents cannot be connected on Windows yet.</p>
+    : null;
   const dsh = state.agents.find(agent => agent.id === "dsh");
   return <>
     <div className="settings-group-label">{ACP_AGENT_ROWS.acpAgents.name}</div>

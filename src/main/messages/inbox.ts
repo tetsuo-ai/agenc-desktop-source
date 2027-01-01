@@ -3,7 +3,7 @@ import { heldBack, longMessage, readNotice, receivePage, tooLongForPreview } fro
 import { advance, delayMs, reserve, through, type UsageStore } from "./agentUsage.js";
 import { agentText, sameIdentity, shared, untilStopped, type MessageAccess, type MessageIdentity, type MessageProposal, type MessageResult, type MessageReview } from "./agentTools.js";
 import { checkRoute, type InboxSetup } from "./route.js";
-import { mostLines, signedOutError, type Answer, type Contact, type Inbox, type Keep, type Line, type Request as PaneRequest, type Thread } from "../../shared/messages.js";
+import { mostLines, signedOutError, type Answer, type Contact, type Inbox, type Keep, type Line, type NoticeTarget, type Request as PaneRequest, type Thread } from "../../shared/messages.js";
 import { SafeError, SendRefused, start, type Session, type Route } from "./process.js";
 import type { Peer } from "./vault.js";
 import { RequestList } from "./requestList.js";
@@ -33,6 +33,7 @@ export interface PeerStore {
   owner?(): string | undefined;
   accountChanged?(): void;
   signedOut?(): boolean;
+  sent?(peer: string, chat: number): void;
   compared?(peer: string): boolean;
 }
 
@@ -1060,7 +1061,7 @@ export class InboxHost {
   }
 
   async count(observe?: (c: Contact, newest?: string, lastPeer?: () => Promise<number>) => void,
-      pending?: (n: number) => void): Promise<number | null> {
+      pending?: (c: Contact) => void): Promise<number | null> {
     const s = this.session, me = this.owner;
     if (!s || !me || this.busy || this.counting) return null;
     this.counting = true;
@@ -1075,8 +1076,11 @@ export class InboxHost {
       if (this.session !== s || this.busy) return null;
       let total = 0;
       for (const c of chats) {
-        if (c.other || this.peers.get(c.account)?.blocked) continue;
-        if (c.request) pending?.(c.unread);
+        const saved = this.peers.get(c.account);
+        if (c.other || saved?.blocked) continue;
+        const local = label(saved?.label) || saved?.contactName;
+        if (!c.request && local && !ACCOUNT.test(local)) c.name = local;
+        if (c.request) pending?.(c);
         else observe?.(c, stamps.get(c.chat), () => {
           // ARC has eight slots. A burst of idle checks takes just one,
           // leaving room for the editor even when every grant wakes at once.
@@ -1585,6 +1589,8 @@ export class InboxHost {
           attempting();
           await s.codes.bound(s.call, peer, !!selected)("send", { chat, text: message });
           ensure(this.session === s);
+          // The helper accepted the line even if the following snapshot fails.
+          this.peers.sent?.(peer, chat);
           this.accept(peer);
           this.composing = undefined;
         }
@@ -1594,7 +1600,8 @@ export class InboxHost {
         throw new SafeError("Unsupported Messages action.");
     }
     try {
-      return await this.snapshot(s, me, active, r.action, { opened, seller, openingName, openingCode, comparison });
+      return await this.snapshot(s, me, active, r.action, { opened, seller, openingName, openingCode, comparison,
+        notice:r.action === "show" ? r.notice : undefined });
     } catch (e) {
       // Only a refusal of send itself can mean this line was not submitted.
       if (r.action === "send" && differs(e)) throw new SafeError("Message submitted. Check the conversation.");
@@ -1611,7 +1618,8 @@ export class InboxHost {
 
   private async snapshot(
     s: ActiveSession, me: string, active: number | null, action: Request["action"],
-    { opened, seller, openingName, openingCode, comparison }: {
+    { opened, seller, openingName, openingCode, comparison, notice }: {
+      notice?: NoticeTarget;
       opened?: string; seller?: Seller; openingName?: string; openingCode?: unknown; comparison?: Comparison;
     },
   ): Promise<Inbox> {
@@ -1653,6 +1661,8 @@ export class InboxHost {
     const history = fromPolicy(row(await s.call("retention")).retention);
     // An unblock may refresh the displayed conversation, never select a new one.
     const selected = contacts.find((c) =>
+      (!notice || (!this.peers.signedOut?.() && notice.owner === me && notice.account === c.account &&
+        notice.chat === c.chat && !c.other)) &&
       c.chat === active && (opened || !this.shown.has(c.chat) || this.shown.get(c.chat) === c.account) &&
       (action !== "unblock" || c.account === this.displayed?.account));
     if (opened) ensure(selected?.account === opened);
