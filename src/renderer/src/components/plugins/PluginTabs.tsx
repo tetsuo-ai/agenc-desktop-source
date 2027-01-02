@@ -63,6 +63,9 @@ export function PluginTabs<Value extends string>({
     currentIndex: number,
   ): void => {
     if (mode !== "tabs") return;
+    // A modified or already handled key belongs to whoever owns it.
+    if (event.defaultPrevented) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const direction =
       event.key === "ArrowRight"
         ? 1
