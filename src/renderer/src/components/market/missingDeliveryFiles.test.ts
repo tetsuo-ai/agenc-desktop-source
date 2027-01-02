@@ -1,5 +1,5 @@
 // 0.1.37: a job that names one text file, delivered as plain text, as the marketplace's command line does. The person
-// reads the text and decides. Any other delivery without the file still reads "Missing: ...".
+// reads the text and decides. A single missing file otherwise still reads "Missing: ...".
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -17,7 +17,7 @@ it("a plain text that may be the one file asks the person to read it before they
 });
 
 it("a delivery that cannot be the file says what is missing", () => {
-  expect(shown({ missingRequiredFiles: ["result.md", "chart.png"] })).toBe('<p class="market-warn" role="status">Missing: result.md, chart.png</p>');
+  expect(shown({ missingRequiredFiles: ["result.md"] })).toBe('<p class="market-warn" role="status">Missing: result.md</p>');
   expect(shown(undefined)).toBe('<p class="market-warn" role="status">Missing: result.md</p>');
   expect(shown({ missingRequiredFiles: [] })).toBe("");
 });

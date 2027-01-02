@@ -254,6 +254,8 @@ html:root .market-workspace :is(.market-field input, .market-field textarea, .ma
 .market-agent-main strong, .market-job-main strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-agent-panel, .market-job-panel { display: grid; gap: 8px; padding: 2px 14px 14px; animation: market-in 150ms ease; }
 .market-job-panel { margin: 0; border: 0; min-width: 0; }
+.market-job-panel > .market-warn[role="status"] { overflow-wrap: anywhere; }
+.market-job-panel .market-warn > ul { margin: 0; padding-left: 18px; list-style: disc; }
 .market-agent-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .market-agent-title { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: text; }
 .market-agent-title:hover strong { text-decoration: underline dotted; text-underline-offset: 3px; }
