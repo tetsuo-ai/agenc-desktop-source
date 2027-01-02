@@ -3643,6 +3643,11 @@ html:root .prompt-navigation-rail .prompt-navigation-marker:focus-visible {
   color: var(--text);
 }
 
+.avatar-option.upload[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
 .avatar-hint {
   margin-top: 10px;
   font-size: 12px;
