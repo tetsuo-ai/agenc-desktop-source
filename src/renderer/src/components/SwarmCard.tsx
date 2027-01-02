@@ -350,6 +350,37 @@ function LaneStats({ lane }: { readonly lane: AgentLane }): ReactNode {
   return <span className="swarm-lane-stats">{parts.join(" · ")}</span>;
 }
 
+export type AgentStackFilter = "all" | "running" | "failed";
+
+export interface AgentStackCounts {
+  readonly all: number;
+  readonly running: number;
+  readonly failed: number;
+}
+
+export function shouldShowAgentStackFilters(lanes: readonly AgentLane[]): boolean {
+  return lanes.length >= 3;
+}
+
+export function agentStackCounts(lanes: readonly AgentLane[]): AgentStackCounts {
+  let running = 0;
+  let failed = 0;
+  for (const lane of lanes) {
+    if (lane.state === "running") running += 1;
+    if (lane.failed === true) failed += 1;
+  }
+  return { all: lanes.length, running, failed };
+}
+
+export function filterAgentLanes(
+  lanes: readonly AgentLane[],
+  filter: AgentStackFilter,
+): readonly AgentLane[] {
+  if (filter === "all") return lanes;
+  if (filter === "running") return lanes.filter((lane) => lane.state === "running");
+  return lanes.filter((lane) => lane.failed === true);
+}
+
 function Lane({ lane }: { readonly lane: AgentLane }): ReactNode {
   const [open, setOpen] = useState(false);
   const expandable = lane.output !== undefined && lane.output.length > 0;
@@ -381,17 +412,61 @@ function Lane({ lane }: { readonly lane: AgentLane }): ReactNode {
 export function AgentStack({
   items,
   turnOver,
+  lanesOverride,
+  initialFilter = "all",
 }: {
   readonly items: readonly ToolItem[];
   readonly turnOver: boolean;
+  readonly lanesOverride?: readonly AgentLane[];
+  readonly initialFilter?: AgentStackFilter;
 }): ReactNode {
-  const lanes = agentLanesFrom(items, turnOver);
+  const [filter, setFilter] = useState<AgentStackFilter>(initialFilter);
+  const lanes = lanesOverride ?? agentLanesFrom(items, turnOver);
   if (lanes.length === 0) return null;
+
+  const showFilters = shouldShowAgentStackFilters(lanes);
+  const activeFilter: AgentStackFilter = showFilters ? filter : "all";
+  const counts = agentStackCounts(lanes);
+  const visibleLanes = filterAgentLanes(lanes, activeFilter);
+
   return (
     <div className="agent-stack">
-      {lanes.map((lane) => (
-        <Lane key={lane.id} lane={lane} />
-      ))}
+      {showFilters && (
+        <div className="agent-stack-filters" role="group" aria-label="Filter agents">
+          {(["all", "running", "failed"] as const).map((option) => {
+            const label = option === "all" ? "All" : option === "running" ? "Running" : "Failed";
+            const count = counts[option];
+            const active = activeFilter === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                className={`agent-stack-filter${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => setFilter(option)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {visibleLanes.length > 0 ? (
+        visibleLanes.map((lane) => (
+          <Lane key={lane.id} lane={lane} />
+        ))
+      ) : (
+        <div className="agent-stack-empty" role="status">
+          <span>No {activeFilter === "running" ? "running" : "failed"} agents.</span>
+          <button
+            type="button"
+            className="agent-stack-reset"
+            onClick={() => setFilter("all")}
+          >
+            Show all ({counts.all})
+          </button>
+        </div>
+      )}
     </div>
   );
 }
