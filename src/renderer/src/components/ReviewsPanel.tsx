@@ -4,7 +4,7 @@
  * daemon's `csvJob.review.*` surface.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { ModalOverlay } from "./ModalOverlay.js";
 
@@ -34,20 +34,28 @@ export function ReviewsPanel({
   const [selectedJob, setSelectedJob] = useState<string>(jobs[0]?.jobId ?? "");
   const [reason, setReason] = useState("");
   const [disposition, setDisposition] = useState<CsvDisposition>("confirmed_committed");
+  const activeJob = useRef(selectedJob);
+  const listRequest = useRef(0);
 
   const loadReviews = useCallback(async (jobId: string) => {
-    if (jobId.length === 0) return;
+    // A resolution can request a refresh after the user has switched jobs.
+    if (jobId.length === 0 || jobId !== activeJob.current) return;
+    const request = ++listRequest.current;
     setReviews(null);
     setError(null);
     try {
-      setReviews(await window.agenc.csvReviews(jobId));
+      const rows = await window.agenc.csvReviews(jobId);
+      if (request === listRequest.current) setReviews(rows);
     } catch (err) {
+      if (request !== listRequest.current) return;
       setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
-  useEffect(() => {
-    if (selectedJob.length > 0) void loadReviews(selectedJob);
+  useLayoutEffect(() => {
+    activeJob.current = selectedJob;
+    void loadReviews(selectedJob);
+    return () => { listRequest.current++; };
   }, [selectedJob, loadReviews]);
 
   useEffect(() => {
@@ -115,7 +123,7 @@ export function ReviewsPanel({
             {error !== null && (
               <p className="dialog-sub" style={{ color: "var(--err)" }}>{error}</p>
             )}
-            {reviews === null && selectedJob.length > 0 && (
+            {reviews === null && error === null && selectedJob.length > 0 && (
               <p className="dialog-sub">loading…</p>
             )}
             {reviews !== null && reviews.length === 0 && (
