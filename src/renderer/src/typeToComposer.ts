@@ -42,7 +42,14 @@ const asFocusable = (value: unknown): Focusable | null =>
   value !== null && typeof value === "object" && typeof (value as Focusable).closest === "function" ? value as Focusable : null;
 const OVERLAY = "[role='dialog'], dialog[open], [role='menu'], [role='listbox']";
 
+/** An input drawn as a button (Copy version) is a control, not a place to type. */
+export function isInputButton(element: unknown): boolean {
+  const input = element as { readonly localName?: string; readonly type?: string };
+  return input.localName === "input" && input.type === "button";
+}
+
 export function takesTyping(focused: Focusable): boolean {
+  if (isInputButton(focused)) return false;
   return focused.isContentEditable === true || focused.closest?.(TAKES_TYPING) != null;
 }
 
@@ -97,7 +104,8 @@ export function useTypeToBox(
         handled: event.defaultPrevented,
         focusTakesTyping: focused !== null && active !== target && takesTyping(focused),
         focusIsBox: active === target,
-        focusIsControl: focused !== null && active !== target && focused.matches?.(CONTROL) === true,
+        focusIsControl: focused !== null && active !== target
+          && (isInputButton(focused) || focused.matches?.(CONTROL) === true),
         boxUsable: target !== null && target.isConnected && !target.disabled && !target.readOnly
           && target.getClientRects().length > 0,
         overlayOpen: visibleOverlay(),

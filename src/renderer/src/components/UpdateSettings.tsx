@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { AppUpdateState } from "../../../shared/appUpdates.js";
 import { appUpdateLabel, appUpdateProgress } from "../appUpdatePresentation.js";
@@ -11,6 +11,32 @@ export const UPDATE_ROWS = settingRows("general", {
   updates: { name: "Updates", desc: "Check for new versions of AgenC Desktop and install them.", also: ["upgrade", "version", "release notes"] },
   automaticChecks: { name: "Check for updates automatically", desc: "Checks when AgenC starts and every six hours.", under: "updates" },
 });
+
+/**
+ * Copies the installed version and says how that went. It is an input rather
+ * than a <button> element so the card's buttons stay its update actions.
+ */
+function CopyVersion({ version }: { readonly version: string }) {
+  const [outcome, setOutcome] = useState<{ readonly version: string; readonly copied: boolean } | null>(null);
+  const copy = async () => {
+    setOutcome(null);
+    try {
+      await window.agenc.clipboardWrite(version);
+      setOutcome({ version, copied: true });
+    } catch {
+      setOutcome({ version, copied: false });
+    }
+  };
+  return (
+    <>
+      <input type="button" className="btn-secondary app-updates-button" value="Copy version"
+        onClick={() => void copy()} />
+      <span role="status">
+        {outcome?.version !== version ? "" : outcome.copied ? "Version copied" : "Could not copy the version"}
+      </span>
+    </>
+  );
+}
 
 export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
   onCheck, onDownload, onInstall, onSetAutomaticChecks }: {
@@ -50,6 +76,7 @@ export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
     ? new Date(state.checkedAt) : null;
   const releaseDate = state?.releaseDate !== null && state?.releaseDate !== undefined
     ? new Date(state.releaseDate) : null;
+  const installedVersion = state?.currentVersion ?? appVersion;
   return (
     <section className="app-updates" aria-labelledby="app-updates-heading" {...settingAttrs(UPDATE_ROWS.updates)}>
       <h2 id="app-updates-heading" className="settings-group-label">{UPDATE_ROWS.updates.name}</h2>
@@ -61,7 +88,8 @@ export function UpdateSettings({ state, busy, error, appVersion, hasActiveWork,
           </span>
           <div className="app-updates-identity">
             <h3>AgenC Desktop</h3>
-            <span title={state?.currentVersion ?? appVersion}>v{state?.currentVersion ?? appVersion}</span>
+            <span title={installedVersion}>v{installedVersion}</span>
+            <CopyVersion version={installedVersion} />
           </div>
           <button className="btn-secondary app-updates-button" type="button"
             title={checkedDate !== null && !Number.isNaN(checkedDate.valueOf())
