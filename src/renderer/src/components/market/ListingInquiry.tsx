@@ -4,6 +4,7 @@ import { availabilityView, sellerOnline, verifiedExchange, type ListingAgreement
   type ListingHeartbeat, type ListingIdentity, type ListingMessage } from "../../../../vendor/agenc-wallet/listing-exchange.js";
 import { withinWords } from "./plainWords.js";
 import { timeAgo, useNow } from "../../market.js";
+import { whenWords } from "./plainWords.js";
 
 /**
  * Whether the seller's computer is there, in one line. The report counts that was read for this service itself; without
@@ -99,6 +100,7 @@ function InquiryForm({ identity, client, address, snapshot, lastReport, hireable
       const q = thread.question, r = thread.reply;
       return <article className="market-inquiry-thread" key={q.signature}>
         <p><span className="market-label">Question</span> {shownWords(q.message.question)}</p>
+        <p className="market-muted">Expires <time dateTime={new Date(q.message.expires).toISOString()}>{whenWords(q.message.expires, now)}</time></p>
         {r ? <><p><span className="market-label">Provider reply</span> {shownWords(r.message.reply)}</p>
           {r.message.terms.map((term, i) => <label key={i}>
             {address === q.message.buyer && onSelect && r.message.expires > now && <input type="checkbox"

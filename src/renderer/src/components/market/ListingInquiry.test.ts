@@ -239,3 +239,40 @@ it("tells in the opened service when the seller was last there, also before its 
     await act(async () => root.unmount());
   }
 });
+
+it("says when each visible question expires, keeps expired ones hidden and sends nothing", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  // Local parts, so the words are the same in every time zone.
+  const now = new Date(2026, 11, 30, 9, 0).getTime();
+  const first = new Date(2026, 11, 30, 15, 5).getTime(), second = new Date(2027, 0, 4, 8, 30).getTime();
+  vi.setSystemTime(now);
+  const { document } = installMiniDom();
+  const { createRoot } = await import("react-dom/client");
+  const identity = { listing: "listing", version: "7", provider: "seller" };
+  const thread = (question: string, expires: number) => ({ question: { signature: question, message: { ...identity, kind: "question" as const,
+    buyer: "buyer", issued: expires - 86400_000 * 6, expires, question } } });
+  const view = { identity, heartbeat: null, threads: [thread("Already over?", now), thread("Ends today?", first), thread("Ends next year?", second)] };
+  vi.spyOn(exchange, "verifiedExchange").mockResolvedValue(view);
+  const client = { read: vi.fn(async () => view), post: vi.fn() };
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box as unknown as Element);
+  const shown = () => box.querySelectorAll("article").map(item => {
+    const time = item.querySelectorAll("time");
+    expect(time).toHaveLength(1);
+    return [item.textContent, time[0]!.textContent, time[0]!.getAttribute("dateTime")];
+  });
+  const today = ["Question Ends today?Expires Dec 30, 3:05 PM", "Dec 30, 3:05 PM", new Date(first).toISOString()];
+  const nextYear = ["Question Ends next year?Expires Jan 4, 2027, 8:30 AM", "Jan 4, 2027, 8:30 AM", new Date(second).toISOString()];
+  try {
+    await act(async () => root.render(createElement(ListingInquiry, { identity, address: "buyer", client })));
+    expect(shown()).toEqual([today, nextYear]);
+    expect(box.textContent).not.toContain("Already over?");
+    vi.setSystemTime(first - 1000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(shown()).toEqual([nextYear]);
+    expect(client.read).toHaveBeenCalledTimes(1);
+    expect(client.post).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
