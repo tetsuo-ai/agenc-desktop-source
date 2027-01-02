@@ -114,8 +114,8 @@ export function ServiceDetails({ service, inquiries }: {
       )}
       {service.terms.length > 0 && (
         <div className="market-service-terms">
-          <h4>The provider's own terms</h4>
-          <ul>{service.terms.map((entry) => <li key={entry}>{shownWords(entry)}</li>)}</ul>
+          <h4>The provider's own terms <span className="market-service-count">{plural(service.terms.length, "term", "terms")}</span></h4>
+          <ul>{service.terms.map((entry, index) => <li key={`${index}:${entry}`}>{shownWords(entry)}</li>)}</ul>
         </div>
       )}
     </div>
