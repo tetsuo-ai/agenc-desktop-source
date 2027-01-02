@@ -139,7 +139,10 @@ export function RoutinesPane({ cwd, models = [], defaultModel, outsideDefault, o
   const openEditor = (routine?: Routine, template?: RoutineTemplate, instructions?: string): void => {
     const draft = draftForRoutine(cwd, routine, defaultModel);
     if (template) Object.assign(draft, { name: template.name, description: template.description, instructions: template.instructions, preset: template.preset });
-    if (instructions) Object.assign(draft, { instructions: instructions.trim(), name: instructions.trim().split(/\n/)[0]!.slice(0, 72) });
+    if (instructions) {
+      draft.instructions = instructions.trim();
+      draft.name = draft.instructions.split(/[\r\n]/, 1)[0]!.trimEnd().slice(0, 72);
+    }
     setEditor({ routine, draft, initial: JSON.stringify(draft) }); setTab("behavior"); setError(""); setNotice("");
   };
   const updateDraft = (patch: Partial<RoutineDraft>): void => setEditor(current => current ? { ...current, draft: { ...current.draft, ...patch } } : null);
