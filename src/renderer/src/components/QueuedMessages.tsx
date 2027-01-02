@@ -276,7 +276,7 @@ export function QueuedMessages({
           )}
         </div>
       )}
-      {items.map((item) => (
+      {items.map((item, index) => (
         <div
           className={`queue-row ${dragging === item.id ? "dragging" : ""}`}
           key={item.id}
@@ -344,6 +344,7 @@ export function QueuedMessages({
           <button
             className="queue-act"
             title="Remove from the queue"
+            aria-label={`Remove queued message ${index + 1}`}
             onClick={() => onRemove(item.id)}
           >
             <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true">
@@ -360,6 +361,7 @@ export function QueuedMessages({
           <button
             className="queue-act"
             title="More"
+            aria-label={`More actions for queued message ${index + 1}`}
             aria-expanded={menu?.id === item.id}
             onClick={(event) => {
               menuTriggerRef.current = event.currentTarget;
