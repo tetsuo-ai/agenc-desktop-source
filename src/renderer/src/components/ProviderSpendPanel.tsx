@@ -38,10 +38,16 @@ function localDays(): readonly DayBucket[] {
   try { return listDays(); } catch { return []; }
 }
 
+function checkedDate(value: unknown): Date | null {
+  if (typeof value !== "number") return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
 /** Keep all displayed copy and links app-owned, including IPC failures. */
 function safeSnapshot(providerId: string, value: ProviderBalanceSnapshot): ProviderBalanceSnapshot {
   const initial = initialProviderBalance(providerId);
-  const checkedAt = typeof value?.checkedAt === "number" && Number.isFinite(new Date(value.checkedAt).getTime()) ? value.checkedAt : null;
+  const checkedAt = checkedDate(value?.checkedAt)?.getTime() ?? null;
   const failure = (): ProviderBalanceSnapshot => ({ ...initial, status: "error", checkedAt,
     errorCode: "invalid_response", message: errors.invalid_response });
   if (!value || value.providerId !== initial.providerId) return failure();
@@ -115,6 +121,8 @@ export function ProviderSpendPanel({ providerId, warningUsd, onWarningChange, cr
   }, []);
 
   const snapshot = reading.identity === identity ? reading.snapshot : initial;
+  const checked = checkedDate(snapshot.checkedAt);
+  const checkedLabel = checked ? `Checked ${checked.toLocaleString()}` : undefined;
   const pending = reading.identity === identity && reading.pending;
   const spend = monthlyProviderSpend(days, providerId, warningUsd);
   const warning = parseProviderSpendWarning(warningUsd);
@@ -160,7 +168,7 @@ export function ProviderSpendPanel({ providerId, warningUsd, onWarningChange, cr
       <p className={snapshot.status === "error" ? "provider-spend-error" : "provider-spend-note"} role={snapshot.status === "error" ? "status" : undefined}
         title={snapshot.message} aria-label={snapshot.message}>{balanceLabel(snapshot)}</p>
       <div className="provider-balance-meta">
-        {snapshot.checkedAt !== null && <time title={`Checked ${new Date(snapshot.checkedAt).toLocaleString()}`} dateTime={new Date(snapshot.checkedAt).toISOString()}>Checked {new Date(snapshot.checkedAt).toLocaleString()}</time>}
+        {checked && <time title={checkedLabel} dateTime={checked.toISOString()}>{checkedLabel}</time>}
         {initial.billingUrl && <button type="button" className="provider-spend-action" onClick={() => { void openBilling(); }}>Open billing</button>}
       </div>
       {linkError && <p className="provider-spend-error" role="status" title="The billing page could not be opened. Try again.">Could not open billing · try again</p>}
