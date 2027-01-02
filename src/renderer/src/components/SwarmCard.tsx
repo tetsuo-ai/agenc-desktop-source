@@ -196,6 +196,14 @@ export function agentLanesFrom(
   }));
 }
 
+function shortResult(result: string): string {
+  const limit = 4000;
+  if (result.length <= limit) return result;
+  // A two-unit code point starting at the last allowed unit crosses the cut.
+  const end = result.codePointAt(limit - 1)! > 0xffff ? limit - 1 : limit;
+  return `${result.slice(0, end)}…`;
+}
+
 /** Core's wait tool drains framed mailbox receipts, including non-final messages. */
 function waitAgentResults(output: string): readonly {
   name: string; threadId?: string; failed: boolean; terminalReason?: string; output?: string;
@@ -230,7 +238,7 @@ function waitAgentResults(output: string): readonly {
       ...(typeof terminal?.reason === "string" ? { terminalReason: terminal.reason } : {}),
       ...(typeof terminal?.provider === "string" ? { provider: terminal.provider } : {}),
       ...(typeof terminal?.model === "string" ? { model: terminal.model } : {}),
-      ...(result !== undefined ? { output: result.length > 4000 ? `${result.slice(0, 4000)}…` : result } : {}),
+      ...(result !== undefined ? { output: shortResult(result) } : {}),
     }];
   }));
 }
