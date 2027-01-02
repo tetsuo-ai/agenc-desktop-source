@@ -109,6 +109,8 @@ function InquiryForm({ identity, client, address, snapshot, lastReport, hireable
                 setPicked({ signature: r.signature, indices: selected });
                 onSelect(selected.length ? { question: q, reply: r, selected } : undefined);
               }} />}{shownWords(term)}</label>)}
+          {address === q.message.buyer && onSelect && r.message.expires > now && r.message.terms.length > 0 && <p className="market-muted" role="status">
+            {`Optional terms selected: ${picked.signature === r.signature ? picked.indices.length : 0} of ${r.message.terms.length}`}</p>}
         </> : isSeller && <button type="button" className="market-button" onClick={() => { setResponding(q.signature); setReply(""); setTerms(""); }}>Reply to this question</button>}
         {isSeller && responding === q.signature && !r && <div className="market-inquiry-form">
           <label className="market-field">Public reply <textarea rows={2} value={reply} maxLength={1000} onChange={e => setReply(e.target.value)} /></label>

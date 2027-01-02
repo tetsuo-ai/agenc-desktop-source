@@ -199,6 +199,52 @@ it.each([true, false, null])("only a current heartbeat can open or close inquiri
   }
 });
 
+it("counts the picked optional terms of the current reply only", async () => {
+  const { document } = installMiniDom();
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.body.appendChild(document.createElement("div")) as unknown as Element);
+  const issued = Date.now(), expires = issued + 600_000;
+  const identity = { listing: "listing", version: "1", provider: "seller" };
+  const thread = (name: string, terms: string[]) => ({
+    question: { signature: `question-${name}`, message: { ...identity, kind: "question" as const, buyer: "buyer", issued, expires, question: "Which terms?" } },
+    reply: { signature: `reply-${name}`, message: { ...identity, kind: "reply" as const, buyer: "buyer", issued, expires,
+      questionSignature: `question-${name}`, reply: "These.", terms } },
+  });
+  const first = thread("a", ["Dark theme", "Large text"]), second = thread("b", ["One file", "Two files", "Three files"]);
+  const view = { identity, threads: [first, second], heartbeat: null } as unknown as exchange.ListingExchangeView;
+  vi.spyOn(exchange, "verifiedExchange").mockResolvedValue(view);
+  const client = { read: async () => view, post: vi.fn() };
+  const onSelect = vi.fn();
+  const counts = () => [...document.querySelectorAll('[role="status"]')].map(node => node.textContent);
+  const tick = async (index: number, checked: boolean) => {
+    const box = [...document.querySelectorAll("input")][index] as unknown as { checked: boolean; dispatchEvent(event: MiniEvent): boolean };
+    await act(async () => { box.checked = checked; box.dispatchEvent(new MiniEvent("click")); });
+  };
+  try {
+    await act(async () => root.render(createElement(ListingInquiry, { identity, address: "buyer", client, onSelect })));
+    expect(counts()).toEqual(["Optional terms selected: 0 of 2", "Optional terms selected: 0 of 3"]);
+    await tick(1, true);
+    await tick(0, true);
+    expect(counts()).toEqual(["Optional terms selected: 2 of 2", "Optional terms selected: 0 of 3"]);
+    await tick(1, false);
+    expect(counts()).toEqual(["Optional terms selected: 1 of 2", "Optional terms selected: 0 of 3"]);
+    // A term of another reply starts a new choice.
+    await tick(4, true);
+    expect(counts()).toEqual(["Optional terms selected: 0 of 2", "Optional terms selected: 1 of 3"]);
+    await tick(4, false);
+    expect(counts()).toEqual(["Optional terms selected: 0 of 2", "Optional terms selected: 0 of 3"]);
+    // The order data is what it was before the count.
+    expect(onSelect.mock.calls).toEqual([
+      [{ ...first, selected: [1] }], [{ ...first, selected: [0, 1] }], [{ ...first, selected: [0] }], [{ ...second, selected: [2] }], [undefined],
+    ]);
+    // Without a choice to make there is nothing to count.
+    await act(async () => root.render(createElement(ListingInquiry, { identity, address: "buyer", client })));
+    expect(counts()).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("says under a service that its seller is online only while the last report is fresh", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const { document } = installMiniDom();
