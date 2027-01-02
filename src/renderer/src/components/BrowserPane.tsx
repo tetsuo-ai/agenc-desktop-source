@@ -373,6 +373,7 @@ export function BrowserPane({
           onBlur={() => setEditing(false)}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter") go();
             if (event.key === "Escape") {
               setDraft(isBlank(state.url) ? "" : state.url);
