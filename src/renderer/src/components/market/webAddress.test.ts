@@ -83,10 +83,12 @@ describe("the address a delivery came with", () => {
     expect(ownEntry("https://files.example/a.png")).not.toContain("Result file");
   });
 
-  it("has no button when it does not read as it opens", () => {
+  it("has no button that opens it when it does not read as it opens", () => {
+    // "Copy address" only puts the text on the clipboard, so it is set aside here.
+    const uncopied = (html: string) => html.replace(/<button type="button" class="market-button" aria-label="Copy address [^"]*">Copy address<\/button>/g, "");
     for (const address of STAYS_TEXT.filter(address => !address.includes(" "))) {
-      expect(show(address)).not.toContain("<button");
-      expect(show(address, "Text")).not.toContain("<button");
+      expect(uncopied(show(address))).not.toContain("<button");
+      expect(uncopied(show(address, "Text"))).not.toContain("<button");
       expect(entry(address)).not.toMatch(/Open verified delivery|Open the link/);
     }
   });
