@@ -383,13 +383,13 @@ export function AgentsPane({
           )}
           {running.length > 0 && (
             <>
-              <div className="agents-group-label">Running</div>
+              <div className="agents-group-label">Running ({running.length})</div>
               {running.map(card)}
             </>
           )}
           {done.length > 0 && (
             <>
-              <div className="agents-group-label">Finished</div>
+              <div className="agents-group-label">Finished ({done.length})</div>
               {done.map(card)}
             </>
           )}
