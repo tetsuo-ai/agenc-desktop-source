@@ -56,6 +56,13 @@ export interface SelectOption {
   readonly disabled?: boolean;
 }
 
+/** Decompose only Latin letters so other scripts keep their syllables and marks. */
+function searchText(text: string): string {
+  return text.toLowerCase()
+    .replace(/\p{Script=Latin}+/gu, letters => letters.normalize("NFD"))
+    .replace(/(\p{Script=Latin})[\u0300-\u036f]+/gu, "$1");
+}
+
 /** Beside a search field the entries are a list of their own, which scrolls under the field. */
 const within = (search: boolean, id: string, label: string | undefined, entries: ReactNode): ReactNode =>
   search ? <div className="select-list" id={id} role="listbox" aria-label={label} aria-labelledby={label ? undefined : `${id}-value`}>{entries}</div> : entries;
@@ -84,9 +91,12 @@ export function Select({
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchText(query).split(/\s+/).filter(Boolean);
   const shown = search === undefined || words.length === 0 ? options
-    : options.filter((option) => { const text = `${option.label} ${option.value}`.toLowerCase(); return words.every((word) => text.includes(word)); });
+    : options.filter((option) => {
+      const text = searchText(`${option.label} ${option.value}`);
+      return words.every((word) => text.includes(word));
+    });
   const searchRef = useRef<HTMLInputElement | null>(null);
   const look = timelineEnabled();
   useEffect(() => {
