@@ -114,7 +114,11 @@ macOS (Apple silicon, 13.5 or later). Paste this in Terminal:
 curl -fsSL https://get.agenc.ag/desktop.sh | sh
 ```
 
-Windows downloads are paused.
+Windows 11 on a 64-bit Intel or AMD computer. It also installs on Windows 10 (21H2 or newer), but we have not tested it there. Paste this in PowerShell:
+
+```powershell
+irm https://get.agenc.ag/desktop.ps1 | iex
+```
 
 Linux (64-bit Intel or AMD, glibc 2.38 or later, Ubuntu 24.04+ or Debian 13):
 
