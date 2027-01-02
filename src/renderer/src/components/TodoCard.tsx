@@ -272,6 +272,13 @@ const stroke = {
   strokeLinejoin: "round" as const,
 };
 
+/** The status mark is a drawing only, so each row also says it in words. */
+const STATUS_NAMES: Record<TodoStatus, string> = {
+  pending: "Pending",
+  in_progress: "Running",
+  completed: "Completed",
+};
+
 function StatusMark({
   status,
   paused = false,
@@ -383,24 +390,27 @@ export function TodoCard({
       <div className="todo-card-body">
         <div className="todo-card-body-inner">
           <ol className="todo-list">
-            {remaining.map(({ todo, index }) => (
-              <li
-                className={`todo-row ${todo.status}${
-                  !working && todo.status === "in_progress" ? " paused" : ""
-                }`}
-                key={`${index}-${todo.content}`}
-              >
-                {/* The status mark already carries the row's meaning; a
-                    number beside it was noise, not order anyone follows. */}
-                <span className="todo-mark">
-                  <StatusMark
-                    status={todo.status}
-                    paused={!working && todo.status === "in_progress"}
-                  />
-                </span>
-                <span className="todo-text">{todo.content}</span>
-              </li>
-            ))}
+            {remaining.map(({ todo, index }) => {
+              const paused = !working && todo.status === "in_progress";
+              return (
+                <li
+                  className={`todo-row ${todo.status}${paused ? " paused" : ""}`}
+                  key={`${index}-${todo.content}`}
+                >
+                  {/* The status mark already carries the row's meaning; a
+                      number beside it was noise, not order anyone follows. */}
+                  <span className="todo-mark">
+                    <StatusMark status={todo.status} paused={paused} />
+                  </span>
+                  <span className="todo-text">
+                    <span className="visually-hidden">
+                      {paused ? "Paused" : STATUS_NAMES[todo.status]}:{" "}
+                    </span>
+                    {todo.content}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         </div>
       </div>
