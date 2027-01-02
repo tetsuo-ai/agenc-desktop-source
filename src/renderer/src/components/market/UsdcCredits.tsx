@@ -96,7 +96,8 @@ export function UsdcCredits({ overview, refresh }: Props) {
   }, [wait]);
   return <section className="market-section" aria-label="USDC credits" style={{ overflowWrap: "anywhere" }}>
     <div className="market-section-head">
-      {rows.length > 0 && <h3>USDC owed to you</h3>}
+      {rows.length > 0 && <h3>{reading || error ? "USDC owed to you"
+        : `${rows.length} USDC ${rows.length === 1 ? "credit" : "credits"} owed to you`}</h3>}
       <button type="button" className="market-link" disabled={busy} onClick={() => reload(n => n + 1)}>
         {reading ? "Checking USDC credits" : "Check USDC credits"}
       </button>
