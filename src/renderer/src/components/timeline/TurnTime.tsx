@@ -16,13 +16,13 @@ const dayOtherYear = new Intl.DateTimeFormat(undefined, { year: "numeric", month
 
 const dayStart = (at: Date): number => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 
-/** "Today 12:17 PM", "Yesterday 9:05 AM", "Nov 16, 9:31 PM" (with the year when it is not this one). */
+/** "Today 12:17 PM", "Yesterday 9:05 AM", "Nov 16, 9:31 PM" for any other day, later ones too (with the year when it is not this one). */
 export function turnTimeLabel(at: number, now: number = Date.now()): string {
   const when = new Date(at);
   const today = new Date(now);
   const days = Math.round((dayStart(today) - dayStart(when)) / 86_400_000);
   const time = timeOfDay.format(when);
-  if (days <= 0) return `Today ${time}`;
+  if (days === 0) return `Today ${time}`;
   if (days === 1) return `Yesterday ${time}`;
   const day = (when.getFullYear() === today.getFullYear() ? dayThisYear : dayOtherYear).format(when);
   return `${day}, ${time}`;
