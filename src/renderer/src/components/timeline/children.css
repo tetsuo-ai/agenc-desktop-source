@@ -54,11 +54,15 @@
   font-family: var(--sans); font-size: 13px; line-height: 1.55;
 }
 html.theme-dark .tl-child-view { --tl-added: #8ae5a6; --tl-removed: #ffa0a7; }
-.tl-child-view-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--ui-border); }
-.tl-child-view-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+/* Controls wrap before the title is squeezed away. The extra space below holds the copy feedback. */
+.tl-child-view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: 10px 12px 14px; border-bottom: 1px solid var(--ui-border); }
+.tl-child-view-title { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; }
 .tl-child-view-title strong, .tl-child-view-title span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tl-child-view-title span { font-size: 12px; }
-.tl-child-view-back { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--radius-compact); cursor: pointer; }
+/* The feedback hangs under its button, so it takes no width and nothing in the row moves. */
+.tl-child-copy { position: relative; flex: none; white-space: nowrap; }
+.tl-child-copy span { position: absolute; top: 100%; right: 0; font-size: 11px; line-height: 12px; }
+.tl-child-view-back { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: inherit; background: transparent; border: 0; border-radius: var(--radius-compact); cursor: pointer; }
 .tl-child-view-back:hover, .tl-child-view .tl-child-open:hover { background: var(--ui-surface-2); }
 .tl-child-view-back:active, .tl-child-open:active { background: var(--ui-accent-soft); }
 .tl-child-view-back:focus-visible, .tl-child-open:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
@@ -108,5 +112,4 @@ html.theme-dark .lineage-panel { --tl-added: #8ae5a6; --tl-removed: #ffa0a7; }
 
 @container (max-width: 600px) {
   .timeline-transcript-row > .tl-child-view { flex-basis: 45%; }
-  .tl-child-view-head { flex-wrap: wrap; }
 }
