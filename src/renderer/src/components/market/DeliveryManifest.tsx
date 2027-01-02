@@ -3,6 +3,14 @@ import type { DeliveryFile } from "../../../../vendor/agenc-wallet/delivery-file
 import { whenWords } from "./JobTerms.js";
 import { DeliveryText } from "./DeliveryText.js";
 
+/** The time left to review, rounded up to the minute: "1 day 1 hour", "45 minutes". */
+function timeLeftWords(ms: number): string {
+  if (ms < 60_000) return "Less than a minute";
+  const minutes = Math.ceil(ms / 60_000);
+  return ([[Math.floor(minutes / 1440), "day"], [Math.floor(minutes / 60) % 24, "hour"], [minutes % 60, "minute"]] as const)
+    .filter(([count]) => count > 0).map(([count, unit]) => `${count} ${unit}${count === 1 ? "" : "s"}`).join(" ");
+}
+
 export interface DeliveryManifestProps {
   text: string | null;
   literal?: boolean;
@@ -48,7 +56,7 @@ function ReviewDeadline({ endsAt }: { endsAt: number }) {
     tick();
     return () => clearTimeout(timer);
   }, [endsAt]);
-  return <p>Review by {whenWords(endsAt)}. {endsAt > now ? Math.ceil((endsAt - now) / 60_000) + " min remaining." : "The review window has ended."} The job can pay automatically after that time.</p>;
+  return <p>Review by {whenWords(endsAt)}. {endsAt > now ? timeLeftWords(endsAt - now) + " remaining." : "The review window has ended."} The job can pay automatically after that time.</p>;
 }
 
 /** A failed manual read belongs to this file. Keep the verified text and the other previews in place. */

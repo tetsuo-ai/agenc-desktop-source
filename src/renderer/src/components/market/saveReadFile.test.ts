@@ -111,11 +111,11 @@ it("updates only the review deadline without redrawing or reading file previews"
       text: "Delivery", verified: true, files: [file], previews, repairs: [],
       reviewEndsAt: start + 61_000, onRetry() {}, onRead,
     })));
-    expect(dom.document.body.textContent).toContain("2 min remaining");
+    expect(dom.document.body.textContent).toContain("2 minutes remaining");
     expect(dom.document.body.textContent).toContain("Verified preview");
     renderPreview.mockClear();
     await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(dom.document.body.textContent).toContain("1 min remaining");
+    expect(dom.document.body.textContent).toContain("1 minute remaining");
     await act(async () => { vi.advanceTimersByTime(60_000); });
     expect(dom.document.body.textContent).toContain("The review window has ended");
     expect(renderPreview).not.toHaveBeenCalled();
