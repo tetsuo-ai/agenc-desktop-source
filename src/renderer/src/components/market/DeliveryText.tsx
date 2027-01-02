@@ -17,12 +17,14 @@ export function DeliveryText({ text, also = [], className = "market-delivery" }:
   );
 }
 
-/** Addresses this app does not open, written out in full behind Details. */
+/** Addresses this app does not open, each written out once and in full behind Details. */
 export function DeliveryAddresses({ addresses }: { readonly addresses: readonly string[] }) {
+  const distinct = [...new Set(addresses)];
+  if (distinct.length === 0) return null;
   return (
     <details className="market-delivery-details">
-      <summary>Details</summary>
-      {addresses.map((address) => (
+      <summary>Details ({distinct.length} result file address{distinct.length === 1 ? "" : "es"})</summary>
+      {distinct.map((address) => (
         <p key={address} className="market-delivery-address" style={{ overflowWrap: "anywhere" }}>Result file {shownWords(address)}</p>
       ))}
     </details>

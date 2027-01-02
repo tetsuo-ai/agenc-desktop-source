@@ -226,13 +226,13 @@ describe("a delivery, shown as the provider's data", () => {
     for (const address of ["http://files.example/report.pdf", "javascript:alert(1)", "file:///etc/passwd", "agenc://artifact/sha256/aa11"]) {
       // rt13-a 3: beside text, an address this app does not open is written out behind Details.
       const other = delivery(job({ result: result({ uri: address }) }));
-      expect(other.text).toContain(`Details Result file ${address}`);
+      expect(other.text).toContain(`Details (1 result file address) Result file ${address}`);
       const html = renderToStaticMarkup(other.tree as ReactElement);
       expect(html.replace(/<details[\s\S]*?<\/details>/gu, "")).not.toContain(address.replace(/&/g, "&amp;"));
       expect([...buttons(other.tree).keys()]).not.toContain("Open the link");
       const bare = delivery(job({ result: result({ text: null, uri: address }) }));
       expect([...buttons(bare.tree).keys()]).not.toContain("Open the delivery");
-      expect(bare.text).toContain(`It came with an address this app does not open. Details Result file ${address}`);
+      expect(bare.text).toContain(`It came with an address this app does not open. Details (1 result file address) Result file ${address}`);
     }
     expect(isWebAddress("https://files.example/a b")).toBe(false);
   });
