@@ -31,7 +31,10 @@ export function shortcutConflict(settings: Pick<AppSettings, ShortcutSetting>, k
   for (const other of Object.keys(SHORTCUT_NAMES) as ShortcutSetting[]) {
     if (other !== key && canonical(settings[other], platform) === chord) return `Already used by ${SHORTCUT_NAMES[other]}.`;
   }
-  const reserved = ["K", "A", "C", "V", "X", "Z", "Y", "W", "Q", "H", "Shift+Z", "Shift+V", "Alt+H", "Alt+I", "Shift+I", "Control+F"];
+  const reserved = [
+    "K", "A", "C", "V", "X", "Z", "Y", "W", "Q", "H", "Shift+Z", "Shift+V", "Alt+H", "Alt+I", "Shift+I", "Control+F",
+    "=", "Plus", "-", "0",
+  ];
   if (reserved.some(value => canonical(`CommandOrControl+${value}`, platform) === chord)
     || ["Alt+F4", "Control+K", "Command+K"].some(value => canonical(value, platform) === chord)) {
     return "Reserved by the app or system.";

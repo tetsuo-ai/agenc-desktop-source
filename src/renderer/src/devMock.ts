@@ -1708,6 +1708,7 @@ export function installDevMock(): void {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    onMenuUiSize: () => () => {},
     onMenuNewSession: () => () => {},
     onMenuModelPicker: () => () => {},
     onMenuOpenNotices: () => () => {},
