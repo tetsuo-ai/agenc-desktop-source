@@ -1,5 +1,5 @@
 import "./seller-terms.css";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   DEFAULT_SELLER_TERMS,
   SELLER_CATEGORIES,
@@ -12,6 +12,16 @@ import { ServiceRehearsal, type Rehearse } from "./ServiceRehearsal.js";
 import { SellerDetails } from "./SellerQuote.js";
 import { MarketSelect } from "./parts.js";
 import { AT_ONCE, DOLLARS, DOLLARS_OR_NONE, MINUTES, PERCENT, useTermField } from "./termFields.js";
+
+const split = (value: string, separator: string) =>
+  value
+    .split(separator)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+function entryCountText(count: number, kind: "input" | "output"): string {
+  return `${count} ${kind} ${count === 1 ? "entry" : "entries"}`;
+}
 
 export function useSellerTerms(offer?: OfferView, usdc = !!offer?.price.mint) {
   const original = offer?.terms ?? DEFAULT_SELLER_TERMS;
@@ -31,11 +41,6 @@ export function useSellerTerms(offer?: OfferView, usdc = !!offer?.price.mint) {
   const validSol = /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,9})?$/.test(sol);
   const [whole, fraction = ""] = sol.split(".");
   const native = validSol ? (BigInt(whole!) * 1000000000n + BigInt(fraction.padEnd(9, "0"))).toString() : "";
-  const split = (value: string, separator: string) =>
-    value
-      .split(separator)
-      .map((s) => s.trim())
-      .filter(Boolean);
   const terms: SellerTerms = {
     ...(childPolicy !== undefined && { childPolicy }),
     ...(pin && { servicePin: pin }),
@@ -116,6 +121,10 @@ export function SellerTermsEditor({
   disabled: boolean;
   offer?: OfferView;
 }) {
+  const inputsCountId = useId();
+  const outputsCountId = useId();
+  const inputCount = split(e.inputs, "\n").length;
+  const outputCount = split(e.outputs, "\n").length;
   return (
     <details className="market-seller-editor">
       <summary>Service terms and exact price</summary>
@@ -144,22 +153,34 @@ export function SellerTermsEditor({
           Tags, separated by commas
           <input className="market-text" value={e.tags} onChange={(event) => e.setTags(event.target.value)} />
         </label>
-        <label>
-          What the buyer sends, one per line
-          <textarea
-            className="market-text"
-            value={e.inputs}
-            onChange={(event) => e.setInputs(event.target.value)}
-          />
-        </label>
-        <label>
-          What the seller delivers, one per line
-          <textarea
-            className="market-text"
-            value={e.outputs}
-            onChange={(event) => e.setOutputs(event.target.value)}
-          />
-        </label>
+        <div className="market-seller-field">
+          <label>
+            What the buyer sends, one per line
+            <textarea
+              className="market-text"
+              aria-describedby={inputsCountId}
+              value={e.inputs}
+              onChange={(event) => e.setInputs(event.target.value)}
+            />
+          </label>
+          <span id={inputsCountId} className="market-muted market-seller-count" role="status">
+            {entryCountText(inputCount, "input")}
+          </span>
+        </div>
+        <div className="market-seller-field">
+          <label>
+            What the seller delivers, one per line
+            <textarea
+              className="market-text"
+              aria-describedby={outputsCountId}
+              value={e.outputs}
+              onChange={(event) => e.setOutputs(event.target.value)}
+            />
+          </label>
+          <span id={outputsCountId} className="market-muted market-seller-count" role="status">
+            {entryCountText(outputCount, "output")}
+          </span>
+        </div>
         <label>
           Jobs at the same time (empty: 5)
           <input
