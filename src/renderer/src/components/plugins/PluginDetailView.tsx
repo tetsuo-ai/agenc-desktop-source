@@ -67,6 +67,47 @@ function InformationRow({
   );
 }
 
+function DigestCopy({ digest }: { readonly digest: string }): ReactNode {
+  const [label, setLabel] = useState<"Copy" | "Copying…" | "Copied" | "Copy failed">("Copy");
+  const inFlight = useRef(false);
+  useEffect(() => () => { inFlight.current = false; }, []);
+  useEffect(() => {
+    if (label !== "Copied" && label !== "Copy failed") return;
+    const timer = window.setTimeout(() => setLabel("Copy"), 1600);
+    return () => window.clearTimeout(timer);
+  }, [label]);
+
+  const copy = async (): Promise<void> => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setLabel("Copying…");
+    try {
+      if (window.agenc?.clipboardWrite) await window.agenc.clipboardWrite(digest);
+      else await navigator.clipboard.writeText(digest);
+      if (inFlight.current) setLabel("Copied");
+    } catch {
+      if (inFlight.current) setLabel("Copy failed");
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  return (
+    <>
+      <button className="plugin-digest-copy" type="button"
+        title={digest}
+        aria-label="Copy full payload digest"
+        aria-disabled={label === "Copying…"}
+        onClick={() => void copy()}>
+        {digest.slice(0, 19)}… {label}
+      </button>
+      <span className="visually-hidden" role="status" aria-label="Payload digest">
+        {label === "Copy" ? "" : label}
+      </span>
+    </>
+  );
+}
+
 /**
  * Full-page plugin sheet: breadcrumb, identity header, example-prompt
  * hero, long description, the plugin's own skills, and the manifest
@@ -366,12 +407,7 @@ export function PluginDetailView({
             {plugin.payloadDigest !== undefined && (
               <div className="plugin-detail-info-row">
                 <span className="plugin-detail-info-label">Payload digest</span>
-                <button className="plugin-digest-copy" type="button"
-                  title={plugin.payloadDigest}
-                  aria-label="Copy full payload digest"
-                  onClick={() => void navigator.clipboard?.writeText(plugin.payloadDigest!)}>
-                  {plugin.payloadDigest.slice(0, 19)}… Copy
-                </button>
+                <DigestCopy key={`${plugin.id}:${plugin.payloadDigest}`} digest={plugin.payloadDigest} />
               </div>
             )}
             {plugin.websiteUrl !== undefined && (
