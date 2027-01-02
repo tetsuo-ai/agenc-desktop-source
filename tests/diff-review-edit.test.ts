@@ -250,6 +250,19 @@ it("only the Send comments action sends the review, with the edited text", async
   expect(app.container.querySelector(".review-draft")).toBeNull();
 });
 
+it("previews CRLF context with its file line number without requesting, saving or sending anything", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  const patch = "*** Begin Patch\r\n*** Update File: a.txt\r\n@@ -3 +5 @@\r\n keep  \r\n*** End Patch";
+  const app = await mount("crlf-preview", createElement(DiffView, { patch }));
+
+  expect(app.container.querySelector(".diff-ctx")?.getAttribute("aria-label")).toBe("new line 5: keep  ");
+  expect(review!.comments).toEqual([]);
+  expect(app.onReview).not.toHaveBeenCalled();
+  expect(app.onSend).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("keeps the selected diff line range and its markers when the comment is edited", async () => {
   const patch = "*** Begin Patch\n*** Update File: src/math.ts\n@@ -10,2 +10,2 @@\n-const total = a - b;\n+const total = a + b;\n export { total };\n*** End Patch";
   const app = await mount("diff-range", createElement(DiffView, { patch }));

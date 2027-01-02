@@ -20,7 +20,7 @@ interface DiffSection {
 }
 
 export function parseApplyPatch(patch: string): readonly DiffSection[] | null {
-  const lines = patch.split("\n");
+  const lines = patch.split(/\r?\n/);
   if (lines[0]?.trim() !== "*** Begin Patch") return null;
   const sections: DiffSection[] = [];
   let current: DiffSection | null = null;
