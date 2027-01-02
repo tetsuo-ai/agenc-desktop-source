@@ -1,9 +1,9 @@
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DeliveryText } from "./DeliveryText.js";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { installMiniDom, MiniEvent } from "../../../../../tests/helpers/mini-dom.js";
-import { deliveryPreview, plainPreview, roomResultPreview, submitPreview } from "./deliveryPreview.js";
+import { deliveryPreview, plainPreview, previewIsCut, roomResultPreview, submitPreview } from "./deliveryPreview.js";
 
 it("keeps words, numbers, comparisons and indentation in generated previews", () => {
   // Repeatable combinations of Markdown, code, prose and incomplete links.
@@ -64,4 +64,38 @@ it("bounds the number of interactive links without losing any of a long delivery
   const html = renderToStaticMarkup(createElement(DeliveryText, { text }));
   expect(html.match(/market-inline-link/g)).toHaveLength(256);
   expect(html.replace(/<[^>]+>/g, "")).toBe(text);
+});
+
+// The wallet counts a result in UTF-8 bytes, a string counts UTF-16 units. The sizes are written out,
+// so the test does not repeat the encoder it checks.
+describe("whether a preview with multibyte text is cut", () => {
+  const samples: [name: string, preview: string, bytes: number][] = [
+    ["accents", "Café déjà", 12],
+    ["accents as separate marks", "Café".normalize("NFD"), 6],
+    ["an emoji", "Done 🎉", 9],
+    ["a joined emoji", "👩‍🚀", 11],
+    ["accents and an emoji", "Résumé 📄", 13],
+  ];
+
+  it.each(samples)("knows a whole preview from a cut one: %s", (_name, preview, bytes) => {
+    expect(preview.length).toBeLessThan(bytes);
+    expect(previewIsCut({ preview, resultBytes: bytes })).toBe(false);
+    expect(previewIsCut({ preview, resultBytes: bytes + 1 })).toBe(true);
+    // The rest can be one more emoji.
+    expect(previewIsCut({ preview, resultBytes: bytes + 4 })).toBe(true);
+  });
+
+  it("does not call a missing preview cut", () => {
+    expect(previewIsCut({ preview: null, resultBytes: 13 })).toBe(false);
+    expect(submitPreview({ preview: null })).toBeNull();
+  });
+
+  it("shows the person's own text whole, whatever the preview and the size say", () => {
+    const ownDeliveryText = "Résumé 📄, déjà prêt 🎉";
+    const job = { preview: "Résumé", resultBytes: 4096, ownDeliveryText };
+    expect(previewIsCut(job)).toBe(false);
+    expect(submitPreview(job)).toEqual({ text: ownDeliveryText, links: [] });
+    // The same job without that text is cut.
+    expect(previewIsCut({ preview: job.preview, resultBytes: job.resultBytes })).toBe(true);
+  });
 });
