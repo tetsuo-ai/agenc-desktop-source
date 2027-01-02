@@ -87,6 +87,9 @@ export interface ExtraRecipients {
   readonly toggle: (agent: ChatAgent) => void;
 }
 
+/** The most agents one message can go to. */
+export const RECIPIENT_LIMIT = 3;
+
 export type ChatAgent = "agenc" | OutsideAgentId;
 
 /** What the picker needs from the app: the chat's agent, and how to change it. */
@@ -284,6 +287,8 @@ export function AgentList({ active, onPick, onDone, recipients, cwd }: {
     } catch { setMessage("The login could not be opened."); }
     finally { setStarting(null); }
   };
+  const selectedCount = recipients?.agents.length ?? 0;
+  const atLimit = recipients !== undefined && selectedCount >= RECIPIENT_LIMIT;
   const item = (agent: ChatAgent, name: string, blocked: boolean, title?: string, unavailable?: string): ReactNode => {
     const selected = recipients?.agents.includes(agent) === true;
     const signedOut = signInShown && !blocked && agent !== "agenc" && signIn.signedOut.includes(agent);
@@ -306,13 +311,20 @@ export function AgentList({ active, onPick, onDone, recipients, cwd }: {
     return <div key={agent} className="agent-recipient-row">
       {button}
       {(agent !== active || recipients.agents.length > 1 || !selected) && <button type="button" className="agent-recipient-toggle" {...(motionEnabled() ? { role: "menuitemcheckbox", "aria-checked": selected } : { "aria-pressed": selected })}
-        disabled={blocked || (!selected && recipients.agents.length >= 3)}
+        disabled={blocked || (!selected && recipients.agents.length >= RECIPIENT_LIMIT)}
         aria-label={`${selected ? "Remove" : "Include"} ${name}`} title={`${selected ? "Remove" : "Include"} ${name}`}
         onClick={() => recipients.toggle(agent)}>{motionEnabled() ? <RecipientGlyph included={selected} /> : selected ? "remove" : "include"}</button>}
     </div>;
   };
   return (
     <>
+      {recipients !== undefined && <div className={`agent-recipient-status${atLimit ? " is-limit" : ""}`} role="status" aria-live="polite" aria-atomic="true">
+        <div className="agent-recipient-status-head">
+          <span className="agent-recipient-status-label">Recipients</span>{" "}
+          <span className="agent-recipient-count">{selectedCount} of {RECIPIENT_LIMIT}</span>
+        </div>{" "}
+        {atLimit && <div className="agent-recipient-hint">Remove one to add another.</div>}
+      </div>}
       {item("agenc", "AgenC", false)}
       {offeredAgents(state.agents, active).map(agent => {
         const view = agentRow(agent, active, state);
