@@ -53,9 +53,10 @@ function StageMark(): ReactNode {
 }
 
 export function goalStageLabel(stage: string | undefined): string {
-  if (stage === undefined) return "starting the run";
-  const bare = stage.replace(/^workflow\./, "");
-  return ownValue(STAGE_WORDS, bare) ?? bare;
+  const bare = (stage ?? "").trim().replace(/^workflow\.\s*/, "");
+  // Keep prototype keys literal, including the underscores in __proto__.
+  if (Object.hasOwn(Object.prototype, bare)) return bare;
+  return ownValue(STAGE_WORDS, bare) ?? (bare.replace(/[_\s]+/g, " ").trim() || "starting the run");
 }
 
 export function GoalStageLine({
