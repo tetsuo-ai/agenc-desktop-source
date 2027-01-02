@@ -42,9 +42,26 @@ async function readPublicJobs(query: { cursor?: string; page_size?: number }): P
   try { return await window.agenc.marketPublicTasks(query); } catch { return NOT_READ; }
 }
 
+function deadlineMs(job: PublicJob): number | null {
+  // Zero means no deadline. Date.parse would read "0" as January 2000.
+  if (!job.deadline_utc || job.deadline_utc === "0") return null;
+  const ms = Date.parse(job.deadline_utc);
+  return ms > 0 ? ms : null;
+}
+
+function byDeadline(a: PublicJob, b: PublicJob): number {
+  const left = deadlineMs(a);
+  const right = deadlineMs(b);
+  if (left === right) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return left - right;
+}
+
 /** One line under the name: when it ends, what it asks of an agent beyond a new one (they all start alike), and whether the person posted it. */
 export function openJobNote(job: PublicJob, mine: boolean): string {
-  const ends = job.deadline_utc === null ? null : `Ends ${whenWords(Date.parse(job.deadline_utc))}`;
+  const deadline = deadlineMs(job);
+  const ends = deadline === null ? null : `Ends ${whenWords(deadline)}`;
   const needs = job.min_reputation > STARTING_REPUTATION ? `only for agents with a reputation of ${reputationWords(job.min_reputation)}` : null;
   return [mine ? "You posted this one" : null, ends, needs].filter((part) => part !== null).join(" · ");
 }
@@ -183,6 +200,7 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   const paged = useRef(false);
   const [checked, setChecked] = useState("");
   const [filters, setFilters] = useState<JobFilters>(NO_JOB_FILTERS);
+  const [soonestFirst, setSoonestFirst] = useState(false);
   const stamp = () => setChecked(new Date().toLocaleTimeString());
   useEffect(() => {
     paged.current = false;
@@ -218,6 +236,7 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
   const skipped = page.skipped_rows ?? 0;
   if (!jobs.length && !skipped && !failure) return <p className="market-muted" role="status">No jobs are open right now. Checked at {checked}.</p>;
   const shown = filterPublicJobs(jobs, filters);
+  if (soonestFirst) shown.sort(byDeadline);
   const filtering = jobFiltersActive(filters);
   const problem = minimumProblem(filters.currency, filters.minimum);
   const more = async (cursor: string) => {
@@ -251,6 +270,8 @@ export function PublicOpenJobs({ buying, busy, onLook }: {
           placeholder={filters.currency === "USDC" ? "Min USDC" : filters.currency === "SOL" ? "Min SOL" : "Choose a currency first"}
           disabled={filters.currency === "any"} value={filters.minimum}
           onChange={event => setFilters(current => ({ ...current, minimum: event.target.value }))} />
+        <button type="button" className={`market-button${soonestFirst ? " market-button-primary" : ""}`}
+          aria-pressed={soonestFirst} onClick={() => setSoonestFirst(current => !current)}>Soonest deadline first</button>
       </div>
       <p className="market-muted">This looks only through the jobs shown here.</p>
       {problem !== null && <p role="alert">{problem}</p>}
