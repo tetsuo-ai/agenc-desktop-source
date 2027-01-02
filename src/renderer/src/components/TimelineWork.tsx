@@ -1,5 +1,3 @@
-import { activityVerb } from "../activityWords.js";
-import { failedStep } from "../marketExpectedNo.js";
 import { Markdown } from "./Markdown.js";
 import { AskLine } from "./timeline/AskCard.js";
 /**
@@ -22,7 +20,16 @@ import {
 } from "../timeline.js";
 import type { ChangesPart, ChatTurn, ChildPart, MediaPart, PlanPart, ReasoningPart, StepPart } from "../turnModel.js";
 import { ChildRow } from "./timeline/ChildCard.js";
-import { Chevron, StepRow, stepLabel } from "./ActivityGroup.js";
+import {
+  Chevron,
+  FailuresOnlyToggle,
+  StepRow,
+  failuresToggleVisible,
+  retriedSuccessfullyTools,
+  stepLabel,
+  unresolvedFailedTools,
+  useFailuresOnly,
+} from "./ActivityGroup.js";
 import { ChangesCard, type LoadFileDiff } from "./timeline/ChangesCard.js";
 import { CommandOutput } from "./timeline/CommandOutput.js";
 import { DisplayAttachment } from "./DisplayAttachment.js";
@@ -37,6 +44,33 @@ import { JobCard } from "./timeline/JobCard.js";
 /** The calls of these steps, a sub-agent's own call included. */
 function toolsOf(steps: readonly TimelineStep[]): readonly ToolItem[] {
   return steps.flatMap((step) => (step.kind === "tool" || (step.kind === "child" && step.item !== undefined) ? [step.item!] : []));
+}
+
+/** Keep the original error rows for groups of at most two tools. */
+function timelineRetries(tools: readonly ToolItem[]): ReadonlySet<ToolItem> {
+  return tools.length > 2 ? retriedSuccessfullyTools(tools) : new Set<ToolItem>();
+}
+
+/**
+ * The steps an expanded fold or group shows. Failures-only keeps exactly
+ * the unresolved failed steps (unresolvedFailedTools, a sub-agent's own
+ * call included) in their original order and identity — the same set the
+ * header badge counts and the toggle's eligibility reads, so the rows
+ * shown and the "N failed" beside them always agree. All returns every
+ * step untouched, notes and superseded attempts included, in original
+ * order. Filtering only hides rows: it never reruns a tool.
+ */
+export function visibleTimelineSteps(
+  steps: readonly TimelineStep[],
+  failuresOnly: boolean,
+): readonly TimelineStep[] {
+  if (!failuresOnly) return steps;
+  const unresolved = unresolvedFailedTools(toolsOf(steps));
+  return steps.filter((step) => {
+    const item =
+      step.kind === "tool" || step.kind === "child" ? step.item : undefined;
+    return item !== undefined && unresolved.has(item);
+  });
 }
 
 /** Sub-agents the stream reported without a call of the parent's (Codex's): counted as agents the turn ran. */
@@ -63,13 +97,14 @@ export function stepTime(ms: number | undefined, format?: Format): string | unde
  * while it runs, capped). A running command opens by itself once its group
  * is opened.
  */
-function CommandStepRow({ part, format }: { readonly part: StepPart; readonly format?: Format }): ReactNode {
+function CommandStepRow({ part, format, retriedSuccessfully = false }: { readonly part: StepPart; readonly format?: Format; readonly retriedSuccessfully?: boolean }): ReactNode {
   const [open, setOpen] = useState(part.state === "running");
   const time = stepTime(part.durationMs, format);
   return (
-    <div className={`ag-step ${part.item.state}${part.state === "failed" ? " err" : ""}`} data-step="command">
+    <div className={`ag-step ${part.item.state}${part.state === "failed" && !retriedSuccessfully ? " err" : ""}${retriedSuccessfully ? " retried" : ""}`} data-step="command">
       <button className="ag-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <span className="ag-step-label">{timelineStepTitle(part.item)}</span>
+        {retriedSuccessfully && <span className="ag-step-status">Retried successfully</span>}
         {time !== undefined && <span className="ag-step-time">{time}</span>}
         <Chevron open={open} />
       </button>
@@ -87,20 +122,22 @@ function CommandStepRow({ part, format }: { readonly part: StepPart; readonly fo
  * turn's change for them (`StepPart.change`): each file with what happened to
  * it, and its diff where this app kept one. Never "$ notes.txt".
  */
-function EditChangeStepRow({ part, change, format, cwd, sessionId }: {
+function EditChangeStepRow({ part, change, format, cwd, sessionId, retriedSuccessfully = false }: {
   readonly part: StepPart;
   readonly change: ChangesPart;
   readonly format?: Format | undefined;
   readonly cwd?: string | undefined;
   readonly sessionId?: string | undefined;
+  readonly retriedSuccessfully?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const time = stepTime(part.durationMs, format);
   const loadDiff = snapshotDiffLoader(sessionId, change);
   return (
-    <div className={`ag-step ${part.item.state}${part.state === "failed" ? " err" : ""}`} data-step="edit">
+    <div className={`ag-step ${part.item.state}${part.state === "failed" && !retriedSuccessfully ? " err" : ""}${retriedSuccessfully ? " retried" : ""}`} data-step="edit">
       <button className="ag-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <span className="ag-step-label">{timelineStepTitle(part.item)}</span>
+        {retriedSuccessfully && <span className="ag-step-status">Retried successfully</span>}
         {time !== undefined && <span className="ag-step-time">{time}</span>}
         <Chevron open={open} />
       </button>
@@ -116,7 +153,7 @@ function EditChangeStepRow({ part, change, format, cwd, sessionId }: {
   );
 }
 
-export function StepList({ steps, format, cwd, sessionId, onOpenChild }: {
+export function StepList({ steps, format, cwd, sessionId, onOpenChild, retriedSuccessfully }: {
   readonly cwd?: string | undefined;
   /** The chat whose kept diffs a reopened edit step reads. */
   readonly sessionId?: string | undefined;
@@ -124,7 +161,16 @@ export function StepList({ steps, format, cwd, sessionId, onOpenChild }: {
   readonly format?: Format;
   /** Opens a sub-agent's timeline. */
   readonly onOpenChild?: OpenChild | undefined;
+  /**
+   * Superseded attempts of the whole long group,
+   * computed by the fold/group over its unfiltered steps so All and
+   * failures-only agree. Without it the list reads its own steps.
+   * Those rows render neutral with "Retried successfully"; red stays
+   * for unresolved failures only.
+   */
+  readonly retriedSuccessfully?: ReadonlySet<ToolItem> | undefined;
 }): ReactNode {
+  const retried = retriedSuccessfully ?? timelineRetries(toolsOf(steps));
   return (
     <div className="tl-work-steps">
       {steps.map((step) => {
@@ -133,13 +179,13 @@ export function StepList({ steps, format, cwd, sessionId, onOpenChild }: {
         if (step.kind === "tool") {
           const part = step.part;
           if (part !== undefined && part.kind === "command" && (part.output !== undefined || part.state === "running")) {
-            return <CommandStepRow key={step.id} part={part} {...(format !== undefined ? { format } : {})} />;
+            return <CommandStepRow key={step.id} part={part} retriedSuccessfully={retried.has(step.item)} {...(format !== undefined ? { format } : {})} />;
           }
           if (part?.change !== undefined) {
-            return <EditChangeStepRow key={step.id} part={part} change={part.change} format={format} cwd={cwd} sessionId={sessionId} />;
+            return <EditChangeStepRow key={step.id} part={part} change={part.change} format={format} cwd={cwd} sessionId={sessionId} retriedSuccessfully={retried.has(step.item)} />;
           }
           const time = stepTime(part?.durationMs, format);
-          return <StepRow key={step.id} item={step.item} windowDiff {...(time !== undefined ? { time } : {})} />;
+          return <StepRow key={step.id} item={step.item} windowDiff retriedSuccessfully={retried.has(step.item)} {...(time !== undefined ? { time } : {})} />;
         }
         if (step.kind === "reasoning") return <ReasoningPreview key={step.id} part={step.part} />;
         return step.kind === "note" ? (
@@ -257,32 +303,9 @@ export function ReasoningRows({ parts }: { readonly parts: readonly ReasoningPar
   );
 }
 
-/** A passing chain also ran its final command. Ignore quotes, comments and directory changes. */
-function lastChainedCommand(command: string): string | undefined {
-  const masked = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\./g, token => " ".repeat(token.length));
-  const boundary = masked.lastIndexOf("&&");
-  if (boundary < 0 || /[#|`$();\n'"<>]|(?:^|&&)\s*(?:cd|pushd|popd)\b/.test(masked)) return undefined;
-  const last = command.slice(boundary + 2).trim();
-  return /^[\w./:-]+(?:\s+[\w./:-]+)*$/.test(last) ? last : undefined;
-}
-
+/** The badge count: unresolved failures only, the set the toggle and filter read too. */
 function failedCount(tools: readonly ToolItem[]): number {
-  const passed = new Set<string>();
-  let failures = 0;
-  for (const tool of [...tools].reverse()) {
-    const input = tool.input as Record<string, unknown> | null;
-    const command = input?.command ?? input?.cmd;
-    const key = activityVerb(tool.toolName) === "running commands" && typeof command === "string"
-      ? JSON.stringify([command.trim(), input?.cwd ?? input?.workdir]) : undefined;
-    if (failedStep(tool)) {
-      if (!key || !passed.has(key)) failures++;
-    } else if (key && typeof command === "string" && tool.settled && !tool.approvalDenied) {
-      passed.add(key);
-      const last = lastChainedCommand(command);
-      if (last) passed.add(JSON.stringify([last, input?.cwd ?? input?.workdir]));
-    }
-  }
-  return failures;
+  return unresolvedFailedTools(tools).size;
 }
 
 export const WorkFold = memo(function WorkFold({
@@ -303,21 +326,32 @@ export const WorkFold = memo(function WorkFold({
   const [open, setOpen] = useState(false);
   const tools = toolsOf(fold.steps);
   const failed = failedCount(tools);
+  const [failuresOnly, setFailuresOnly] = useFailuresOnly(failed);
   const summary = stepSummary(tools, verbOf, agentsWithoutCall(fold.steps));
   return (
     <div className={`tl-fold${open ? " open" : ""}`} data-timeline="fold">
-      <button
-        type="button"
-        className="tl-work-head"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="tl-work-head-label">{workedLabel(fold.durationMs, formatDuration)}</span>
-        {summary.length > 0 && <span className="tl-work-head-summary">{summary}</span>}
-        {failed > 0 && <span className="tl-work-head-fails">{failed} failed</span>}
-        <Chevron open={open} />
-      </button>
-      <Collapse open={open}><StepList cwd={cwd} sessionId={sessionId} steps={fold.steps} format={formatDuration} onOpenChild={onOpenChild} /></Collapse>
+      {/* Header row: the fold trigger, then — expanded, beside the
+          failure count — the Failures only toggle as its sibling,
+          outside the trigger. */}
+      <div className="tl-work-header">
+        <button
+          type="button"
+          className="tl-work-head"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="tl-work-head-label">{workedLabel(fold.durationMs, formatDuration)}</span>
+          {summary.length > 0 && <span className="tl-work-head-summary">{summary}</span>}
+          {failed > 0 && <span className="tl-work-head-fails">{failed} failed</span>}
+          <Chevron open={open} />
+        </button>
+        {open && failuresToggleVisible(tools.length, failed) && (
+          <FailuresOnlyToggle failuresOnly={failuresOnly} onChange={setFailuresOnly} />
+        )}
+      </div>
+      <Collapse open={open}>
+        <StepList cwd={cwd} sessionId={sessionId} steps={visibleTimelineSteps(fold.steps, failuresOnly)} format={formatDuration} onOpenChild={onOpenChild} retriedSuccessfully={timelineRetries(tools)} />
+      </Collapse>
     </div>
   );
 });
@@ -371,6 +405,7 @@ export function WorkGroup({
   const finished = tools.filter((tool) => tool !== running);
   const summary = stepSummary(finished, verbOf, agentsWithoutCall(group.steps));
   const failed = failedCount(tools);
+  const [failuresOnly, setFailuresOnly] = useFailuresOnly(failed);
   const live = running !== undefined ? timelineStepTitle(running) : undefined;
   // A live line that only says the step's verb ("Working") is what the turn's ticker already says right
   // under it (product decision, 2026-11-18: "2 times working"), so it is left out; a specific one ("Running npm test") stays.
@@ -382,17 +417,27 @@ export function WorkGroup({
       className={`tl-group${open ? " open" : ""}${group.live ? " live" : ""}`}
       data-timeline="group"
     >
-      <button
-        type="button"
-        className="tl-work-head"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="tl-work-head-label">{head}</span>
-        {failed > 0 && <span className="tl-work-head-fails">{failed} failed</span>}
-        <Chevron open={open} />
-      </button>
-      <Collapse open={open}><StepList cwd={cwd} sessionId={sessionId} steps={group.steps} onOpenChild={onOpenChild} {...(formatDuration !== undefined ? { format: formatDuration } : {})} /></Collapse>
+      {/* Header row: the fold trigger, then — expanded, beside the
+          failure count — the Failures only toggle as its sibling,
+          outside the trigger. */}
+      <div className="tl-work-header">
+        <button
+          type="button"
+          className="tl-work-head"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="tl-work-head-label">{head}</span>
+          {failed > 0 && <span className="tl-work-head-fails">{failed} failed</span>}
+          <Chevron open={open} />
+        </button>
+        {open && failuresToggleVisible(tools.length, failed) && (
+          <FailuresOnlyToggle failuresOnly={failuresOnly} onChange={setFailuresOnly} />
+        )}
+      </div>
+      <Collapse open={open}>
+        <StepList cwd={cwd} sessionId={sessionId} steps={visibleTimelineSteps(group.steps, failuresOnly)} onOpenChild={onOpenChild} retriedSuccessfully={timelineRetries(tools)} {...(formatDuration !== undefined ? { format: formatDuration } : {})} />
+      </Collapse>
       {/* Keyed by its text: each new step fades in over the last one. */}
       {!open && running !== undefined && liveSays !== undefined && summary.length > 0 && (
         <div className="tl-live" key={running.id}>
